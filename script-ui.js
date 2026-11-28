@@ -12660,8 +12660,29 @@ document.addEventListener('DOMContentLoaded', function() {
         return any;
     }
 
+    // Se tastatur-grenen i _popupKbdSync. Høyden ligger i --wh-h (radhøyde 36 px).
+    function _popupKbdShrink(content, avail) {
+        content.querySelectorAll('[data-kbd-shrink]').forEach(function (el) {
+            el.style.removeProperty('--wh-h');                       // start fra full høyde
+            el.classList.remove('kbd-shrunk-out');
+            var over = content.scrollHeight - avail;
+            if (over <= 0) return;
+            // Faktisk høyde (--wh-h er en clamp()-formel, ikke et tall): mål ett hjul.
+            var probe = el.querySelector('.tb-wheel') || el;
+            var cur = probe.offsetHeight || 0;
+            if (!cur) return;
+            var rows = Math.floor((cur - over) / 36);
+            if (rows % 2 === 0) rows -= 1;                          // oddetall → valgt rad i midten
+            rows = Math.max(3, rows);
+            el.style.setProperty('--wh-h', (rows * 36) + 'px');
+            // Bare på svært små skjermer (f.eks. 320×568), der ikke engang 3 rader får plass: da
+            // går knappene foran — delen skjules til tastaturet lukkes (aldri knappene bak tastaturet).
+            el.classList.toggle('kbd-shrunk-out', content.scrollHeight > avail + 1);
+        });
+    }
     function _popupKbdClearContent(content) {
         if (!content) return;
+        content.querySelectorAll('[data-kbd-shrink]').forEach(function (el) { el.style.removeProperty('--wh-h'); el.classList.remove('kbd-shrunk-out'); });
         content._kbdTopOff = null;
         content._kbdVVKey = null;
         content._kbdRestTop = null;
@@ -12812,8 +12833,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 content.style.setProperty('max-height', avail + 'px', 'important');
                 content.style.setProperty('min-height', '0', 'important');
                 content.style.setProperty('margin', '0', 'important');
-                // Innhold som ikke kan krympe (f.eks. klokkehjulene) og er høyere enn plassen over
-                // tastaturet: hele vinduet ruller, så knappene alltid kan nås (aldri kuttet bort).
+                // Verktøy som skal STÅ IGJEN mens man skriver, men kan bli lavere (klokkehjulene,
+                // data-kbd-shrink): krymp til så mange hele rader (oddetall, min. 3) som får plass over
+                // tastaturet — knappene står fast under. (Bruker 28-11-2026: å skjule hele klokka var
+                // feil — «hva var poenget med å fjerne hele klokken?».) Valgt rad står i midten uansett
+                // høyde (puten i hjulet er 50 % − 18 px), så ingenting hopper.
+                _popupKbdShrink(content, avail);
+                // Innhold som ikke kan krympe og er høyere enn plassen over tastaturet: hele vinduet
+                // ruller, så knappene alltid kan nås (aldri kuttet bort).
                 content.style.removeProperty('overflow-y');
                 if (content.scrollHeight > avail + 1) content.style.setProperty('overflow-y', 'auto', 'important');
                 content.style.setProperty('z-index', '101', 'important');
