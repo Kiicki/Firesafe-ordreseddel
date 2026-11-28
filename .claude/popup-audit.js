@@ -69,8 +69,12 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
           check(sheet, 'lang liste', issues);
           const inputs = Array.from(sheet.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea')).filter(vis).slice(0, 6);
           for (const inp of inputs) {
+            const natural = sheet.getBoundingClientRect().height;
             inp.focus(); window.__kbd(true); await sleep(450);
             check(sheet, 'tastatur i ' + (inp.id || inp.placeholder || inp.className || 'felt'), issues);
+            // KONSISTENS (28-11-2026): med tastaturet oppe står bunnen av ALLE vinduer 12 px over tastaturet.
+            { const vvb = window.visualViewport.offsetTop + window.visualViewport.height; const r = sheet.getBoundingClientRect();
+              const g = Math.round(vvb - r.bottom); if (g < 6 || g > 18) issues.push('tastatur i ' + (inp.id || 'felt') + ': ' + g + ' px mellom vinduet og tastaturet (skal være 12 i ALLE vinduer)'); }
             inp.blur(); window.__kbd(false); await sleep(450);
             check(sheet, 'lukket etter ' + (inp.id || inp.placeholder || 'felt'), issues);
           }

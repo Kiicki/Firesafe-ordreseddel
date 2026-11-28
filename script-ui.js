@@ -12660,21 +12660,24 @@ document.addEventListener('DOMContentLoaded', function() {
         return any;
     }
 
-    // Se tastatur-grenen i _popupKbdSync. Høyden ligger i --wh-h (radhøyde 36 px).
-    function _popupKbdShrink(content, avail) {
+    // Se tastatur-grenen i _popupKbdSync. Høyden ligger i --wh-h.
+    // SAMME REGEL SOM LISTENE (Isolasjon o.l.): det som krymper, FYLLER plassen ned til tastaturet,
+    // så vinduet slutter mBot over tastaturet — ikke et tomt gap (bruker 28-11-2026: «hvorfor er det
+    // så stort gap mellom avbryt ok og tastatur? gapet er mye mindre for isolasjon»). Første versjon
+    // rundet ned til hele oddetall-rader → opptil 70 px tomt. Hjulene trenger ikke hele rader: valgt
+    // rad står i midten uansett høyde. Plassen regnes fra der vinduet STÅR (toppen flyttes ikke).
+    function _popupKbdShrink(content, avail, space) {
         content.querySelectorAll('[data-kbd-shrink]').forEach(function (el) {
             el.style.removeProperty('--wh-h');                       // start fra full høyde
             el.classList.remove('kbd-shrunk-out');
-            var over = content.scrollHeight - avail;
+            var over = content.scrollHeight - space;
             if (over <= 0) return;
             // Faktisk høyde (--wh-h er en clamp()-formel, ikke et tall): mål ett hjul.
             var probe = el.querySelector('.tb-wheel') || el;
             var cur = probe.offsetHeight || 0;
             if (!cur) return;
-            var rows = Math.floor((cur - over) / 36);
-            if (rows % 2 === 0) rows -= 1;                          // oddetall → valgt rad i midten
-            rows = Math.max(3, rows);
-            el.style.setProperty('--wh-h', (rows * 36) + 'px');
+            var hgt = Math.max(108, Math.floor(cur - over));       // minst 3 rader
+            el.style.setProperty('--wh-h', hgt + 'px');
             // Bare på svært små skjermer (f.eks. 320×568), der ikke engang 3 rader får plass: da
             // går knappene foran — delen skjules til tastaturet lukkes (aldri knappene bak tastaturet).
             el.classList.toggle('kbd-shrunk-out', content.scrollHeight > avail + 1);
@@ -12838,33 +12841,33 @@ document.addEventListener('DOMContentLoaded', function() {
                 // tastaturet — knappene står fast under. (Bruker 28-11-2026: å skjule hele klokka var
                 // feil — «hva var poenget med å fjerne hele klokken?».) Valgt rad står i midten uansett
                 // høyde (puten i hjulet er 50 % − 18 px), så ingenting hopper.
-                _popupKbdShrink(content, avail);
+                // Plass fra vinduets nåværende topp ned til tastaturet (mBot over).
+                var topNow = Math.max(mTop, Math.round((content._kbdRestTop || 0) - vv.offsetTop));
+                _popupKbdShrink(content, avail, Math.max(0, mTop + avail - topNow));
                 // Innhold som ikke kan krympe og er høyere enn plassen over tastaturet: hele vinduet
                 // ruller, så knappene alltid kan nås (aldri kuttet bort).
                 content.style.removeProperty('overflow-y');
                 if (content.scrollHeight > avail + 1) content.style.setProperty('overflow-y', 'auto', 'important');
                 content.style.setProperty('z-index', '101', 'important');
-                // Vertikal plass: popupen BLIR STÅENDE der den var før tastaturet
-                // kom (hvile-posisjonen), og flyttes kun opp så mye som trengs for
-                // at bunnen skal ligge over tastaturet. Ingen re-sentrering — det
-                // var den som ga «hopp» når man trykket i et felt. Popuper med
-                // tekstfelt er allerede forhåndsløftet ved åpning (_popupComputePreLift)
-                // og står derfor helt i ro. Krymper innholdet, står toppen fast;
-                // vokser det, flyttes toppen bare opp. Ny tastatur-høyde (animasjon,
-                // rotasjon) → beregn fra hvile-posisjonen på nytt.
-                var vvKey = Math.round(vv.height);
+                // Vertikal plass — ÉN regel i hele appen (28-11-2026, bruker: «jeg forventer at
+                // gapene over tastatur er like på alle sider»): med tastaturet oppe står BUNNEN av
+                // vinduet alltid mBot (12 px) over tastaturet, uansett vinduets høyde. Før: vinduet
+                // ble stående der det var og flyttet seg bare opp ved behov → høye vinduer fikk 12 px,
+                // korte (f.eks. «Legg til montør» åpnet fra Arbeidstid) et tilfeldig gap på 50–70 px.
+                // Flyttingen glir (top-overgang 180 ms) i stedet for å hoppe. Vinduer med felt er
+                // allerede forhåndsløftet til akkurat denne posisjonen ved åpning (_popupComputePreLift).
                 var h = Math.min(content.offsetHeight, avail);
-                var maxOff = mTop + avail - h;   // lavest mulig: bunnen rett over tastaturet
-                var off;
-                if (content._kbdVVKey !== vvKey || content._kbdTopOff == null) {
-                    content._kbdVVKey = vvKey;
-                    off = Math.min(content._kbdRestTop - vv.offsetTop, maxOff);
-                } else {
-                    off = Math.min(content._kbdTopOff, maxOff);
+                var off = Math.max(mTop, Math.round(mTop + avail - h));   // bunnen rett over tastaturet
+                content._kbdVVKey = Math.round(vv.height);
+                var targetTop = (vv.offsetTop + off) + 'px';
+                if (content._kbdTopOff == null) {
+                    // Første tastatur-sync: start der vinduet står nå, så glidningen går derfra.
+                    content.style.setProperty('top', Math.round(content._kbdRestTop || 0) + 'px', 'important');
+                    void content.offsetHeight;
                 }
-                off = Math.max(mTop, Math.round(off));
+                content.style.setProperty('transition', 'top 0.18s ease-out', 'important');
                 content._kbdTopOff = off;
-                content.style.setProperty('top', (vv.offsetTop + off) + 'px', 'important');
+                content.style.setProperty('top', targetTop, 'important');
             } else {
                 // Popup lukket ELLER tastatur lukket → tilbake til hvile-posisjonen
                 // (CSS-sentrering / topp-forankring + evt. forhåndsløft).

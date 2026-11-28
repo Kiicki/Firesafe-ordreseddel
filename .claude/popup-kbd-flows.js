@@ -1,0 +1,41 @@
+// Flyt-test (28-11-2026): vinduer åpnet FRA andre vinduer med tastatur — gap over tastaturet + knapper synlige. Kjør som popup-audit.js (W/H/KB, LD_LIBRARY_PATH).
+const { chromium } = require(process.env.PW || require('child_process').execSync('ls -d ~/.npm/_npx/*/node_modules/playwright | head -1', {shell:'/bin/bash'}).toString().trim());
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell' });
+  const W = +(process.env.W||354), H = +(process.env.H||790), KB = +(process.env.KB||330);
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36' });
+  await ctx.addInitScript(([W,H,KB]) => { const et = new EventTarget(); const vv = { height: H, width: W, offsetTop: 0, offsetLeft: 0, scale: 1, pageTop: 0, addEventListener: et.addEventListener.bind(et), removeEventListener: et.removeEventListener.bind(et), dispatchEvent: et.dispatchEvent.bind(et) };
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true }); window.__kbd = (o) => { vv.height = o ? H - KB : H; vv.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('resize')); };
+    document.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('input,textarea')) setTimeout(() => window.__kbd(true), 30); });
+    document.addEventListener('focusout', e => { setTimeout(() => { const a = document.activeElement; if (!a || !a.matches || !a.matches('input,textarea')) window.__kbd(false); }, 30); }); }, [W,H,KB]);
+  const page = await ctx.newPage();
+  page.on('pageerror', e => console.log('PAGEERR', e.message.slice(0,200)));
+  await page.goto('file:///mnt/c/Users/Igor/Desktop/Firesafe-ordreseddel/index.html'); await page.waitForTimeout(2500);
+  const gap = (bdSel, tag) => page.evaluate(([bdSel, tag]) => { const sh = document.querySelector(bdSel).querySelector('.spec-popup-sheet, .confirm-modal-content, .template-editor-content'); const r = sh.getBoundingClientRect();
+    const btn = Array.from(sh.querySelectorAll('button')).filter(b => b.offsetParent).pop(); const br = btn.getBoundingClientRect(); const bot = visualViewport.height;
+    return tag.padEnd(28) + ' gap ' + Math.round(bot - r.bottom) + ' px, knapp ' + (br.bottom <= bot ? 'synlig' : 'SKJULT'); }, [bdSel, tag]);
+  await page.evaluate(async () => { closeTemplateModal(); await new Promise(r => setTimeout(r, 800)); const m = document.getElementById('montor'); if (m) m.value = 'Igor'; cachedPlanOptions = ['U2','U1','1','2','3','4','5','6']; });
+  await page.evaluate(() => document.querySelector('.mobile-arbeidstid-btn').click()); await page.waitForTimeout(600);
+  // klokke
+  await page.locator('#dag-timer-modal .dag-timer-modal-input').first().click(); await page.waitForTimeout(600);
+  await page.locator('#tb-clock-hours').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#timebok-clock-popup', 'Klokke › Timer'));
+  await page.keyboard.press('Enter'); await page.waitForTimeout(500); await page.evaluate(() => closeTimebokClock()); await page.waitForTimeout(500);
+  // montør
+  await page.locator('#dag-timer-modal .dag-timer-person-add-link, #dag-timer-modal .dag-timer-person-add').first().click(); await page.waitForTimeout(600);
+  await page.locator('#person-popup-new').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#person-popup', 'Legg til montør › Annen'));
+  await page.keyboard.press('Escape'); await page.evaluate(() => { document.activeElement.blur(); closePersonPicker(); }); await page.waitForTimeout(600);
+  // etasje
+  await page.locator('#dag-timer-modal .dag-timer-etasje-btn').first().click(); await page.waitForTimeout(600);
+  await page.locator('#plan-popup-new').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#plan-popup', 'Etasjer › Ny etasje'));
+  await page.evaluate(() => { document.activeElement.blur(); closePlanPicker(); }); await page.waitForTimeout(500);
+  await page.evaluate(() => closeDagTimerModal(false)); await page.waitForTimeout(500);
+  // produktvelger
+  await page.evaluate(async () => { const dims = []; for (let i = 10; i <= 200; i += 5) dims.push(i + 'mm');
+    openProductDimensionPicker({ title: 'Isolasjon', products: [{ name: 'Fireprotect' }], dimensions: dims, showPlate: true, requireDimension: true, multiDimension: true, singleDimensionPerProduct: true, initialPairs: [{ name: 'Fireprotect', dim: '20mm' }], onConfirmMulti: () => {} }); });
+  await page.waitForTimeout(600); await page.locator('#kappe-picker-prod-q').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#kappe-product-picker-overlay', 'Isolasjon › Søk'));
+  await page.evaluate(() => { document.activeElement.blur(); closeKappeProductPicker(); }); await page.waitForTimeout(500);
+  // nytt materiale
+  await page.evaluate(() => openPickerNewMaterial('')); await page.waitForTimeout(600);
+  await page.locator('#picker-new-material').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#picker-newmat-popup', 'Nytt materiale › Navn'));
+  await browser.close();
+})();

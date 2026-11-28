@@ -7004,7 +7004,10 @@ function updateDagTimerSummary(card) {
             var parts = _dayParts(tm, ot);
             if (!parts.length) return;
             var l = ot ? (lbl ? lbl + ' \u00b7 ' : '') + 'Overtid ' + ot + '%' : lbl;
-            lines.push((l ? '<span class="dt-part dt-part--label"><b class="dt-label' + (ot ? ' dt-label-ot' : '') + '">' + escapeHtml(l) + '</b></span>' + SEP : '') + parts.join(SEP));
+            // Etiketten («Uke 48 · Artur + Gregor …») på EGEN linje, dagene under (bruker 28-11-2026:
+            // «hvorfor er "Annet 30t" plassert slik?» — en lang etikett brøt, og skilletegnet etter
+            // den la seg usynlig først på neste linje som et innrykk). Samme form med én eller mange.
+            lines.push((l ? '<span class="dt-head' + (ot ? ' dt-label-ot' : '') + '">' + escapeHtml(l) + '</span>' : '') + parts.join(SEP));
         });
     }
     // Flere personer: samme oppdeling som eksporten — én linje per (uke, person).
