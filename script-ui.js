@@ -12059,7 +12059,10 @@ document.addEventListener('DOMContentLoaded', function() {
     // Modal-views: krympes ved tastatur. Toolbar reparenteres til aktiv
     // scrollflate slik at den blir nederste scroll-element, ikke fixed over
     // tastaturet.
-    var MODAL_VIEW_IDS = ['saved-modal', 'template-modal', 'settings-modal'];
+    // Helskjerms-sider med eget rulleområde: krympes til plassen over tastaturet (ellers ligger
+    // slutten bak tastaturet og kan ikke rulles fram). calculator-modal (Verktøy) manglet her
+    // til 28-11-2026 → 263 px av siden bak tastaturet (funnet med side-testen).
+    var MODAL_VIEW_IDS = ['saved-modal', 'template-modal', 'settings-modal', 'calculator-modal'];
     var MODAL_TOOLBAR_HOST_IDS = ['saved-modal', 'template-modal', 'settings-modal'];
     // Fullscreen-overlays (height:100%/100dvh) som strekker seg bak tastaturet.
     // Må krympes til synlig viewport ellers blir scroll i intern liste broken
@@ -12366,7 +12369,13 @@ document.addEventListener('DOMContentLoaded', function() {
         clearKeyboardToolbarHosts(host);
         host.classList.add('toolbar-keyboard-host');
         var rect = host.getBoundingClientRect();
-        var available = Math.max(0, getVisibleViewportHeight() - rect.top);
+        // Plass ned til tastaturet MINUS det som står etter verten i samme beholder (f.eks.
+        // «+ Nytt materiale»-knappen under materiallista) og beholderens luft i bunnen. Uten dette
+        // dyttet minstehøyden knappen og slutten av lista BAK tastaturet (28-11-2026).
+        var after = 0, sib = host.nextElementSibling;
+        while (sib) { if (sib.offsetParent !== null && !sib.classList.contains('toolbar')) after += sib.offsetHeight; sib = sib.nextElementSibling; }
+        var par = host.parentElement, parPad = par ? (parseFloat(getComputedStyle(par).paddingBottom) || 0) : 0;
+        var available = Math.max(0, getVisibleViewportHeight() - rect.top - after - parPad);
         if (available) host.style.minHeight = available + 'px';
     }
 
@@ -12619,6 +12628,14 @@ document.addEventListener('DOMContentLoaded', function() {
             overlay.style.top = '';
             overlay.style.bottom = '';
             overlay.style.height = '';
+            // Hele SIDER (.picker-overlay, f.eks. materialvelgeren): innholdet skal SLUTTE over
+            // tastaturet, ellers ligger slutten av lista bak det og kan aldri rulles fram (bruker
+            // 28-11-2026: «når tastaturet er åpent og jeg scroller helt ned kommer jeg bare frem til
+            // FSW»). Bakgrunnen er fortsatt full skjerm — bare innholdet får plass over tastaturet.
+            if (overlay.classList.contains('picker-overlay')) {
+                var kbGap = Math.max(0, Math.round((window.innerHeight || 0) - vv.height - vv.offsetTop));
+                overlay.style.paddingBottom = (kbdActive && overlay.classList.contains('active') && kbGap > 100) ? kbGap + 'px' : '';
+            }
         });
 
         // Popups (.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-
@@ -13192,7 +13209,16 @@ document.addEventListener('DOMContentLoaded', function() {
         var _innerH = window.innerHeight || 0;
         var _kbdH = _innerH > 0 ? _innerH - kbdTop : 0;
         if (scroller && _kbdH > 0) {
-            _applyKbdSpacer(scroller, _kbdH + 120);
+            // Bare så mye luft som trengs: for dokumentet (skjemaene) hele tastaturet + 120 px som før.
+            // For et rulleområde som ALLEREDE slutter over tastaturet (krympede sider/lister, f.eks.
+            // materialvelgeren, Meny, Lagret) trengs ingen ekstra luft — den gamle faste luften (450 px)
+            // blåste dem opp igjen og dyttet slutten av lista bak tastaturet (28-11-2026).
+            var _isDoc = scroller === document.scrollingElement || scroller === document.documentElement || scroller === document.body;
+            if (_isDoc) _applyKbdSpacer(scroller, _kbdH + 120);
+            else {
+                var _behind = Math.round(scroller.getBoundingClientRect().bottom - kbdTop);
+                if (_behind > 0) _applyKbdSpacer(scroller, _behind + 120);
+            }
         }
 
         // Beregn scroll-target med look-ahead: posisjoner fokusert slik at
