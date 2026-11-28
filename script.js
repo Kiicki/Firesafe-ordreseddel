@@ -4925,6 +4925,11 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
 
         if (!html) {
             html = '<div style="padding:16px;color:#999;text-align:center;">' + (_q ? escapeHtml(t('picker_no_matches')) : t('settings_no_materials')) + '</div>';
+            // Søket fant ingenting → foreslå å legge det til (navnet fylles inn), som i produktvelgeren.
+            // Navnet slik brukeren SKREV det (søket selv sammenligner med små bokstaver).
+            var _qRaw = String(((document.getElementById('picker-search') || {}).value) || '').trim() || _q;
+            if (_q) html = '<button type="button" class="picker-newmat-suggest" data-q="' + escapeHtml(_qRaw) + '" onclick="openPickerNewMaterial(this.getAttribute(\'data-q\'))">+ ' +
+                escapeHtml(t('placeholder_new_material')) + ' «' + escapeHtml(_qRaw) + '»</button>' + html;
         }
         // Søkefeltet (over lista) vises når det er mange materialer å bla i.
         var _sw = document.getElementById('picker-search-wrap');
@@ -4935,9 +4940,8 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
         // ved hver render (state-drevet) — input fylles bare når brukeren er i det.
         // Montør også (15-11-2026): det blir montørens eget materiale + forslag til admin
         // (se MONTØRENS MATERIALER i script-ui.js) — montøren skal aldri stå fast.
-        if (typeof _pickerAddMaterialFormHtml === 'function') {
-            html += _pickerAddMaterialFormHtml();
-        }
+        // (Skjemaet «Nytt materiale» lå her nederst i lista — nå fast knapp nederst + eget vindu,
+        // så det alltid er synlig uansett hvor lang lista er. Se openPickerNewMaterial i script-ui.js.)
 
         list.innerHTML = html;
         attachRowListeners();

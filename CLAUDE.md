@@ -329,6 +329,12 @@ Apple-prinsipp: **toppen av popupen står fast** mens den er åpen; boksen følg
    - **Hold undervinduer lave nok til å få plass under forelderen** (klokkehjulene maks 9 rader, `--wh-h` ≤ 324 px) — ellers må de flyttes opp.
    - Test: `.claude/popup-audit.js` + mål topp/bredde på forelder → barn → tilbake (Arbeidstid → klokke/montør/etasje) på 354 px og PC.
 
+7. **Mens du skriver (tastatur oppe) — ÉN regel** (28-11-2026, bruker: «vi bruker ingen fast regel. det virker som at det fungerer forskjellig i fra side til side … hva ville Apple ha gjort?»):
+   - **Knappene står fast nederst** og er alltid synlige over tastaturet; det er MIDTEN (lister, hjul) som krymper.
+   - **Det som ikke trengs mens man skriver, skjules:** merk delen med `data-kbd-hide` → skjult så lenge et felt i samme vindu har fokus (bare telefon/nettbrett; inneholder delen selv feltet, blir den stående). Brukt på klokkehjulene (taster man Timer/Lunsj), produktvelgerens tittel + «Plate (mm)» + bredde-feltene (søker man). Nytt vindu med søk/liste + felt: vurder `data-kbd-hide` på tittel/sekundære deler.
+   - **Tastaturets egen ✓-tast lukker tastaturet** (`enterkeyhint="done"` settes automatisk, Enter → blur; blokken «TASTATURETS ✓-TAST» i script-ui.js). ALDRI en egen «lukk tastatur»-knapp i appen. Felt som selv bruker Enter (legg til + skriv neste), kaller `preventDefault`.
+   - **Helskjermsider med lang liste + «nytt»-skjema** (materialvelgeren): «+ Nytt …» er en FAST knapp nederst + forslag «+ Nytt … «søketekst»» når søket ikke finner noe; skjemaet åpnes i eget vindu (`openPickerNewMaterial`). Aldri skjema nederst inne i en rulleliste.
+
 Unntak: produkt-undervelger (`#kappe-product-picker-overlay`) er en liste-popup uten sparsom-modus-problem og beholder ratchet-låsen `_lockPopupSheetHeight`/`_unlockPopupSheetHeight`. Animert størrelsesendring er bevisst valgt bort (CSS kan ikke animere `height:auto`; JS-måling er høy risiko mot `applyKeyboardLayout`).
 
 ## VIKTIG: Cache-versjon ved hver endring

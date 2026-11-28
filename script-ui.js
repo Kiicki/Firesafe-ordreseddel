@@ -5784,6 +5784,41 @@ function _pickerAddMaterialFormHtml() {
     '</div>';
 }
 
+// «+ Nytt materiale» (fast knapp nederst i materialvelgeren / «+ Nytt materiale «x»» når søket ikke
+// finner noe): samme felt som før (_pickerAddMaterialFormHtml, samme ID-er → addPickerMaterial
+// virker uendret), men i eget vindu med Avbryt / Legg til.
+function openPickerNewMaterial(prefill) {
+    var body = document.getElementById('picker-newmat-body');
+    var pop = document.getElementById('picker-newmat-popup');
+    if (!body || !pop) return;
+    body.innerHTML = _pickerAddMaterialFormHtml();
+    body.querySelectorAll('.picker-section-gap, .settings-add-btn').forEach(function (el) { el.remove(); });   // vinduet har egne knapper
+    var lbl = body.querySelector('.settings-add-material-row-top .settings-add-label');   // tittelen sier «Nytt materiale» → feltet heter «Navn»
+    if (lbl && lbl.firstChild) lbl.firstChild.textContent = t('mat_name_label') + ' ';
+    var nameEl = document.getElementById('picker-new-material');
+    if (nameEl) {
+        nameEl.value = String(prefill || '').trim();
+        nameEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); pickerNewMatSubmit(); } });
+    }
+    if (typeof applyTranslations === 'function') applyTranslations();
+    pop.classList.add('active');
+}
+function closePickerNewMaterial() {
+    var pop = document.getElementById('picker-newmat-popup');
+    if (pop) pop.classList.remove('active');
+}
+async function pickerNewMatSubmit() {
+    var nameEl = document.getElementById('picker-new-material');
+    if (!nameEl || !String(nameEl.value || '').trim()) { if (nameEl) { nameEl.classList.add('settings-input-error'); setTimeout(function () { nameEl.classList.remove('settings-input-error'); }, 1500); } return; }
+    await addPickerMaterial();
+    // Lagt til → addPickerMaterial tømmer navnefeltet; ellers (finnes fra før o.l.) blir vinduet stående.
+    var still = document.getElementById('picker-new-material');
+    if (!still || !String(still.value || '').trim()) closePickerNewMaterial();
+}
+window.openPickerNewMaterial = openPickerNewMaterial;
+window.closePickerNewMaterial = closePickerNewMaterial;
+window.pickerNewMatSubmit = pickerNewMatSubmit;
+
 // Åpner den egendefinerte type-velgeren (samme som Innstillinger) for picker-skjemaet.
 // includeKappe=true → isolasjon/festemiddel er med. Oppdaterer skjult select + knapp-label.
 function openPickerMatTypePicker() {
@@ -6334,6 +6369,31 @@ function _popupStackAlign(topEl, isPage) {
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();
 window._popupStackSync = _popupStackSync;
+
+// ── TASTATURETS ✓-TAST LUKKER TASTATURET (28-11-2026) ──
+// Standard på Android og iPhone: tasten nede til høyre er «Ferdig» (✓) og lukker tastaturet. I appen
+// viste den «→» (feltene sa ikke at de var ferdige), og trykk på den gjorde ingenting nyttig — man
+// måtte lete etter noe å trykke på utenfor feltet (bruker: «vi må gjøre noe som faktisk fungerer …
+// hva ville apple ha gjort?»). Ingen egen «lukk tastatur»-knapp: tastaturets egen tast gjør jobben.
+//   • enterkeyhint="done" (søk: "search") settes på alle enlinjes felt når de får fokus.
+//   • Enter/✓ lukker tastaturet (blur) — MED MINDRE feltet selv bruker Enter (preventDefault, f.eks.
+//     «Ny etasje»/«Annen montør» som legger til og lar deg skrive neste).
+document.addEventListener('focusin', function (e) {
+    var el = e.target;
+    if (!el || el.tagName !== 'INPUT' || el.hasAttribute('enterkeyhint')) return;
+    var ty = String(el.type || 'text').toLowerCase();
+    if (['text', 'search', 'number', 'tel', 'email', 'url', 'password'].indexOf(ty) === -1) return;
+    el.setAttribute('enterkeyhint', ty === 'search' ? 'search' : 'done');
+}, true);
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    var el = e.target;
+    if (!el || el.tagName !== 'INPUT') return;
+    setTimeout(function () {
+        if (e.defaultPrevented) return;          // feltet håndterte Enter selv
+        if (document.activeElement === el && el.blur) el.blur();
+    }, 0);
+});
 
 // ── Mobil-nedtrekksliste for <select> (hele appen) ──
 // På mobil/nettbrett (ingen html.device-pc) åpnes ALLE <select> som appens egen

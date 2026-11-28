@@ -48,7 +48,7 @@
     })();
     </script>
     <link rel="preload" href="fonts/roboto-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="styles.css?v=1319">
+    <link rel="stylesheet" href="styles.css?v=1320">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" defer></script>
     <!-- PDF.js: brukes til å vise («Vis») den ekte tekst-PDF-en i appen -->
@@ -1656,16 +1656,33 @@
                 <input type="search" id="picker-search" class="picker-search" autocomplete="off" data-i18n-placeholder="picker_search_ph" placeholder="Søk materiale" oninput="window._pickerSearchQ = this.value; if (typeof pickerRenderFn === 'function') pickerRenderFn();">
             </div>
             <div class="picker-overlay-list" id="picker-overlay-list"></div>
+            <!-- «+ Nytt materiale» står ALLTID synlig nederst (bruker 28-11-2026), uansett hvor lang lista er.
+                 Skjemaet åpnes i eget vindu (#picker-newmat-popup). -->
+            <div class="picker-overlay-foot" id="picker-overlay-foot">
+                <button type="button" class="add-btn picker-newmat-btn" onclick="openPickerNewMaterial()">+ <span data-i18n="placeholder_new_material">Nytt materiale</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Nytt materiale (fra materialvelgeren): samme felt som før, i eget vindu -->
+    <div class="spec-popup-backdrop" id="picker-newmat-popup" onclick="if(event.target===this)closePickerNewMaterial()">
+        <div class="spec-popup-sheet">
+            <div class="spec-popup-header"><span data-i18n="placeholder_new_material">Nytt materiale</span></div>
+            <div class="spec-popup-body" id="picker-newmat-body"></div>
+            <div class="spec-popup-buttons">
+                <button type="button" class="spec-popup-cancel" onclick="closePickerNewMaterial()" data-i18n="btn_cancel">Avbryt</button>
+                <button type="button" class="spec-popup-ok" onclick="pickerNewMatSubmit()" data-i18n="btn_add">Legg til</button>
+            </div>
         </div>
     </div>
 
     <!-- Kappeskjema product picker popup -->
     <div class="spec-popup-backdrop" id="kappe-product-picker-overlay" onclick="if(event.target===this)closeKappeProductPicker()">
         <div class="spec-popup-sheet">
-            <div class="spec-popup-header">
+            <div class="spec-popup-header" data-kbd-hide>
                 <span id="product-dimension-picker-title" data-i18n="kappe_col_produkt">Produkt</span>
             </div>
-            <div class="kappe-picker-bredde-section" id="product-dimension-picker-bredde-section" style="display:none">
+            <div class="kappe-picker-bredde-section" id="product-dimension-picker-bredde-section" data-kbd-hide style="display:none">
                 <div class="kappe-picker-mode-toggle kappe-picker-mode-toggle-iso" id="kappe-picker-mode-toggle-iso" role="tablist">
                     <button type="button" class="kappe-picker-mode-btn active" data-mode="bredde" onclick="_setKappePickerSpecMode('bredde')">Bredde</button>
                     <button type="button" class="kappe-picker-mode-btn" data-mode="plate" onclick="_setKappePickerSpecMode('plate')">Plate</button>
@@ -1721,7 +1738,7 @@
             </div>
             <!-- Plate (mm) UNDER kolonnene: produkt → tykkelse → plate (platene hører til produktet).
                  Bare knapper (produktets plater + «Annen»); feltene vises først ved «Annen» (bruker 15-11-2026). -->
-            <div class="kappe-picker-plate-section" id="product-dimension-picker-plate-section">
+            <div class="kappe-picker-plate-section" id="product-dimension-picker-plate-section" data-kbd-hide>
                 <label class="kappe-picker-plate-label" id="ppl-plate-label" data-i18n="kappe_plate_dim">Plate (mm)</label>
                 <div class="kappe-plate-chips" id="kappe-picker-plate-chips" hidden></div>
                 <div class="kappe-picker-plate-row" id="ppl-plate-row">
@@ -2081,7 +2098,7 @@
                 <button type="button" class="tb-clock-rbtn" id="tb-clock-r-end" onclick="_tbClockRangeSel('end')"><span data-i18n="timebok_end">Slutt</span><b></b></button>
             </div>
             <!-- Rullehjul: Start og Slutt ved siden av hverandre (timer : minutter), valgt rad i midten. -->
-            <div class="tb-wheels" id="tb-clock-wheels" hidden>
+            <div class="tb-wheels" id="tb-clock-wheels" data-kbd-hide hidden>
                 <div class="tb-wheel-group"><span class="tb-wheel-cap" data-i18n="timebok_start">Start</span>
                     <div class="tb-wheel-pair"><div class="tb-wheel" id="tb-wh-start-h"></div><span class="tb-wheel-colon">:</span><div class="tb-wheel" id="tb-wh-start-m"></div></div></div>
                 <div class="tb-wheel-group"><span class="tb-wheel-cap" data-i18n="timebok_end">Slutt</span>
@@ -2858,9 +2875,9 @@
     </div>
     <script>(function () { try { var n = window._sugBadgeEarly; if (!n) return; var d = document.getElementById('menu-pending-dot'); d.textContent = n; d.hidden = false; } catch (e) {} })();</script>
 
-    <script src="lang.js?v=555"></script>
-    <script src="script.js?v=652"></script>
-    <script src="script-ui.js?v=1570"></script>
+    <script src="lang.js?v=557"></script>
+    <script src="script.js?v=654"></script>
+    <script src="script-ui.js?v=1572"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('service-worker.js');

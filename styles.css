@@ -14689,3 +14689,18 @@ body.bulk-select-active #saved-new-btn { display: none; }
     margin-left: 0 !important;
     margin-right: 0 !important;
 }
+
+/* ═══ MENS DU SKRIVER (28-11-2026): ÉN regel for alle vinduer med tastatur ═══
+   1) Knappene (Avbryt/OK/Velg) står fast nederst — midten krymper (lister, hjul).
+   2) Deler som ikke trengs mens man skriver, merkes data-kbd-hide og skjules så lenge et felt i
+      SAMME vindu har fokus (bare telefon/nettbrett — fokus = tastatur). Inneholder delen selv
+      feltet som har fokus, blir den stående. Eks.: klokkehjulene mens man taster Timer/Lunsj,
+      tittel + «Plate (mm)» i produktvelgeren mens man søker → plass til knappene og flere rader.
+   3) Tastaturets ✓-tast lukker tastaturet (script-ui.js, «TASTATURETS ✓-TAST»). */
+html:not(.device-pc) :is(.spec-popup-sheet, .confirm-modal-content, .template-editor-content, .fakturaadresse-popup-sheet):has(:is(input, textarea):focus) [data-kbd-hide]:not(:focus-within) { display: none !important; }
+
+/* Materialvelgeren: «+ Nytt materiale» alltid synlig nederst (ikke inne i lista). */
+.picker-overlay-foot { flex-shrink: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--page-bg, #f2f2f5); border-top: 1px solid var(--divider, #e5e5ea); }
+.picker-newmat-btn { width: 100%; min-height: 44px; }
+.picker-newmat-suggest { display: block; width: calc(100% - 32px); margin: 12px 16px 0; padding: 12px 14px; border: 1px solid #E8501A; border-radius: 10px; background: #fff3ee; color: #E8501A; font: inherit; font-size: 15px; font-weight: 500; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+#picker-newmat-body .picker-add-material-wrap, #picker-newmat-body .picker-add-material { margin: 0; padding: 0; background: none; border: none; box-shadow: none; }
