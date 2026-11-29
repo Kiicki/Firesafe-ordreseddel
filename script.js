@@ -6778,12 +6778,14 @@ function formatUkeLabel(text) {
 // oppsummering viser det i ÉN fast form: «H01, H20, H31» — komma + mellomrom, samme skille som
 // Uke («Uke 13, 15») og Etasje («U2, 3»). Bruker 29-11-2026: «Skriver folk: H01,, H20: H31.. …
 // så skal eksport fikse det».
-//   Skilletegn: , ; : | linjeskift og punktum — men IKKE punktum mellom sifre («Rom 2.14»).
+//   Skilletegn: , ; : | linjeskift og punktum — men IKKE punktum inne i et navn («U.103», «Rom 2.14»).
 //   Mellomrom skiller ikke («202 mot 201» er ett område). Tomme ledd, punktlister («- H01»),
 //   et «Område:» foran og like ledd fjernes. Kode-prefiks med små bokstaver blir store («h01» → «H01»).
 function formatOmradeLabel(text) {
     var s = String(text == null ? '' : text).replace(/^\s*omr(?:å|aa)de\s*:?\s*/i, '');
-    s = s.replace(/(\d)\.(?=\d)/g, '$1\u0000');            // desimalpunktum beholdes
+    // Punktum INNE i et navn (ingen mellomrom rundt: «U.103», «Rom 2.14») hører til navnet.
+    // Bare punktum foran mellomrom/linjeskift/slutt eller et annet skilletegn skiller («H01. H02», «H31..»).
+    s = s.replace(/([^\s,;:|.])\.(?=[^\s,;:|.])/g, '$1\u0000');
     var seen = {};
     return s.split(/[,;:|.\n\r]+/).map(function(part) {
         var v = part.replace(/\u0000/g, '.').replace(/^[\s\-\u2013\u2022*\u00b7]+/, '').replace(/[\s\-\u2013]+$/, '').replace(/\s+/g, ' ');
