@@ -7950,6 +7950,7 @@ function openDtClock(inp) {
         start: clk ? clk.start : '', end: clk ? clk.end : '',
         lunch: clk ? clk.lunch : '',   // ingen standard-lunsj (bruker 26-11-2026)
         hours: inp.value || '',
+        focusHours: true,   // Timer valgt og klar — det mest brukte (bruker 29-11-2026)
         onDone: function (st, en, lunch, hours, timeSet) {
             apply(hours, timeSet ? { start: st, end: en, lunch: lunch } : null);
         },

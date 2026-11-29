@@ -6485,6 +6485,7 @@ function _popupStackAlign(topEl, isPage) {
             if (c) { c._preLift = 0; c.style.removeProperty('transform'); }   // ikke løft — samme topp som forrige
             _applyPopupTopAnchor(topEl.id, 0);
             if (prev.bottom > 0) _popupStackFill(topEl, prev.bottom);
+            if (c && window._popupPreLiftNow) window._popupPreLiftNow(c);   // får det ikke plass over tastaturet → løft nå
         }
     }
     var sh = sheetOf(topEl);
@@ -12874,6 +12875,7 @@ document.addEventListener('DOMContentLoaded', function() {
         content.querySelectorAll('[data-kbd-fill]').forEach(function (fl) { fl.style.removeProperty('height'); });
         content._kbdRevealed = null;
         content._kbdTopOff = null;
+        content._kbdFitsHere = false;
         content._kbdVVKey = null;
         content._kbdRestTop = null;
         // Rydd KUN det tastatur-grenen selv har satt. Tidligere fjernet denne
@@ -12942,9 +12944,9 @@ document.addEventListener('DOMContentLoaded', function() {
     function _popupComputePreLift(content) {
         content._preLift = 0;
         if (!IS_TOUCH_DEVICE || content._kbdStyled) return;
-        // Åpnet fra et annet vindu: står med samme topp som det (POPUP-STABEL) — ikke løft.
-        var bdS = content.closest && content.closest(POPUP_BACKDROP_SELECTOR);
-        if (bdS && bdS._stackTop > 0) return;
+        // Også vinduer åpnet fra et annet vindu (samme topp som forelderen): får de IKKE plass over
+        // tastaturet der, løftes de akkurat nok allerede ved åpning — så tastaturet aldri flytter dem
+        // (29-11-2026, bruker: «posisjon for popup skal ikke endre seg» når tastaturet åpnes).
         var hasField = false;
         content.querySelectorAll('input, textarea, [contenteditable="true"]').forEach(function(f) {
             if (!hasField && isKeyboardOpeningElement(f) && !f.disabled && !f.readOnly && f.offsetParent !== null) hasField = true;
@@ -12952,7 +12954,15 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!hasField) return;
         var kh = _popupKbdLearnedHeight();
         if (!kh) return;
-        var r = content.getBoundingClientRect();
+        // Mål uten et løft som allerede er satt (kan kalles flere ganger pr. åpning).
+        // Plassering UTEN transform (eget løft OG åpne-animasjonen, som ellers ga feil mål midt i
+        // animasjonen): offsetTop i forhold til bakgrunnen + bakgrunnens plass på skjermen.
+        var _par = content.offsetParent;
+        var _pt = _par ? _par.getBoundingClientRect().top : 0;
+        var _top = _pt + content.offsetTop, _h = content.offsetHeight;
+        var r = { top: _top, bottom: _top + _h, height: _h };
+        content._preLiftH = Math.round(_h);
+        content._preLiftT = Math.round(_top);
         var visBottom = (window.innerHeight || 0) - kh - 12;   // 12 = mBot i _popupKbdSync
         var need = r.bottom - visBottom;
         if (need <= 0) return;
@@ -12960,11 +12970,21 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     function _popupApplyPreLift(content) {
         if (content._kbdStyled) return;
+        // Innholdet ble ferdig tegnet ETTER målingen (lista fylt, rader lagt til): mål på nytt, så
+        // løftet passer den faktiske høyden — ellers flyttet tastaturet vinduet resten av veien.
+        var _op = content.offsetParent, _curT = Math.round((_op ? _op.getBoundingClientRect().top : 0) + content.offsetTop);
+        if (content._preLiftH != null && content.offsetHeight && !content._preLiftRe
+            && (Math.abs(content.offsetHeight - content._preLiftH) > 2 || Math.abs(_curT - content._preLiftT) > 2)) {
+            content._preLiftRe = true;
+            _popupComputePreLift(content);
+            content._preLiftRe = false;
+        }
         // Løftet regnes ut ÉN gang ved åpning, mens vinduet kan være lite. Vokser innholdet
         // etterpå (lista lastes, ny dimensjon/rad), ville det gamle løftet dyttet toppen over
         // skjermkanten (funnet med nettleser-test 27-11-2026). Klem: toppen minst 8 px ned.
         if (content._preLift > 0 && content._preLiftApplied) {
-            var rt = content.getBoundingClientRect().top;
+            var _pp = content.offsetParent;   // plass uten transform/animasjon (se _popupComputePreLift)
+            var rt = (_pp ? _pp.getBoundingClientRect().top : 0) + content.offsetTop - content._preLift;
             if (rt < 8) content._preLift = Math.max(0, Math.round(content._preLift - (8 - rt)));
         }
         if (content._preLift > 0) {
@@ -12978,6 +12998,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    window._popupPreLiftNow = function (c) { if (c) { _popupComputePreLift(c); _popupApplyPreLift(c); } };
     function _popupKbdSync() {
         var vv = window.visualViewport;
         var innerH = window.innerHeight || 0;
@@ -13039,9 +13060,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 // høyde (puten i hjulet er 50 % − 18 px), så ingenting hopper.
                 // Plass fra vinduets nåværende topp ned til tastaturet (mBot over).
                 content.classList.add('popup-kbd');   // CSS: lister i vinduet beholder en brukbar høyde
-                // Hele plassen over tastaturet: vinduet flyttes uansett opp så bunnen står 12 px over
-                // tastaturet (regelen under), så hjulene får alt som er igjen (29-11-2026 — før regnet vi fra
-                // der vinduet stod, og hjulene ble 3 rader selv om 4–5 fikk plass).
+                // Får vinduet plass der det står (uten å krympe noe), blir det stående. Ellers flyttes det
+                // opp (regelen under), og hjulene får hele plassen over tastaturet (min. 3 rader).
+                if (content._kbdTopOff == null) {
+                    var _ro = Math.round((content._kbdRestTop || 0) - vv.offsetTop);
+                    content._kbdFitsHere = _ro >= mTop && _ro + content.scrollHeight <= mTop + avail + 1;
+                }
                 _popupKbdShrink(content, avail, avail);
                 // Innhold som ikke kan krympe og er høyere enn plassen over tastaturet: hele vinduet
                 // ruller, så knappene alltid kan nås (aldri kuttet bort).
@@ -13084,8 +13108,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 // korte (f.eks. «Legg til montør» åpnet fra Arbeidstid) et tilfeldig gap på 50–70 px.
                 // Flyttingen glir (top-overgang 180 ms) i stedet for å hoppe. Vinduer med felt er
                 // allerede forhåndsløftet til akkurat denne posisjonen ved åpning (_popupComputePreLift).
+                // VINDUET STÅR I RO (29-11-2026, bruker: «posisjon for popup skal ikke endre seg» — bare
+                // tastaturet skal bevege seg). Får det plass over tastaturet der det står, blir det stående.
+                // Bare et vindu som ellers ville blitt dekket, flyttes opp (bunnen 12 px over tastaturet).
+                // Vinduer med felt er normalt allerede forhåndsløftet til en plass som passer (_popupComputePreLift).
                 var h = Math.min(content.offsetHeight, avail);
-                var off = Math.max(mTop, Math.round(mTop + avail - h));   // bunnen rett over tastaturet
+                var restOff = Math.round((content._kbdRestTop || 0) - vv.offsetTop);
+                var off = (content._kbdFitsHere && restOff >= mTop && restOff + h <= mTop + avail) ? restOff
+                    : Math.max(mTop, Math.round(mTop + avail - h));   // bunnen rett over tastaturet
                 content._kbdVVKey = Math.round(vv.height);
                 var targetTop = (vv.offsetTop + off) + 'px';
                 if (content._kbdTopOff == null) {
@@ -15238,6 +15268,13 @@ function openTimeRange(opts) {
     document.getElementById('timebok-clock-popup').classList.add('active');
     // Hjulene bygges når popupen er synlig (scrollTop virker ikke på skjulte elementer).
     _tbWheelsBuild();
+    // Timer valgt og klar (ordreseddelen, bruker 29-11-2026: «timer er autovalgt og klart for registrering
+    // … den blir mest brukt»). Fokus i samme trykk → tastaturet åpnes. Klokka kan fortsatt brukes
+    // (rulling lukker tastaturet). Timebok gjør det ikke: der er klokkeslettet hovedsaken (Arbeidstilsynet).
+    if (opts.focusHours) {
+        var _hi = document.getElementById('tb-clock-hours');
+        if (_hi) { try { _hi.focus({ preventScroll: true }); _hi.select(); } catch (e) {} }
+    }
 }
 // ── Rullehjul (Start/Slutt) ──
 var _TB_WH_ITEM = 36;   // px pr. rad (CSS .tb-wheel-it) — 5 rader synlige, valgt i midten

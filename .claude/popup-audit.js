@@ -70,11 +70,15 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
           const inputs = Array.from(sheet.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea')).filter(vis).slice(0, 6);
           for (const inp of inputs) {
             const natural = sheet.getBoundingClientRect().height;
+            const topBefore = sheet.getBoundingClientRect().top;
             inp.focus(); window.__kbd(true); await sleep(450);
             check(sheet, 'tastatur i ' + (inp.id || inp.placeholder || inp.className || 'felt'), issues);
-            // KONSISTENS (28-11-2026): med tastaturet oppe står bunnen av ALLE vinduer 12 px over tastaturet.
+            // REGEL (29-11-2026): vinduet STÅR I RO når tastaturet åpnes, så lenge det får plass der det står
+            // (bruker: «posisjon for popup skal ikke endre seg»). Bunnen aldri nærmere tastaturet enn 6 px.
             { const vvb = window.visualViewport.offsetTop + window.visualViewport.height; const r = sheet.getBoundingClientRect();
-              const g = Math.round(vvb - r.bottom); if (g < 6 || g > 18) issues.push('tastatur i ' + (inp.id || 'felt') + ': ' + g + ' px mellom vinduet og tastaturet (skal være 12 i ALLE vinduer)'); }
+              const g = Math.round(vvb - r.bottom); if (g < 6) issues.push('tastatur i ' + (inp.id || 'felt') + ': bare ' + g + ' px mellom vinduet og tastaturet');
+              const moved = Math.round(r.top - topBefore), fitted = topBefore >= 8 && topBefore + r.height <= vvb - 6;
+              if (Math.abs(moved) > 2 && fitted) issues.push('tastatur i ' + (inp.id || 'felt') + ': vinduet flyttet seg ' + moved + ' px selv om det fikk plass'); }
             inp.blur(); window.__kbd(false); await sleep(450);
             check(sheet, 'lukket etter ' + (inp.id || inp.placeholder || 'felt'), issues);
           }

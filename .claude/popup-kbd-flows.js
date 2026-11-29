@@ -11,9 +11,12 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('PAGEERR', e.message.slice(0,200)));
   await page.goto('file:///mnt/c/Users/Igor/Desktop/Firesafe-ordreseddel/index.html'); await page.waitForTimeout(2500);
+  // Som en ekte telefon som har brukt tastaturet før: tastaturhøyden er lært (forhåndsløft virker).
+  if (!process.env.FRESH) await page.evaluate((KB) => localStorage.setItem('firesafe_kbd_height', JSON.stringify({ p: KB })), KB);
   const gap = (bdSel, tag) => page.evaluate(([bdSel, tag]) => { const sh = document.querySelector(bdSel).querySelector('.spec-popup-sheet, .confirm-modal-content, .template-editor-content'); const r = sh.getBoundingClientRect();
     const btn = Array.from(sh.querySelectorAll('button')).filter(b => b.offsetParent).pop(); const br = btn.getBoundingClientRect(); const bot = visualViewport.height;
-    return tag.padEnd(28) + ' gap ' + Math.round(bot - r.bottom) + ' px, knapp ' + (br.bottom <= bot ? 'synlig' : 'SKJULT'); }, [bdSel, tag]);
+    const rest = sh._kbdRestTop, moved = rest == null ? 0 : Math.round(r.top - rest);
+    return tag.padEnd(28) + ' gap ' + Math.round(bot - r.bottom) + ' px, knapp ' + (br.bottom <= bot ? 'synlig' : 'SKJULT') + ', ' + (Math.abs(moved) <= 2 ? 'stod i ro' : 'FLYTTET ' + moved + ' px'); }, [bdSel, tag]);
   await page.evaluate(async () => { closeTemplateModal(); await new Promise(r => setTimeout(r, 800)); const m = document.getElementById('montor'); if (m) m.value = 'Igor'; cachedPlanOptions = ['U2','U1','1','2','3','4','5','6']; });
   await page.evaluate(() => document.querySelector('.mobile-arbeidstid-btn').click()); await page.waitForTimeout(600);
   // klokke
