@@ -1365,8 +1365,10 @@ function formatKappeIsolationName(name, enhet, bredde, specMode) {
     return dim ? productName + ' ' + dim : productName;
 }
 
+// Isolasjonsplater rundes OPP til hel kvart plate — samme minste mengde som alle materialer
+// (MATERIAL_QTY_STEP, 29-11-2026; før: halve plater).
 function _ceilToHalf(value) {
-    return Math.ceil(value * 2) / 2;
+    return ceilMaterialQty(value);
 }
 
 function calcKappePlateCount(material) {
@@ -1444,7 +1446,7 @@ function calcKappePlateOrientations(material) {
 // Formaterer plate-antall for visning: alltid én desimal for visuell konsistens
 // med formatRunningMeters (stk/meter/eske). "4,0 plater", "4,5 plater", "0,5 plater".
 function formatKappePlateCount(value) {
-    return value.toFixed(1).replace('.', ',');
+    return formatQty(value);   // kvarte plater: «2,25» (toFixed(1) ga «2,3»)
 }
 
 // Svinn-påslag på kappe-isolasjon i m² (ordreseddel/servicebil). 10% på toppen
@@ -1613,7 +1615,8 @@ function materialStkSuffix(m) {
 function getMaterialRowAntall(m) {
     if (!m) return '';
     var lm = getSpecMeterRow(m);
-    return formatRunningMeters(lm ? lm.meters : m.antall);
+    // Rull-rader: utregnede meter (opprundet). Alt annet: det som ble skrevet.
+    return lm ? formatRunningMeters(lm.meters) : formatMaterialQty(m.antall);
 }
 
 // ÉN kilde for Enhet-kolonnen på alle flater. Før fantes det to konkurrerende
@@ -3556,6 +3559,39 @@ function calculateRunningMeters(info, quantity) {
 // Returnerer antall TIDELER (heltall). Brukes overalt der meter rundes opp.
 function ceilTenths(num) {
     return Math.ceil(num * 10 - 1e-9);
+}
+
+// SKREVET tall (timer, og materialer etter opprunding — se formatMaterialQty) — vises som skrevet, aldri rundet opp
+// (bruker 29-11-2026: «jeg kan ikke ha GPG vise 0.3 når jeg skriver 0.25»; minste mengde er 0,25,
+// og det gjelder alle materialer). INGEN avrunding (bruker 29-11-2026: «om jeg … skriver at jeg har
+// jobbet 0.8t så skal det være det»): norsk komma, uten unødvendige nuller — «0,25», «0,8», «2».
+// Bare flyttallsstøy fra summer (0,1 + 0,2 = 0,30000000000000004) fjernes (6 desimaler).
+// formatRunningMeters (under) er bare for UTREGNEDE meter (mansjett, brannpakning).
+function formatQty(value) {
+    var raw = String(value == null ? '' : value).trim();
+    var num = parseFloat(raw.replace(',', '.'));
+    if (isNaN(num)) return raw;
+    return String(parseFloat(num.toFixed(6))).replace('.', ',');
+}
+
+// MINSTE MENGDE FOR MATERIALER (bruker 29-11-2026): alle materialer rundes OPP til nærmeste 0,25
+// («vi ønsker ikke å tape penger på materiale. 0.25 blir 0.25. 0.3 blir 0.5»). Kontoret godtar
+// 0,25 sekk GPG; akryl o.l. skrives i praksis som 0,5 / 1 / 2, så én felles regel holder.
+// Gjelder det som SKRIVES (Antall i materialvelgeren, mansjett/kabelhylse-antall, isolasjonsplater,
+// festemidler, meter skrevet for hånd) — rundes i feltet når man går ut av det (_matQtyRoundField,
+// script-ui.js), og i visning/eksport som sikring. Timer rundes ALDRI (formatQty).
+// UTREGNEDE meter (mansjett/brannpakning fra dimensjoner) beholder opprunding til hel tidel.
+var MATERIAL_QTY_STEP = 0.25;
+function ceilMaterialQty(num) {
+    if (!(num > 0)) return num;
+    var k = 1 / MATERIAL_QTY_STEP;
+    return Math.ceil(num * k - 1e-9) / k;
+}
+function formatMaterialQty(value) {
+    var raw = String(value == null ? '' : value).trim();
+    var num = parseFloat(raw.replace(',', '.'));
+    if (isNaN(num)) return raw;
+    return formatQty(ceilMaterialQty(num));
 }
 
 function formatRunningMeters(value) {
@@ -6357,7 +6393,7 @@ function timerDayHasHours(tm, day) {
 // overtidstype som har timer. tot (valgfri) samler summene for totalraden nederst.
 function orderTimerExportRows(timer, tot) {
     var sp = orderTimerSplit(timer), rows = [];
-    var fmt = function(n) { return n.toFixed(1).replace('.', ','); };
+    var fmt = formatQty;   // 7,25 t skal stå som 7,25 — ikke rundes til 7,3 (29-11-2026)
     if (sp.ord > 0) rows.push([t('order_days') + ':', fmt(sp.ord)]);
     TIMER_OT_TYPES.forEach(function(ot) { if (sp[ot] > 0) rows.push(['Overtid ' + ot + '%:', fmt(sp[ot])]); });
     if (tot) { tot.ord = (tot.ord || 0) + sp.ord; TIMER_OT_TYPES.forEach(function(ot) { tot[ot] = (tot[ot] || 0) + sp[ot]; }); }
@@ -6365,7 +6401,7 @@ function orderTimerExportRows(timer, tot) {
 }
 // Totalradene nederst (≥2 bestillinger): én pr. type som har timer.
 function orderTimerTotalRows(tot) {
-    var rows = [], fmt = function(n) { return n.toFixed(1).replace('.', ','); };
+    var rows = [], fmt = formatQty;   // 7,25 t skal stå som 7,25 — ikke rundes til 7,3 (29-11-2026)
     if (tot.ord > 0) rows.push(['Total ' + t('order_days').toLowerCase() + ':', fmt(tot.ord)]);
     TIMER_OT_TYPES.forEach(function(ot) { if (tot[ot] > 0) rows.push(['Total overtid ' + ot + '%:', fmt(tot[ot])]); });
     return rows;
@@ -9316,7 +9352,7 @@ function buildDesktopWorkLines() {
                     } else if (m.antall) {
                         // Fallback hvis bredde/plate-info mangler
                         var fallbackUnit = getMaterialRowUnit(m);
-                        addRow(capName, formatRunningMeters(m.antall), fallbackUnit, { alignRight: true });
+                        addRow(capName, formatMaterialQty(m.antall), fallbackUnit, { alignRight: true });
                     }
                 } else {
                     var exportUnit = getMaterialRowUnit(m);
@@ -9460,7 +9496,7 @@ function buildDesktopWorkLines() {
             }
         } else if (typeof order.timer === 'string' && order.timer) {
             const val = parseFloat(order.timer.replace(',', '.'));
-            const formatted = isNaN(val) ? order.timer.replace('.', ',') : val.toFixed(1).replace('.', ',');
+            const formatted = isNaN(val) ? order.timer.replace('.', ',') : formatQty(val);
             addRow('', '', '');
             addRow(t('order_days') + ':', formatted, 'timer', { bold: true, alignRight: true });
             if (!isNaN(val)) { totalTimer += val; totalByType.ord += val; timerRows++; }
@@ -9557,7 +9593,7 @@ function computeWorkRows(orders, minRows, weeks) {
                         addRow(capName, areaLabel, 'm²', { alignRight: true });
                     } else if (m.antall) {
                         var fallbackUnit = getMaterialRowUnit(m);
-                        addRow(capName, formatRunningMeters(m.antall), fallbackUnit, { alignRight: true });
+                        addRow(capName, formatMaterialQty(m.antall), fallbackUnit, { alignRight: true });
                     }
                 } else {
                     var exportUnit = getMaterialRowUnit(m);
@@ -9636,7 +9672,7 @@ function computeWorkRows(orders, minRows, weeks) {
         } else if (typeof order.timer === 'string' && order.timer) {
             var val2 = parseFloat(order.timer.replace(',', '.'));
             addRow('', '', '');
-            addRow(t('order_days') + ':', isNaN(val2) ? order.timer.replace('.', ',') : val2.toFixed(1).replace('.', ','), 'timer', { bold: true, alignRight: true });
+            addRow(t('order_days') + ':', isNaN(val2) ? order.timer.replace('.', ',') : formatQty(val2), 'timer', { bold: true, alignRight: true });
             if (!isNaN(val2)) { totalTimer += val2; totalByType.ord += val2; timerRows++; }
         }
     });

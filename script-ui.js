@@ -1501,8 +1501,11 @@ async function duplicateFormDirect(form) {
 
 function deleteFormDirect(form) {
     if (!form) return;
-    const isSent = form._isSent;
-    const confirmMsg = isSent ? t('delete_sent_confirm') : t('delete_confirm');
+    // Sendt = ferdig: et sendt skjema kan aldri slettes (bruker 29-11-2026). Lista viser ikke Slett for sendte;
+    // denne sperren gjør at ingen annen vei heller kan slette det. Vil man slette: åpne → Lagre (blir Lagret) først.
+    if (form._isSent) return;
+    const isSent = false;
+    const confirmMsg = t('delete_confirm');
 
     showConfirmModal(confirmMsg, function() {
         const col = isSent ? 'archive' : 'forms';
@@ -6517,6 +6520,37 @@ function _popupStackAlign(topEl, isPage) {
 })();
 window._popupStackSync = _popupStackSync;
 
+// ── MATERIAL-ANTALL RUNDES OPP TIL 0,25 I FELTET (29-11-2026) ──
+// Én regel for alle materialer (MATERIAL_QTY_STEP i script.js): skriver man 0,3, står det 0,5 i feltet
+// når man går ut av det — det man ser er det som lagres og eksporteres (ingen skjult avrunding).
+// Feltets egne input-lyttere får beskjed (input-hendelse), så summer/kort oppdateres som ved skriving.
+// Ny type antall-felt for MATERIALER → legg klassen til her. IKKE timer (rundes aldri), ikke mål/lengder/
+// antall kapp (geometri, ikke materialmengde).
+var MATERIAL_QTY_FIELDS = '.picker-mat-antall, .spm-antall, .isc-plate-antall, .kappe-line-plate-antall, .kappe-picker-fast-antall, #spec-popup-meter-input';
+function _matQtyRoundField(el) {
+    if (!el || el.disabled || el.readOnly) return;
+    var raw = String(el.value || '').trim();
+    if (!raw) return;
+    var num = parseFloat(raw.replace(',', '.'));
+    if (isNaN(num) || num <= 0 || !/^\s*[0-9]+([.,][0-9]*)?\s*$/.test(raw)) return;
+    var out = formatQty(ceilMaterialQty(num));
+    if (out === raw) return;
+    el.value = out;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.addEventListener('focusout', function (e) {
+    var el = e.target;
+    if (el && el.matches && el.matches(MATERIAL_QTY_FIELDS)) _matQtyRoundField(el);
+}, true);
+// Tastaturet må ha komma/punktum: felt med pattern [0-9]* ga et rent siffertastatur på iPhone.
+document.addEventListener('focusin', function (e) {
+    var el = e.target;
+    if (!el || !el.matches || !el.matches(MATERIAL_QTY_FIELDS)) return;
+    if (el.inputMode !== 'decimal') el.inputMode = 'decimal';
+    if (el.getAttribute('pattern') === '[0-9]*') el.setAttribute('pattern', '[0-9,.]*');
+}, true);
+
 // ── TASTATURETS ✓-TAST LUKKER TASTATURET (28-11-2026) ──
 // Standard på Android og iPhone: tasten nede til høyre er «Ferdig» (✓) og lukker tastaturet. I appen
 // viste den «→» (feltene sa ikke at de var ferdige), og trykk på den gjorde ingenting nyttig — man
@@ -11348,8 +11382,11 @@ function duplicateServiceForm(formData) {
 
 function deleteServiceForm(formData) {
     if (!formData) return;
-    var isSent = formData._isSent;
-    showConfirmModal(t(isSent ? 'delete_sent_confirm' : 'delete_confirm'), function() {
+    // Sendt = ferdig: et sendt skjema kan aldri slettes (bruker 29-11-2026). Lista viser ikke Slett for sendte;
+    // denne sperren gjør at ingen annen vei heller kan slette det. Vil man slette: åpne → Lagre (blir Lagret) først.
+    if (formData._isSent) return;
+    var isSent = false;
+    showConfirmModal(t('delete_confirm'), function() {
         var lsKey = isSent ? SERVICE_ARCHIVE_KEY : SERVICE_STORAGE_KEY;
         var col = isSent ? 'serviceArchive' : 'serviceforms';
         var list = safeParseJSON(lsKey, []);
@@ -11505,7 +11542,7 @@ function buildServiceExportTable(cols) {
                 } else if (m.antall) {
                     var unit = getMaterialRowUnit(m);
                     var unitLabel = unit === 'meter' ? ' meter' : ' ' + unit;
-                    lineText += ' ' + formatRunningMeters(m.antall) + unitLabel;
+                    lineText += ' ' + formatMaterialQty(m.antall) + unitLabel;
                 }
                 isolationLines.push(lineText);
             });
@@ -11518,7 +11555,7 @@ function buildServiceExportTable(cols) {
                 if (!m.name || !m.antall || !shouldGroupAsKappeStift(m) || m.name !== baseName) return;
                 var stiftLabel = formatKappeStiftName(m.enhet, m.name);
                 var unitLabel = m.quantityUnit || getKappeProductDefaultUnit(m.name) || 'stk';
-                stiftLines.push(escapeHtml(stiftLabel) + ' ' + formatRunningMeters(m.antall) + ' ' + escapeHtml(unitLabel));
+                stiftLines.push(escapeHtml(stiftLabel) + ' ' + formatMaterialQty(m.antall) + ' ' + escapeHtml(unitLabel));
             });
             return stiftLines.join('<br>');
         }
@@ -11539,7 +11576,7 @@ function buildServiceExportTable(cols) {
                 // bærer formen, likt alle andre flater.
                 if ((m.enhet === 'meter' || m.enhet === 'eske')
                     && m.name.toLowerCase() === baseName.toLowerCase() && m.antall) {
-                    lines.push(formatRunningMeters(m.antall) + ' ' + getMaterialRowUnit(m));
+                    lines.push(formatMaterialQty(m.antall) + ' ' + getMaterialRowUnit(m));
                     return;
                 }
                 if (m.name.toLowerCase().startsWith(baseName.toLowerCase() + ' ')) {
@@ -11567,7 +11604,7 @@ function buildServiceExportTable(cols) {
                         var svcUnit = ' ' + getMaterialRowUnit(m);
                         var text = '';
                         if (spec) text += escapeHtml(formatDisplayForBreak(spec));
-                        if (m.antall) text += ' ' + formatRunningMeters(m.antall) + svcUnit;
+                        if (m.antall) text += ' ' + formatMaterialQty(m.antall) + svcUnit;
                         lines.push(text.trim());
                     }
                 }
@@ -11585,7 +11622,7 @@ function buildServiceExportTable(cols) {
                     }
                     var stdUnit = getMaterialRowUnit(m);
                     var stdUnitLabel = stdUnit === 'meter' ? ' meter' : ' ' + stdUnit;
-                    matched.push(formatRunningMeters(m.antall) + stdUnitLabel + escapeHtml(variantSuffix));
+                    matched.push(formatMaterialQty(m.antall) + stdUnitLabel + escapeHtml(variantSuffix));
                 }
             });
             return matched.join('<br>');
@@ -25042,8 +25079,11 @@ function duplicateKappeForm(formData) {
 
 function deleteKappeForm(formData) {
     if (!formData) return;
-    var isSent = formData._isSent;
-    showConfirmModal(t(isSent ? 'delete_sent_confirm' : 'delete_confirm'), function() {
+    // Sendt = ferdig: et sendt skjema kan aldri slettes (bruker 29-11-2026). Lista viser ikke Slett for sendte;
+    // denne sperren gjør at ingen annen vei heller kan slette det. Vil man slette: åpne → Lagre (blir Lagret) først.
+    if (formData._isSent) return;
+    var isSent = false;
+    showConfirmModal(t('delete_confirm'), function() {
         var lsKey = isSent ? KAPPE_ARCHIVE_KEY : KAPPE_STORAGE_KEY;
         var collection = isSent ? 'kappeArchive' : 'kappeforms';
         var list = safeParseJSON(lsKey, []);
@@ -28535,8 +28575,11 @@ async function duplicateKvitteringForm(formData) {
 
 function deleteKvitteringForm(formData) {
     if (!formData) return;
-    var isSent = formData._isSent;
-    showConfirmModal(t(isSent ? 'delete_sent_confirm' : 'delete_confirm'), function() {
+    // Sendt = ferdig: et sendt skjema kan aldri slettes (bruker 29-11-2026). Lista viser ikke Slett for sendte;
+    // denne sperren gjør at ingen annen vei heller kan slette det. Vil man slette: åpne → Lagre (blir Lagret) først.
+    if (formData._isSent) return;
+    var isSent = false;
+    showConfirmModal(t('delete_confirm'), function() {
         var lsKey = isSent ? KVITTERING_ARCHIVE_KEY : KVITTERING_STORAGE_KEY;
         var list = safeParseJSON(lsKey, []);
         var idx = list.findIndex(function(f) { return f.id === formData.id; });
