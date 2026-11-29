@@ -1365,10 +1365,9 @@ function formatKappeIsolationName(name, enhet, bredde, specMode) {
     return dim ? productName + ' ' + dim : productName;
 }
 
-// Isolasjonsplater rundes OPP til hel kvart plate — samme minste mengde som alle materialer
-// (MATERIAL_QTY_STEP, 29-11-2026; før: halve plater).
+// Isolasjonsplater rundes OPP etter Admin › Avrunding › Isolasjon (standard 0,25; før: halve plater).
 function _ceilToHalf(value) {
-    return ceilMaterialQty(value);
+    return ceilQty(value, 'isolasjon');   // Admin › Avrunding › Isolasjon (navnet er historisk)
 }
 
 function calcKappePlateCount(material) {
@@ -1616,7 +1615,7 @@ function getMaterialRowAntall(m) {
     if (!m) return '';
     var lm = getSpecMeterRow(m);
     // Rull-rader: utregnede meter (opprundet). Alt annet: det som ble skrevet.
-    return lm ? formatRunningMeters(lm.meters) : formatMaterialQty(m.antall);
+    return lm ? formatRunningMeters(lm.meters) : formatMaterialQty(m.antall, materialQtyKind(m));
 }
 
 // ÉN kilde for Enhet-kolonnen på alle flater. Før fantes det to konkurrerende
@@ -2274,7 +2273,7 @@ if (auth) {
              KAPPE_CATALOG_KEY, KAPPE_PRODUCTS_KEY, KAPPE_STIFT_SIZES_KEY, KAPPE_KERF_KEY, KAPPE_PLATE_KEY,
              TIMEBOK_STORAGE_KEY, TIMEBOK_SETTINGS_KEY, TIMEBOK_TIMETYPES_KEY, TIMEBOK_BRACKETS_KEY, TIMEBOK_PROJECTS_KEY, TIMEBOK_TARIFFS_KEY,
              LEVERINGSADRESSE_KEY, MIN_INFO_KEY, KOLLEGER_KEY, ANSATTE_KEY,
-             MATERIALS_KEY, REQUIRED_KEY, TIMEBOK_EMPLOYERS_KEY, TIMEBOK_COMPANY_KEY, KAPPE_KERF_SHARED_KEY, KAPPE_CATALOG_SHARED_KEY,
+             MATERIALS_KEY, REQUIRED_KEY, TIMEBOK_EMPLOYERS_KEY, TIMEBOK_COMPANY_KEY, KAPPE_KERF_SHARED_KEY, KAPPE_CATALOG_SHARED_KEY, ROUNDING_SHARED_KEY,
              'firesafe_project_overrides', 'firesafe_my_materials', 'firesafe_my_people', 'firesafe_ansatte_extra', 'firesafe_sug_pending', 'firesafe_sug_badge', 'firesafe_adm_users', 'firesafe_docs_cache', 'firesafe_ai_chats', 'firesafe_docs_view', 'firesafe_active_firma', 'firesafe_firmcache_firesafe', 'firesafe_firmcache_damsgard', 'firesafe_img_queue',
              'firesafe_lang', 'firesafe_plate_size', 'firesafe_stopwatches']
                 .forEach(function(key) { localStorage.removeItem(key); });
@@ -3574,31 +3573,72 @@ function formatQty(value) {
     return String(parseFloat(num.toFixed(6))).replace('.', ',');
 }
 
-// MINSTE MENGDE FOR MATERIALER (bruker 29-11-2026): alle materialer rundes OPP til nærmeste 0,25
-// («vi ønsker ikke å tape penger på materiale. 0.25 blir 0.25. 0.3 blir 0.5»). Kontoret godtar
-// 0,25 sekk GPG; akryl o.l. skrives i praksis som 0,5 / 1 / 2, så én felles regel holder.
-// Gjelder det som SKRIVES (Antall i materialvelgeren, mansjett/kabelhylse-antall, isolasjonsplater,
-// festemidler, meter skrevet for hånd) — rundes i feltet når man går ut av det (_matQtyRoundField,
-// script-ui.js), og i visning/eksport som sikring. Timer rundes ALDRI (formatQty).
-// UTREGNEDE meter (mansjett/brannpakning fra dimensjoner) beholder opprunding til hel tidel.
-var MATERIAL_QTY_STEP = 0.25;
-function ceilMaterialQty(num) {
-    if (!(num > 0)) return num;
-    var k = 1 / MATERIAL_QTY_STEP;
+// AVRUNDING — ÉN innstilling, Admin › Avrunding (bruker 29-11-2026: «kanskje vi skal ha dette med
+// avrunding som en innstilling. da er det lett å ha en oversikt»). Felles for firmaet:
+// firms/{firma}/settings/rounding, lest live av alle (script-ui.js, _accUnsubs) inn i ROUNDING_SHARED_KEY.
+// Pr. type: minste mengde (steg); alltid OPP («vi ønsker ikke å tape penger på materiale»). 0 = ingen.
+//   standard    vanlige materialer (GPG, akryl …)           0,25
+//   spec        mansjett / brannpakning / kabelhylse (stk)   0,25
+//   meter       meter — utregnet fra dimensjoner og skrevet  0,1
+//   isolasjon   isolasjonsplater                             0,25
+//   festemidler festemidler (stk / eske)                     0,25
+//   timer       arbeidstid og overtid                        ingen («om jeg skriver 0.8t så skal det være det»)
+// Det som SKRIVES rundes i feltet når man går ut av det (_matQtyRoundField, script-ui.js); visning og
+// eksport runder i tillegg som sikring (eldre skjemaer). Ny type mengde → ny nøkkel her + rad i
+// renderRoundingSettings + lang.js (round_kind_*).
+const ROUNDING_SHARED_KEY = 'firesafe_rounding_shared';
+var QTY_ROUNDING_DEFAULTS = { standard: 0.25, spec: 0.25, meter: 0.1, isolasjon: 0.25, festemidler: 0.25, timer: 0 };
+var QTY_ROUNDING_STEPS = [0, 0.1, 0.25, 0.5, 1];
+function getQtyRounding() {
+    var out = Object.assign({}, QTY_ROUNDING_DEFAULTS);
+    try {
+        var sh = JSON.parse(localStorage.getItem(ROUNDING_SHARED_KEY) || 'null');
+        if (sh) Object.keys(out).forEach(function (k) { if (typeof sh[k] === 'number' && sh[k] >= 0) out[k] = sh[k]; });
+    } catch (e) {}
+    return out;
+}
+function getQtyStep(kind) {
+    var r = getQtyRounding();
+    return (kind in r) ? r[kind] : r.standard;
+}
+function ceilQty(num, kind) {
+    var step = getQtyStep(kind || 'standard');
+    if (!(num > 0) || !(step > 0)) return num;
+    var k = 1 / step;
     return Math.ceil(num * k - 1e-9) / k;
 }
-function formatMaterialQty(value) {
+// Hvilken type en lagret materiallinje er (styrer hvilken avrunding som gjelder).
+function _isSpecMaterialName(name) {
+    var lc = String(name || '').toLowerCase();
+    if (!lc) return false;
+    return (cachedMaterialOptions || []).some(function (b) {
+        if (!b || !b.name || (b.type !== 'mansjett' && b.type !== 'brannpakning' && b.type !== 'kabelhylse')) return false;
+        var bn = b.name.toLowerCase();
+        return lc === bn || lc.indexOf(bn + ' ') === 0;
+    });
+}
+function materialQtyKind(m) {
+    if (!m) return 'standard';
+    if (typeof shouldGroupAsKappeIsolation === 'function' && shouldGroupAsKappeIsolation(m)) return 'isolasjon';
+    if (typeof shouldGroupAsKappeStift === 'function' && shouldGroupAsKappeStift(m)) return 'festemidler';
+    var u = String(m.quantityUnit || m.enhet || '').toLowerCase();
+    if (u === 'meter') return 'meter';
+    if (_isSpecMaterialName(m.name)) return 'spec';
+    return 'standard';
+}
+// Skrevet materialmengde til visning/eksport: rundet opp etter typen, «0,25» / «2».
+function formatMaterialQty(value, kind) {
     var raw = String(value == null ? '' : value).trim();
     var num = parseFloat(raw.replace(',', '.'));
     if (isNaN(num)) return raw;
-    return formatQty(ceilMaterialQty(num));
+    return formatQty(ceilQty(num, kind || 'standard'));
 }
 
+// Meter rundes OPP etter Admin › Avrunding › Meter (standard 0,1 = hel tidel, som før).
 function formatRunningMeters(value) {
     var num = parseFloat(String(value).replace(',', '.'));
-    if (!num || isNaN(num)) return '0,0';
-    var rounded = ceilTenths(num) / 10;
-    return rounded.toFixed(1).replace('.', ',');
+    if (!num || isNaN(num)) return '0';
+    return formatQty(ceilQty(num, 'meter'));
 }
 
 // Antall TIDELER en meter-verdi vises som — speiler opprundingen i
@@ -3611,16 +3651,18 @@ function formatRunningMeters(value) {
 // faktisk skal bestilles.
 // Heltall-tideler (ikke float) så akkumuleringen ikke drar med seg
 // flyttallsfeil når mange rader legges sammen.
+// NB: returnerer HUNDREDELER (heltall) siden 29-11-2026 — meter-steget kan være 0,25 (Admin › Avrunding),
+// som ikke går opp i tideler. Navnet beholdes (alle kallsteder summerer og sender til formatMeterTenths).
 function meterTenths(value) {
     var num = parseFloat(String(value).replace(',', '.'));
     if (!num || isNaN(num)) return 0;
-    return ceilTenths(num);
+    return Math.round(ceilQty(num, 'meter') * 100);
 }
 
 // Formater en tidels-sum tilbake til visningsformat. Ingen ny opprunding — verdien
 // er allerede et helt antall tideler.
 function formatMeterTenths(tenths) {
-    return (tenths / 10).toFixed(1).replace('.', ',');
+    return formatQty(tenths / 100);   // hundredeler, se meterTenths
 }
 
 // Meter-total for en spec-gruppe (FSC/FSW/brannpakning). ÉN kilde for tre
@@ -9352,7 +9394,7 @@ function buildDesktopWorkLines() {
                     } else if (m.antall) {
                         // Fallback hvis bredde/plate-info mangler
                         var fallbackUnit = getMaterialRowUnit(m);
-                        addRow(capName, formatMaterialQty(m.antall), fallbackUnit, { alignRight: true });
+                        addRow(capName, formatMaterialQty(m.antall, materialQtyKind(m)), fallbackUnit, { alignRight: true });
                     }
                 } else {
                     var exportUnit = getMaterialRowUnit(m);
@@ -9593,7 +9635,7 @@ function computeWorkRows(orders, minRows, weeks) {
                         addRow(capName, areaLabel, 'm²', { alignRight: true });
                     } else if (m.antall) {
                         var fallbackUnit = getMaterialRowUnit(m);
-                        addRow(capName, formatMaterialQty(m.antall), fallbackUnit, { alignRight: true });
+                        addRow(capName, formatMaterialQty(m.antall, materialQtyKind(m)), fallbackUnit, { alignRight: true });
                     }
                 } else {
                     var exportUnit = getMaterialRowUnit(m);

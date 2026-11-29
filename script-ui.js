@@ -3345,7 +3345,9 @@ function _matMergeMine(shared) {
 function _matMineKappe() {
     return _matVisible().filter(function (m) { return _matIsKappeType(m.type); }).map(function (m) {
         var units = m.type === 'festemiddel' ? ['stk', 'eske'] : ['meter', 'stk'];
-        return { name: m.name, type: m.type, units: units, defaultUnit: units[0], usesDimensions: true };
+        var out = { name: m.name, type: m.type, units: units, defaultUnit: units[0], usesDimensions: true };
+        if (m.type === 'isolasjon' && Array.isArray(m.plates) && m.plates.length) out.plates = m.plates.slice();   // lagt til i velgeren
+        return out;
     });
 }
 // «Venter»-merket i velgeren: materialer jeg har lagt til selv. En ny enhet på et felles
@@ -3403,7 +3405,7 @@ function _matSubmit(m) {
     var me = _projMe();
     var variantOf = !_matIsKappeType(m.type) && _matShared().some(function (s) { return _matLc(s.name) === _matLc(m.name); });
     return _projStore.setSugg(me + '_m_' + m.id, {
-        kind: 'material', templateId: m.id, name: m.name, type: m.type, allowedUnits: m.allowedUnits || [],
+        kind: 'material', templateId: m.id, name: m.name, type: m.type, allowedUnits: m.allowedUnits || [], plates: m.plates || [],
         fixedSize: !!m.fixedSize, variantOf: variantOf, createdBy: me, createdByName: _projMyName(),
         suggestedAt: new Date().toISOString(), status: 'pending'
     }).then(function () {
@@ -3462,8 +3464,11 @@ function openMaterialReview(suggId) {
     document.getElementById('mat-review-name').value = s.name || '';
     document.getElementById('mat-review-name').disabled = !!s.variantOf;
     document.getElementById('mat-review-units').value = (s.allowedUnits || []).join(', ');
+    // Isolasjon: platene montøren la inn i velgeren følger med forslaget (29-11-2026); ellers standard.
     var dp = getKappePlateForProduct('');
-    _pe['mat-review-pe'] = [{ length: parseFloat(dp.length), width: parseFloat(dp.width) }];
+    _pe['mat-review-pe'] = (Array.isArray(s.plates) && s.plates.length)
+        ? s.plates.map(function (q) { return { length: parseFloat(q.length), width: parseFloat(q.width) }; })
+        : [{ length: parseFloat(dp.length), width: parseFloat(dp.width) }];
     _peRender('mat-review-pe');
     _matReviewTypeChanged();
     document.getElementById('mat-review-popup').classList.add('active');
@@ -4158,7 +4163,8 @@ function getSettingsPageTitle(page) {
         'admin-users': t('settings_admin_users'),
         'admin-satser': t('settings_admin_satser'),
         'admin-employers': t('settings_admin_employers'),
-        'admin-inbox': t('settings_admin_inbox')
+        'admin-inbox': t('settings_admin_inbox'),
+        'admin-rounding': t('settings_admin_rounding')
     };
     return titles[page] || '';
 }
@@ -4364,6 +4370,8 @@ function showSettingsPage(page, replace) {
         _renderRequiredFor(['save', 'service', 'kappe', 'sjekkliste', 'template']);
         _loadKappeKerfSetting();
         setAdminFormsTab(_formsTab || 'ordreseddel');
+    } else if (page === 'admin-rounding') {
+        renderRoundingSettings();
     } else if (page === 'admin-lists') {
         // Admin › Valglister: felles etasjer (settings/plans) + sjekklistens lister.
         // Cache-først, deretter friske kopier (ikke tegn om mens admin skriver i en popup).
@@ -6520,20 +6528,35 @@ function _popupStackAlign(topEl, isPage) {
 })();
 window._popupStackSync = _popupStackSync;
 
-// ── MATERIAL-ANTALL RUNDES OPP TIL 0,25 I FELTET (29-11-2026) ──
-// Én regel for alle materialer (MATERIAL_QTY_STEP i script.js): skriver man 0,3, står det 0,5 i feltet
-// når man går ut av det — det man ser er det som lagres og eksporteres (ingen skjult avrunding).
+// ── MENGDER RUNDES OPP I FELTET (29-11-2026, Admin › Avrunding) ──
+// Skriver man 0,3 og minste mengde er 0,25, står det 0,5 i feltet når man går ut av det — det man ser
+// er det som lagres og eksporteres (ingen skjult avrunding). Steget pr. type: getQtyStep (script.js).
 // Feltets egne input-lyttere får beskjed (input-hendelse), så summer/kort oppdateres som ved skriving.
-// Ny type antall-felt for MATERIALER → legg klassen til her. IKKE timer (rundes aldri), ikke mål/lengder/
-// antall kapp (geometri, ikke materialmengde).
-var MATERIAL_QTY_FIELDS = '.picker-mat-antall, .spm-antall, .isc-plate-antall, .kappe-line-plate-antall, .kappe-picker-fast-antall, #spec-popup-meter-input';
+// Nytt mengde-felt → legg klassen til her OG i _qtyKindOfField. Ikke mål/lengder/antall kapp (geometri).
+var MATERIAL_QTY_FIELDS = '.picker-mat-antall, .spm-antall, .isc-plate-antall, .kappe-line-plate-antall, .kappe-picker-fast-antall, #spec-popup-meter-input, .dag-timer-modal-input';
+function _qtyKindOfField(el) {
+    if (el.matches('.dag-timer-modal-input')) return 'timer';
+    if (el.matches('.isc-plate-antall, .kappe-line-plate-antall')) return 'isolasjon';
+    if (el.matches('.kappe-picker-fast-antall, .picker-iso-antall')) return 'festemidler';
+    if (el.matches('.spm-antall')) return 'spec';
+    if (el.matches('#spec-popup-meter-input')) return 'meter';
+    var row = el.closest('.picker-mat-row');
+    if (!row) return 'standard';
+    var pill = row.querySelector('.picker-mat-unit-pill');
+    if (pill && pill.textContent.trim().toLowerCase() === 'meter') return 'meter';
+    var t = row.getAttribute('data-mat-type') || '';
+    if (t === 'mansjett' || t === 'brannpakning' || t === 'kabelhylse') return 'spec';
+    return materialQtyKind({ name: row.getAttribute('data-mat-name') || '', source: row.getAttribute('data-mat-source') || '' });
+}
 function _matQtyRoundField(el) {
     if (!el || el.disabled || el.readOnly) return;
     var raw = String(el.value || '').trim();
     if (!raw) return;
     var num = parseFloat(raw.replace(',', '.'));
     if (isNaN(num) || num <= 0 || !/^\s*[0-9]+([.,][0-9]*)?\s*$/.test(raw)) return;
-    var out = formatQty(ceilMaterialQty(num));
+    var kind = _qtyKindOfField(el);
+    if (!(getQtyStep(kind) > 0)) return;   // «Ingen avrunding» (standard for timer): feltet røres ikke
+    var out = formatQty(ceilQty(num, kind));
     if (out === raw) return;
     el.value = out;
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -11542,7 +11565,7 @@ function buildServiceExportTable(cols) {
                 } else if (m.antall) {
                     var unit = getMaterialRowUnit(m);
                     var unitLabel = unit === 'meter' ? ' meter' : ' ' + unit;
-                    lineText += ' ' + formatMaterialQty(m.antall) + unitLabel;
+                    lineText += ' ' + formatMaterialQty(m.antall, materialQtyKind(m)) + unitLabel;
                 }
                 isolationLines.push(lineText);
             });
@@ -11555,7 +11578,7 @@ function buildServiceExportTable(cols) {
                 if (!m.name || !m.antall || !shouldGroupAsKappeStift(m) || m.name !== baseName) return;
                 var stiftLabel = formatKappeStiftName(m.enhet, m.name);
                 var unitLabel = m.quantityUnit || getKappeProductDefaultUnit(m.name) || 'stk';
-                stiftLines.push(escapeHtml(stiftLabel) + ' ' + formatMaterialQty(m.antall) + ' ' + escapeHtml(unitLabel));
+                stiftLines.push(escapeHtml(stiftLabel) + ' ' + formatMaterialQty(m.antall, materialQtyKind(m)) + ' ' + escapeHtml(unitLabel));
             });
             return stiftLines.join('<br>');
         }
@@ -11576,7 +11599,7 @@ function buildServiceExportTable(cols) {
                 // bærer formen, likt alle andre flater.
                 if ((m.enhet === 'meter' || m.enhet === 'eske')
                     && m.name.toLowerCase() === baseName.toLowerCase() && m.antall) {
-                    lines.push(formatMaterialQty(m.antall) + ' ' + getMaterialRowUnit(m));
+                    lines.push(formatMaterialQty(m.antall, materialQtyKind(m)) + ' ' + getMaterialRowUnit(m));
                     return;
                 }
                 if (m.name.toLowerCase().startsWith(baseName.toLowerCase() + ' ')) {
@@ -11604,7 +11627,7 @@ function buildServiceExportTable(cols) {
                         var svcUnit = ' ' + getMaterialRowUnit(m);
                         var text = '';
                         if (spec) text += escapeHtml(formatDisplayForBreak(spec));
-                        if (m.antall) text += ' ' + formatMaterialQty(m.antall) + svcUnit;
+                        if (m.antall) text += ' ' + formatMaterialQty(m.antall, materialQtyKind(m)) + svcUnit;
                         lines.push(text.trim());
                     }
                 }
@@ -11622,7 +11645,7 @@ function buildServiceExportTable(cols) {
                     }
                     var stdUnit = getMaterialRowUnit(m);
                     var stdUnitLabel = stdUnit === 'meter' ? ' meter' : ' ' + stdUnit;
-                    matched.push(formatMaterialQty(m.antall) + stdUnitLabel + escapeHtml(variantSuffix));
+                    matched.push(formatMaterialQty(m.antall, materialQtyKind(m)) + stdUnitLabel + escapeHtml(variantSuffix));
                 }
             });
             return matched.join('<br>');
@@ -20036,6 +20059,37 @@ function _kappeLoadPlateForProduct(name) {
     _kappePlateOther = false;   // knappen som matcher verdien blir valgt; ukjent verdi → «Annen»
     _kappeRenderPlateChips();
 }
+// Ny plate skrevet i velgeren («Annen» → f.eks. 1000×600) LAGRES PÅ PRODUKTET (bruker 29-11-2026: «jeg kan
+// ikke endre plate dimensjon … den eneste måten … er i innstillinger … dette må også gå ann i fra
+// materiale picker»; erstatter «Annen gjelder bare linjen»). Blir en ny plateknapp ved siden av de andre;
+// standarden (første plate) endres ikke.
+//   • Admin → firmaets felles katalog (samme liste som Admin › Materialer › Isolasjon).
+//   • Montør, EGET produkt (lagt til selv, ikke godkjent ennå) → på produktet + med i forslaget til admin.
+//   • Montør, admins felles produkt → gjelder bare linjen (admin eier lista; valgt av bruker 29-11-2026).
+function _kappeRememberPlate(name, plate) {
+    if (!name || !plate) return;
+    var L = parseFloat(String(plate.length || '').replace(',', '.')), W = parseFloat(String(plate.width || '').replace(',', '.'));
+    if (!(L > 0) || !(W > 0)) return;
+    var prod = getKappeCatalogProduct(name);
+    if (!prod || prod.type === 'festemiddel') return;
+    var have = getKappePlatesForProduct(name);
+    if (have.some(function (q) { return parseFloat(q.length) === L && parseFloat(q.width) === W; })) return;
+    var shared = (_kappeSharedCatalogRaw() || {}).products || [];
+    var inShared = shared.some(function (x) { return String(x.name).toLowerCase() === String(name).toLowerCase(); });
+    if (isAdmin && (inShared || !_kappeSharedCatalogRaw())) {
+        _setKappeProductPlates(name, have.concat([{ length: L, width: W }]));
+        return;
+    }
+    if (inShared) return;   // montør + felles produkt: bare linjen
+    var list = _matMine();
+    var mine = list.filter(function (m) { return _matLc(m.name) === _matLc(name) && m.type === 'isolasjon' && m.forslag !== 'approved' && m.forslag !== 'merged'; })[0];
+    if (!mine) return;
+    var base = (Array.isArray(mine.plates) && mine.plates.length) ? mine.plates : have;
+    mine.plates = base.map(function (q) { return { length: parseFloat(q.length), width: parseFloat(q.width) }; }).concat([{ length: L, width: W }]);
+    _matSaveMine(list);
+    _matRefreshOptions();
+    _matSubmit(mine);   // oppdaterer forslaget (samme id) så admin ser platene
+}
 // Plate: produktets registrerte plater som knapper + «Annen» (bruker 15-11-2026). Standard
 // (første) er valgt fra start. Feltene (lengde × bredde) vises bare ved «Annen», eller når
 // verdien ikke er en av produktets plater — da gjelder den bare denne linjen (lagres ikke).
@@ -20869,6 +20923,7 @@ function confirmKappeProductPicker() {
                 plate: plateMap[pair.name] || (typeof getKappePlateForProduct === 'function' ? getKappePlateForProduct(pair.name) : null)
             };
         });
+        if (_productDimensionPickerShowPlate) enriched.forEach(function (e) { if (e.plate) _kappeRememberPlate(e.name, e.plate); });
         closeKappeProductPicker();
         if (multiCb) multiCb(enriched);
         else if (perPairCb) enriched.forEach(function(s) { perPairCb(s); });
@@ -20950,6 +21005,11 @@ function confirmKappeProductPicker() {
                 var totalNum = Math.round(lmNum * antNum * sidNum * 100) / 100;
                 computedTotalLm = String(totalNum).replace('.', ',');
             }
+        }
+        if (_productDimensionPickerShowPlate && !isFastenerSel) {
+            if (plateVal) _kappeRememberPlate(_kappePickerSelectedBrand, plateVal);
+            var _tl = document.getElementById('kappe-picker-plate-length'), _tw = document.getElementById('kappe-picker-plate-width');
+            if (_tl && _tw && _tl.offsetParent) _kappeRememberPlate(_kappePickerSelectedBrand, { length: _tl.value, width: _tw.value });
         }
         _productDimensionPickerCallback({
             name: _kappePickerSelectedBrand,
@@ -21720,6 +21780,9 @@ function _isoGroupOpenProductPicker(btn, focusName) {
         multiDimension: true,
         singleDimensionPerProduct: true,  // ett produkt + én dimensjon pr. gruppe
         initialPairs: initialPairs,
+        // Linjens plate vises valgt når velgeren åpnes igjen (før: alltid produktets standard → Velg
+        // satte linjen tilbake til 1200×1000; bruker 29-11-2026: «den lagrer ikke dimensjonen»).
+        initialPlateByProduct: (s.name && s.plate && s.plate.length && s.plate.width) ? (function () { var o = {}; o[s.name] = { length: String(s.plate.length), width: String(s.plate.width) }; return o; })() : undefined,
         initialBrand: focusName || undefined,
         onConfirmMulti: function(pairs) {
             var p = pairs && pairs[0];
@@ -23140,15 +23203,16 @@ function _isoCardOpenIsolationPicker() {
     var dims = (typeof getKappeDimensions === 'function') ? getKappeDimensions() : [];
     var blocksC = document.getElementById('iso-card-blocks');
     var initialPairs = [];
-    // Plata seedes IKKE fra blokkens lagrede verdi — den er en (potensielt
-    // foreldet) snapshot som ellers overstyrer den faktiske registreringen.
-    // Plate styres av produkt-registreringen (Innstillinger → Kappeskjema →
-    // Plater) via getKappePlateForProduct, så pickeren viser alltid riktig
-    // plate for valgt produkt og endrer seg ved produkt-bytte.
+    // Linjens plate vises valgt når velgeren åpnes igjen (29-11-2026). Før ble den IKKE tatt med (frykt for
+    // foreldet verdi), så velgeren viste alltid produktets standard og Velg satte linjen tilbake til den —
+    // «den lagrer ikke dimensjonen». En plate valgt i velgeren ligger nå på produktet (_kappeRememberPlate),
+    // så den finnes som knapp; er den slettet fra produktet, vises den under «Annen».
+    var initialPlateByProduct = {};
     if (blocksC) Array.prototype.slice.call(blocksC.querySelectorAll('.iso-card-block')).forEach(function(bl) {
         var s = bl._sel;
         if (s && s.name) {
             initialPairs.push({ name: s.name, dim: _isoNormDim(s.dim || s.enhet || '', dims) });
+            if (s.plate && s.plate.length && s.plate.width) initialPlateByProduct[s.name] = { length: String(s.plate.length), width: String(s.plate.width) };
         }
     });
     _hideIsoCardForPicker();
@@ -23162,6 +23226,7 @@ function _isoCardOpenIsolationPicker() {
         multiDimension: true,
         singleDimensionPerProduct: true,  // isolasjon: maks én dimensjon pr. produkt
         initialPairs: initialPairs,
+        initialPlateByProduct: initialPlateByProduct,
         onConfirmMulti: function(pairs) {
             _isoCardRebuildBlocks(pairs);
             _updateIsoCardProductBtn();
@@ -27005,6 +27070,40 @@ function _syncKappeSetting(localKey, fbDoc, data) {
     enqueueUserDocSet('settings', fbDoc, data, 'Sync ' + fbDoc);
 }
 
+// Admin › Avrunding — FELLES (settings/rounding), se getQtyRounding (script.js). Én rad pr. type,
+// minste mengde velges i en liste; alltid opp. Eksemplet under hver rad viser hva 0,3 blir.
+var _ROUND_KINDS = ['standard', 'spec', 'meter', 'isolasjon', 'festemidler', 'timer'];
+function _roundStepLabel(step) { return step > 0 ? formatQty(step) : t('round_none'); }
+function renderRoundingSettings() {
+    var host = document.getElementById('adm-rounding');
+    if (!host) return;
+    var r = getQtyRounding();
+    var rows = _ROUND_KINDS.map(function (k) {
+        var opts = QTY_ROUNDING_STEPS.map(function (st) {
+            return '<option value="' + st + '"' + (st === r[k] ? ' selected' : '') + '>' + escapeHtml(_roundStepLabel(st)) + '</option>';
+        }).join('');
+        var ex = r[k] > 0 ? t('round_example', formatQty(0.3), formatQty(ceilQty(0.3, k))) : t('round_example_none', formatQty(0.3));
+        return '<div class="set-field-row round-row">' +
+                '<label for="round-' + k + '" class="set-field-label"><span class="round-title">' + escapeHtml(t('round_kind_' + k)) + '</span>' +
+                '<span class="set-desc round-desc">' + escapeHtml(t('round_kind_' + k + '_desc')) + ' · ' + escapeHtml(ex) + '</span></label>' +
+                '<select id="round-' + k + '" class="set-field-select" data-kind="' + k + '" onchange="_saveRoundingFromUi(this)">' + opts + '</select>' +
+            '</div>';
+    }).join('');
+    host.innerHTML = '<div class="set-card">' + rows + '</div>' +
+        '<p class="round-note">' + escapeHtml(t('round_note')) + '</p>';
+}
+function _saveRoundingFromUi(sel) {
+    if (!isAdmin) return;
+    var r = getQtyRounding();
+    var v = parseFloat(sel.value);
+    r[sel.getAttribute('data-kind')] = isNaN(v) ? 0 : v;
+    safeSetItem(ROUNDING_SHARED_KEY, JSON.stringify(r));
+    renderRoundingSettings();
+    if (_admDev() || !db || !currentUser) return;
+    _fsSettings('rounding').set(Object.assign({}, r, { updatedBy: currentUser.email || '' }))
+        .catch(function () { showNotificationModal(t('adm_save_error'), false); });
+}
+
 // Admin › Kappeskjema › Bladbredde — FELLES (settings/kappe_kerf), se getKappeKerf.
 var _kerfInited = false;
 function _loadKappeKerfSetting() {
@@ -28908,7 +29007,7 @@ function _fsSettings(doc) { return _firmaRef().collection('settings').doc(doc); 
 // Lokale kopier av firmaets felles data. Byttes ut når firmaet byttes (hovedadmin), så
 // Damsgård aldri vises med Firesafe sine materialer et øyeblikk.
 function _firmaScopedKeys() {
-    return [MATERIALS_KEY, REQUIRED_KEY, PLANS_KEY, TIMEBOK_EMPLOYERS_KEY, TIMEBOK_COMPANY_KEY, KAPPE_KERF_SHARED_KEY, KAPPE_CATALOG_SHARED_KEY,
+    return [MATERIALS_KEY, REQUIRED_KEY, PLANS_KEY, TIMEBOK_EMPLOYERS_KEY, TIMEBOK_COMPANY_KEY, KAPPE_KERF_SHARED_KEY, KAPPE_CATALOG_SHARED_KEY, ROUNDING_SHARED_KEY,
         ANSATTE_KEY, 'firesafe_sjekkliste_options', 'firesafe_sjekkliste_projects', 'firesafe_sjekkliste_cache'];
 }
 // Legg det gjeldende firmaets kopi til side og hent fram det andre firmaets (cache-først
@@ -29381,6 +29480,14 @@ if (typeof auth !== 'undefined' && auth) {
             }
             var el = document.getElementById('settings-kappe-kerf');
             if (el && document.activeElement !== el) el.value = getKappeKerf();
+        }, function () {}));
+        // Felles avrunding (Admin › Avrunding) — live, så alle enheter runder likt med en gang.
+        _accUnsubs.push(_fsSettings('rounding').onSnapshot(function (d) {
+            var data = d.exists ? d.data() : null;
+            if (data) safeSetItem(ROUNDING_SHARED_KEY, JSON.stringify(data));
+            else localStorage.removeItem(ROUNDING_SHARED_KEY);
+            var host = document.getElementById('adm-rounding');
+            if (host && host.offsetParent && !host.contains(document.activeElement)) renderRoundingSettings();
         }, function () {}));
         // admins/{uid}. Lesefeil (dårlig nett o.l.) = UKJENT, ikke «ikke admin»: behold det
         // lagrede svaret. (checkAdminStatus gir false ved feil — da forsvant Admin-delen til

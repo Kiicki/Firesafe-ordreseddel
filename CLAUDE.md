@@ -163,7 +163,8 @@ Felles registre (prosjekter, materialer, isolasjon, festemidler, personer) eies 
 
 **Gjeldende regler:**
 - **Sendes til godkjenning:** prosjekter, materialer (også nye enheter), isolasjonsprodukter, festemiddelprodukter, montører («Annen montør» i Arbeidstid).
-- **Sendes IKKE:** tykkelser/lengder og plate «Annen» (gjelder bare den ene linjen — hurtigvalg, ikke register), etasjer/valglister (montørens egne verdier gjelder bare skjemaet; bare admin legger inn i lista).
+- **Plate skrevet i isolasjonsvelgeren («Annen» → f.eks. 1000×600) lagres på PRODUKTET** (bruker 29-11-2026): admin → felles katalog (ny plateknapp, standard uendret); montørens EGET produkt → på produktet + med i forslaget (`plates`, vises i godkjenningsvinduet); admins felles produkt → bare linjen. `_kappeRememberPlate` (script-ui.js). Velgeren åpnes med linjens plate valgt (`initialPlateByProduct`).
+- **Sendes IKKE:** tykkelser/lengder (gjelder bare den ene linjen — hurtigvalg, ikke register), ny plate på et felles produkt (bare linjen), etasjer/valglister (montørens egne verdier gjelder bare skjemaet; bare admin legger inn i lista).
 - **Montør og admin har tilgang til det SAMME i selve appen** — forskjellen er bare Innstillinger › Admin. Ingen velger/liste i skjemaene skal ha «bare admin kan legge til»: finnes ikke verdien, skal alle kunne skrive/legge til sin egen (gjelder skjemaet/linjen eller blir forslag etter reglene over). Grep etter `isAdmin` når du lager en ny velger.
 - Ingen av/på-brytere: montøren skal aldri stå fast, og admin skal aldri ha egne ting hos montører som aldri blir sett.
 

@@ -14827,3 +14827,12 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
 #dag-timer-day-rows .dag-timer-clock-btn { width: 28px; }
 #dag-timer-day-rows .dag-timer-modal-name-text { white-space: normal; overflow: visible; text-overflow: clip; hyphens: manual; line-height: 1.2; }
 #dag-timer-modal .dag-timer-modal-total { padding-left: 10px; padding-right: 10px; }   /* sumtallene rett under feltene */
+
+/* Admin › Avrunding: tittel + grå forklaring til venstre (brytes, aldri «…»), liste til høyre. */
+#adm-rounding .round-row { align-items: center; gap: 12px; }
+#adm-rounding .round-row .set-field-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; white-space: normal; }
+#adm-rounding .round-title { font-size: 15px; font-weight: 500; color: var(--text, #1c1c1e); }
+#adm-rounding .round-desc { font-size: 12.5px; color: var(--text-2, #8a8a8e); font-weight: 400; }
+#adm-rounding .round-row .set-field-select { flex: 0 0 auto; width: 92px; }
+#adm-rounding .round-note { margin: 10px 4px 0; font-size: 12.5px; line-height: 1.4; color: var(--text-2, #8a8a8e); }
+#adm-rounding .round-desc { white-space: normal; overflow: visible; text-overflow: clip; }
