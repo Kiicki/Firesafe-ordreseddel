@@ -5865,6 +5865,24 @@ function _pickerAddMaterialFormHtml() {
 // «+ Nytt materiale» (fast knapp nederst i materialvelgeren / «+ Nytt materiale «x»» når søket ikke
 // finner noe): samme felt som før (_pickerAddMaterialFormHtml, samme ID-er → addPickerMaterial
 // virker uendret), men i eget vindu med Avbryt / Legg til.
+// «+ Nytt materiale» ligger SIST I LISTA (rulleinnhold), festet nederst (sticky) når tastaturet er
+// lukket — så den alltid synes — og vanlig siste rad mens man skriver (bruker 29-11-2026: ikke skjul,
+// gjør den til rulleinnhold). Lista tegnes på nytt med innerHTML; vakten legger foten tilbake sist
+// (før en ev. innflyttet verktøylinje).
+(function () {
+    function init() {
+        var list = document.getElementById('picker-overlay-list'), foot = document.getElementById('picker-overlay-foot');
+        if (!list || !foot) return;
+        var fix = function () {
+            var tb = list.querySelector(':scope > .toolbar');
+            if (tb) { if (foot.parentNode !== list || foot.nextElementSibling !== tb) list.insertBefore(foot, tb); }
+            else if (foot.parentNode !== list || list.lastElementChild !== foot) list.appendChild(foot);
+        };
+        fix();
+        new MutationObserver(fix).observe(list, { childList: true });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
 function openPickerNewMaterial(prefill) {
     var body = document.getElementById('picker-newmat-body');
     var pop = document.getElementById('picker-newmat-popup');
@@ -12795,14 +12813,16 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!cur) return;
             var hgt = Math.max(108, Math.floor(cur - over));       // minst 3 rader
             el.style.setProperty('--wh-h', hgt + 'px');
-            // Bare på svært små skjermer (f.eks. 320×568), der ikke engang 3 rader får plass: da
-            // går knappene foran — delen skjules til tastaturet lukkes (aldri knappene bak tastaturet).
-            el.classList.toggle('kbd-shrunk-out', content.scrollHeight > avail + 1);
+            // Får ikke engang 3 rader plass (svært små skjermer): delen skjules IKKE (bruker 29-11-2026:
+            // «å skjule knapper er ikke noe jeg liker») — vinduet ruller, knappene står fast nederst.
         });
     }
     function _popupKbdClearContent(content) {
         if (!content) return;
         content.querySelectorAll('[data-kbd-shrink]').forEach(function (el) { el.style.removeProperty('--wh-h'); el.classList.remove('kbd-shrunk-out'); });
+        content.classList.remove('popup-kbd', 'popup-kbd-scroll');
+        content.querySelectorAll('[data-kbd-fill]').forEach(function (fl) { fl.style.removeProperty('height'); });
+        content._kbdRevealed = null;
         content._kbdTopOff = null;
         content._kbdVVKey = null;
         content._kbdRestTop = null;
@@ -12968,12 +12988,42 @@ document.addEventListener('DOMContentLoaded', function() {
                 // feil — «hva var poenget med å fjerne hele klokken?».) Valgt rad står i midten uansett
                 // høyde (puten i hjulet er 50 % − 18 px), så ingenting hopper.
                 // Plass fra vinduets nåværende topp ned til tastaturet (mBot over).
+                content.classList.add('popup-kbd');   // CSS: lister i vinduet beholder en brukbar høyde
                 var topNow = Math.max(mTop, Math.round((content._kbdRestTop || 0) - vv.offsetTop));
                 _popupKbdShrink(content, avail, Math.max(0, mTop + avail - topNow));
                 // Innhold som ikke kan krympe og er høyere enn plassen over tastaturet: hele vinduet
                 // ruller, så knappene alltid kan nås (aldri kuttet bort).
+                // INGENTING SKJULES mens man skriver (bruker 29-11-2026: «å skjule knapper er ikke noe jeg
+                // liker, så gjør det som en del av scroll innhold. det gjelder … overalt»): det som ikke
+                // får plass, blir rulleinnhold. Knapperaden (Avbryt/OK) står fast nederst (sticky, CSS
+                // .popup-kbd-scroll), og feltet man skriver i rulles fram — søkefelt til toppen, så lista
+                // under får plassen.
                 content.style.removeProperty('overflow-y');
-                if (content.scrollHeight > avail + 1) content.style.setProperty('overflow-y', 'auto', 'important');
+                var _scroll = content.scrollHeight > avail + 1;
+                if (_scroll) content.style.setProperty('overflow-y', 'auto', 'important');
+                content.classList.toggle('popup-kbd-scroll', _scroll);
+                var _ae = document.activeElement;
+                if (_scroll && _ae && content.contains(_ae) && content._kbdRevealed !== _ae) {
+                    content._kbdRevealed = _ae;
+                    var _tgt = (_ae.closest && _ae.closest('[data-kbd-top], [data-kbd-reveal]')) || _ae;
+                    var _cr = content.getBoundingClientRect(), _tr = _tgt.getBoundingClientRect();
+                    var _btns = content.querySelector(':scope > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons)');
+                    var _visBot = Math.min(_cr.bottom, _cr.top + avail) - (_btns ? _btns.offsetHeight : 0);
+                    if (_ae.type === 'search' || _tgt.hasAttribute('data-kbd-top')) content.scrollTop += Math.round(_tr.top - _cr.top);
+                    else if (_tr.bottom > _visBot) content.scrollTop += Math.round(_tr.bottom - _visBot + 8);
+                    else if (_tr.top < _cr.top) content.scrollTop += Math.round(_tr.top - _cr.top - 8);
+                }
+                // Lister som skal FYLLE plassen fra feltet ned til knappene ([data-kbd-fill], f.eks.
+                // produktvelgerens kolonner) — samme regel som klokkehjulene: ikke et tomt gap, ikke
+                // presset til nesten ingenting. Resten av vinduet (Plate, tittel) er rulleinnhold.
+                if (_scroll) content.querySelectorAll('[data-kbd-fill]').forEach(function (fl) {
+                    var cr2 = content.getBoundingClientRect();
+                    var bt = content.querySelector(':scope > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons)');
+                    var visTop = cr2.top, visBot = Math.min(cr2.bottom, cr2.top + avail) - (bt ? bt.offsetHeight : 0) - 8;
+                    var fTop = fl.getBoundingClientRect().top;
+                    if (fTop < visTop || fTop > visBot) return;
+                    fl.style.setProperty('height', Math.max(171, Math.floor(visBot - fTop)) + 'px', 'important');
+                });
                 content.style.setProperty('z-index', '101', 'important');
                 // Vertikal plass — ÉN regel i hele appen (28-11-2026, bruker: «jeg forventer at
                 // gapene over tastatur er like på alle sider»): med tastaturet oppe står BUNNEN av

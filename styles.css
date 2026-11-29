@@ -14690,16 +14690,30 @@ body.bulk-select-active #saved-new-btn { display: none; }
     margin-right: 0 !important;
 }
 
-/* ═══ MENS DU SKRIVER (28-11-2026): ÉN regel for alle vinduer med tastatur ═══
-   1) Knappene (Avbryt/OK/Velg) står fast nederst — midten krymper (lister, hjul).
-   2) Deler som ikke trengs mens man skriver, merkes data-kbd-hide og skjules så lenge et felt i
-      SAMME vindu har fokus (bare telefon/nettbrett — fokus = tastatur). Inneholder delen selv
-      feltet som har fokus, blir den stående. Eks.: klokkehjulene mens man taster Timer/Lunsj,
-      tittel + «Plate (mm)» i produktvelgeren mens man søker → plass til knappene og flere rader.
+/* ═══ MENS DU SKRIVER (28-11-2026, endret 29-11-2026): ÉN regel for alle vinduer med tastatur ═══
+   1) Knappene (Avbryt/OK/Velg) står fast nederst. Midten krymper (lister, hjul).
+   2) INGENTING SKJULES (bruker 29-11-2026: «å skjule knapper er ikke noe jeg liker, så gjør det som
+      en del av scroll innhold … det gjelder overalt»). Får ikke alt plass over tastaturet, ruller
+      vinduet (.popup-kbd-scroll, satt av _popupKbdSync): knapperaden står fast (sticky) nederst,
+      resten er rulleinnhold. Feltet man skriver i rulles fram; søkefelt/[data-kbd-top] til toppen.
+      Rulling lukker tastaturet — da får alt plass igjen. (Før: data-kbd-hide skjulte deler.)
    3) Tastaturets ✓-tast lukker tastaturet (script-ui.js, «TASTATURETS ✓-TAST»). */
-html:not(.device-pc) :is(.spec-popup-sheet, .confirm-modal-content, .template-editor-content, .fakturaadresse-popup-sheet):has(:is(input, textarea):focus) [data-kbd-hide]:not(:focus-within) { display: none !important; }
+.popup-kbd-scroll > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons) {
+    position: sticky; bottom: 0; z-index: 3; background: inherit;
+    /* Hvit flate også i vinduets bunnmarg (det som ruller under knappene skal ikke titte fram der),
+       og en tynn strek over som viser at innholdet fortsetter under. */
+    box-shadow: 0 -1px 0 var(--divider, #e5e5ea), 0 24px 0 0 #fff;
+}
+/* Lister som ellers ville krympet til nesten ingenting når alt står igjen: minst ~4 rader. */
+.popup-kbd .kappe-picker-split { flex: none; height: 228px; }   /* fin høyde settes av _popupKbdSync ([data-kbd-fill]) */
 
-/* Materialvelgeren: «+ Nytt materiale» alltid synlig nederst (ikke inne i lista). */
+/* Materialvelgeren: «+ Nytt materiale» = SISTE RAD I LISTA (rulleinnhold), festet nederst (sticky)
+   så den alltid synes når tastaturet er lukket; mens man skriver er den vanlig siste rad (29-11-2026). */
+#picker-overlay-list { display: flex; flex-direction: column; }
+#picker-overlay-list > * { flex-shrink: 0; }
+#picker-overlay-list { padding-bottom: 0; }
+#picker-overlay-list > #picker-overlay-foot { position: sticky; bottom: 0; z-index: 2; margin-top: auto; }
+body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-foot { position: static; margin-top: 8px; }
 .picker-overlay-foot { flex-shrink: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--page-bg, #f2f2f5); border-top: 1px solid var(--divider, #e5e5ea); }
 .picker-newmat-btn { width: 100%; min-height: 44px; }
 .picker-newmat-suggest { display: block; width: calc(100% - 32px); margin: 12px 16px 0; padding: 12px 14px; border: 1px solid #E8501A; border-radius: 10px; background: #fff3ee; color: #E8501A; font: inherit; font-size: 15px; font-weight: 500; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
@@ -14710,6 +14724,4 @@ html:not(.device-pc) :is(.spec-popup-sheet, .confirm-modal-content, .template-ed
 .dag-timer-display-text .dt-head { display: block; color: #8e8e93; font-weight: 600; overflow-wrap: anywhere; }
 .dag-timer-display-text .dt-head.dt-label-ot { color: #E8501A; }
 .dag-timer-display-text .dt-line + .dt-line { margin-top: 6px; }
-/* Mens du skriver (søk i materialvelgeren): «+ Nytt materiale» skjules så lista får plassen —
-   finner søket ingenting, står «+ Nytt materiale «…»» øverst i treffene (29-11-2026). */
-body.keyboard-open #picker-overlay-foot, body.keyboard-focus #picker-overlay-foot { display: none; }
+
