@@ -14868,3 +14868,16 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
 /* Merke-linja: telleren står i tittelen («2 valgt») — plass til Vis + Last ned + Del (29-11-2026). */
 .bulk-action-bar .bulk-count { display: none; }
 .bulk-action-bar .bulk-buttons { margin-left: 0; flex: 1; justify-content: flex-end; }
+
+/* ═══ FORHÅNDSVISNING («Vis») — gjelder Vis fra skjemaet OG fra lista (29-11-2026, bruker: «header og toolbar er
+   ikke aligned med selve skjemaer … scroll bar ser ikke riktig ut … bergen og dato blir kuttet»):
+   1) Merke-linja (Velg alle · Merk som · 👁 ⤓ ⤴) lå OPPÅ visningen og dekket bunnen av siste side → skjult mens
+      visningen er åpen (som verktøylinja). 2) Rullefeltet tok plass til høyre → sidene sto 8 px til venstre for
+      headeren. scrollbar-gutter på BEGGE sider holder sidene midt under headeren. 3) Tynt, nøytralt rullefelt.
+   4) Luft under siste side, så bunnen (Sted/Dato/underskrift) aldri ligger mot kanten. */
+body.preview-active .bulk-action-bar { display: none !important; }
+.preview-scroll { scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: rgba(0, 0, 0, 0.28) transparent; }
+.preview-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.preview-scroll::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.28); border-radius: 4px; }
+.preview-scroll::-webkit-scrollbar-track { background: transparent; }
+.pdf-preview-pages { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
