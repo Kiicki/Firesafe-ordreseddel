@@ -12568,10 +12568,23 @@ html:not(.dev-mode) .dev-only { display: none !important; }
 .dag-timer-modal-total-value { display: flex; gap: 6px; font-size: 13px; }
 .dag-timer-modal-total-value .dag-timer-col { font-size: 13px; font-weight: 700; color: #1c1c1e; }
 .dag-timer-modal-total-value .dag-timer-col--ot { color: #E8501A; }
-/* Arbeidstid-felt åpner klokka (ikke tastatur). Felt med lagret start/slutt får en
-   liten oransje strek nederst, så man ser at tiden er ført med klokke. */
-.dag-timer-input-wrap--col { cursor: pointer; position: relative; }
-.dag-timer-input-wrap--col .dag-timer-modal-input { cursor: pointer; caret-color: transparent; }
+/* Arbeidstid-felt: timene skrives rett i feltet (29-11-2026). ⏱ på dagraden åpner klokka som
+   hjelpemiddel. Felt med lagret start/slutt får en liten oransje strek nederst. */
+.dag-timer-input-wrap--col { position: relative; cursor: text; }
+#dag-timer-day-rows .dag-timer-modal-name { display: flex; align-items: center; gap: 4px; }
+.dag-timer-modal-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ⏱ ved dagnavnet åpner klokka (hjelpemiddel); oransje når dagen har klokkeslett. */
+.dag-timer-clock-btn {
+    flex-shrink: 0; width: 32px; height: 32px; margin: -4px 0; padding: 0; border: none; border-radius: 8px;
+    background: transparent; color: #a0a0a6; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.dag-timer-clock-btn:active { background: rgba(0,0,0,.06); }
+.dag-timer-clock-btn.has-clock { color: #E8501A; }
+/* Klokke-vinduet i bare-hjul-modus: resultatet over hjulene. */
+.tb-clock-result { text-align: center; font-size: 14px; color: var(--text-2, #8a8a8e); margin: 2px 0 8px; }
+.tb-clock-result b { font-size: 20px; font-weight: 700; color: #1c1c1e; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.tb-clock-result small { font-size: 12.5px; }
+.tb-clock-result[hidden] { display: none; }
 .dag-timer-input-wrap--col.has-clock::after {
     content: ''; position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 2px; background: #E8501A; opacity: 0.55;
 }
@@ -12628,7 +12641,7 @@ html:not(.dev-mode) .dev-only { display: none !important; }
 .tb-clock-tl .tb-clock-hours-box input { font-size: 20px; width: 100%; min-width: 0; }
 .tb-clock-tl > * { min-width: 0; }
 .tb-clock-tl .tb-clock-hours-box { min-width: 0; box-sizing: border-box; }
-.tb-wheels { --wh-h: var(--wh-full, clamp(180px, calc(100dvh - 330px), 324px));   /* --wh-full: åpnet fra et annet vindu → like høy som det (_popupStackFill) */   /* 9 rader maks (var 13): klokka får plass under vinduet den åpnes fra — samme topp, ingen hopp (27-11-2026) */ display: flex; justify-content: space-around; gap: 8px; margin: 0 0 6px; padding-top: 8px; border-top: 1px solid #ececf0; }
+.tb-wheels { --wh-h: var(--wh-full, 180px);   /* 5 rader som iPhone (29-11-2026); tastatur: krymper til min. 3 (_popupKbdShrink) */   /* --wh-full: åpnet fra et annet vindu → like høy som det (_popupStackFill) */   /* 9 rader maks (var 13): klokka får plass under vinduet den åpnes fra — samme topp, ingen hopp (27-11-2026) */ display: flex; justify-content: space-around; gap: 8px; margin: 0 0 6px; padding-top: 8px; border-top: 1px solid #ececf0; }
 .tb-wheel-group { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .tb-wheel-cap { font-size: 13px; font-weight: 600; color: #1a1a1a; }
 .tb-wheel-pair { position: relative; display: flex; align-items: center; }
@@ -14725,3 +14738,48 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
 .dag-timer-display-text .dt-head.dt-label-ot { color: #E8501A; }
 .dag-timer-display-text .dt-line + .dt-line { margin-top: 6px; }
 
+
+/* Etasjer-feltet på bestillingskortet (29-11-2026): samme utseende som Materialer/Arbeidstid —
+   tom = «+ Etasje» (add-btn), utfylt = grå innfelt rad med › (som .dag-timer-display). */
+.mobile-order-plan-field .plan-display {
+    padding: 13px 14px; font-size: 14px; border: none; border-radius: 12px; background: #f7f7f8;
+    min-height: 46px; gap: 10px;
+}
+.mobile-order-plan-field .plan-display:active { background: #efeff1; }
+.mobile-order-plan-field .plan-display-text { color: #1c1c1e; line-height: 1.5; overflow-wrap: anywhere; min-width: 0; }
+.mobile-order-plan-field .plan-display .fakturaadresse-chevron { flex-shrink: 0; color: #c4c4c9; font-size: 18px; }
+/* «Etasje og område»: Område-feltet nederst i etasjevelgeren (bare fra bestillingskortet). */
+.plan-popup-omrade[hidden] { display: none; }
+.plan-popup-omrade { display: flex; flex-direction: column; gap: 6px; padding: 14px 0 4px; }
+.plan-popup-omrade label, .plan-popup-label { font-size: var(--label-size, 14px); font-weight: 600; color: #1c1c1e; }
+.plan-popup-label { grid-column: 1 / -1; margin: 0 0 -2px; }
+/* «+ Ny» = siste brikke blant etasjene: hvit, heltrukket oransje kant, oransje tekst (DESIGNSTANDARD 5). */
+#plan-popup .plan-popup-new-chip {
+    height: 42px; border: 1px solid #E8501A; border-radius: 9px; background: #fff; color: #E8501A;
+    font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+}
+#plan-popup .plan-popup-new-chip:active { background: #fff3ee; }
+#plan-popup .plan-popup-new-chip[hidden], #plan-popup .plan-popup-add[hidden] { display: none; }
+.plan-popup-omrade .plan-popup-add-input { flex: none; font-size: 16px; padding: 10px 12px; }
+.mobile-order-plan-field .plan-display-text .dt-sep { margin: 0 6px; color: #c4c4c9; }
+.tb-clock-tl--below { margin-top: 10px; }
+
+/* ═══ KLOKKE-VINDUET KOMPAKT (29-11-2026) ═══
+   Bruker: «ønsker ikke at klokke feltet skal være mindre med tastatur åpent … ikke kompakt nok».
+   Hjulene beholder 5 rader (180 px) også mens man skriver — det er RESTEN som er strammet inn:
+   Lunsj/Timer med etiketten INNI feltet (som iPhone-radene), ingen skillestrek over hjulene,
+   mindre luft mellom delene. Fra 457 til ~400 px høyt → får plass over tastaturet. */
+#timebok-clock-popup .tb-clock-sheet > .spec-popup-header { margin-bottom: 8px; }
+#timebok-clock-popup .tb-clock-tabs { margin-bottom: 6px; }
+#timebok-clock-popup .tb-clock-tabs .tb-seg-btn { padding-top: 6px; padding-bottom: 6px; }
+#timebok-clock-popup #tb-clock-wheels { border-top: none; padding-top: 0; margin-bottom: 0; }
+#timebok-clock-popup .tb-clock-tl--below { margin: 6px 0 0; gap: 8px; }
+#timebok-clock-popup .tb-clock-tl .tb-clock-hours-field {
+    flex-direction: row; align-items: center; gap: 6px; height: 44px; padding: 0 12px; box-sizing: border-box;
+    border: 1px solid #d8d8de; border-radius: 10px; background: #fff; cursor: text;
+    font-size: 13px; font-weight: 500; color: #8a8a90;
+}
+#timebok-clock-popup .tb-clock-tl .tb-clock-hours-field:focus-within { border-color: #E8501A; box-shadow: 0 0 0 2px rgba(232, 80, 26, 0.2); }
+#timebok-clock-popup .tb-clock-tl .tb-clock-hours-box { flex: 1; border: none; box-shadow: none !important; padding: 0; background: none; align-items: baseline; }
+#timebok-clock-popup .tb-clock-tl .tb-clock-hours-box input { font-size: 18px; }
+#timebok-clock-popup .tb-clock-sheet > .spec-popup-buttons { margin-top: 12px; }

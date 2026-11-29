@@ -6438,8 +6438,9 @@ function _popupStackFill(bd, parentBottom) {
     var extra = Math.floor(limit - sh.getBoundingClientRect().bottom);
     if (extra < 4) return;
     bd._stackFilled = true;
-    // 1) Verktøy som kan bli høyere (klokkehjulene): hele ekstraplassen.
-    sh.querySelectorAll('[data-kbd-shrink]').forEach(function (el) {
+    // 1) Klokkehjulene strekkes IKKE lenger (29-11-2026: 5 rader som iPhone, bruker: «iphone viser ca 5
+    //    tall … om de mener det er akseptabelt så er vell det akseptabelt for oss også»).
+    if (false) sh.querySelectorAll('[data-kbd-shrink]').forEach(function (el) {
         if (extra < 4) return;
         var probe = el.querySelector('.tb-wheel') || el;
         var cur = probe.offsetHeight || 0;
@@ -13038,8 +13039,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 // høyde (puten i hjulet er 50 % − 18 px), så ingenting hopper.
                 // Plass fra vinduets nåværende topp ned til tastaturet (mBot over).
                 content.classList.add('popup-kbd');   // CSS: lister i vinduet beholder en brukbar høyde
-                var topNow = Math.max(mTop, Math.round((content._kbdRestTop || 0) - vv.offsetTop));
-                _popupKbdShrink(content, avail, Math.max(0, mTop + avail - topNow));
+                // Hele plassen over tastaturet: vinduet flyttes uansett opp så bunnen står 12 px over
+                // tastaturet (regelen under), så hjulene får alt som er igjen (29-11-2026 — før regnet vi fra
+                // der vinduet stod, og hjulene ble 3 rader selv om 4–5 fikk plass).
+                _popupKbdShrink(content, avail, avail);
                 // Innhold som ikke kan krympe og er høyere enn plassen over tastaturet: hele vinduet
                 // ruller, så knappene alltid kan nås (aldri kuttet bort).
                 // INGENTING SKJULES mens man skriver (bruker 29-11-2026: «å skjule knapper er ikke noe jeg
@@ -15217,12 +15220,21 @@ function openTimeRange(opts) {
     document.getElementById('tb-clock-face').hidden = true;
     // Ingen «Regn ut fra tid (valgfritt)»-tekst (bruker 26-11-2026: «tar plass»).
     document.getElementById('tb-clock-range-cap').hidden = true;
-    document.getElementById('tb-clock-total').hidden = false;
+    // BARE HJULENE (29-11-2026, bruker: «lunsj timer i urrklokke popup er litt rotete, spesielt når
+    // tastaturet åpnes fordi den gjør urrklokken ekstremt liten»): Lunsj og Timer står i tabellen
+    // (Arbeidstid) / på kortet (Timebok). Feltene finnes fortsatt skjult — regnestykket bruker dem —
+    // og resultatet vises som tekst over hjulene. Ingen felt = ingen tastatur i klokke-vinduet.
+    var wheelsOnly = !!opts.wheelsOnly;
+    document.getElementById('tb-clock-total').hidden = wheelsOnly;
     document.getElementById('tb-clock-wheels').hidden = false;
-    document.getElementById('tb-clock-lunchrow').hidden = false;
+    document.getElementById('tb-clock-lunchrow').hidden = wheelsOnly;
+    var resEl = document.getElementById('tb-clock-result');
+    if (resEl) resEl.hidden = !wheelsOnly;
+    _tbClock.range.wheelsOnly = wheelsOnly;
     document.getElementById('tb-clock-clear').hidden = !(had || String(opts.hours || '').trim());
     document.getElementById('tb-clock-lunch').value = opts.lunch ? String(opts.lunch).replace('.', ',') : '';
     document.getElementById('tb-clock-hours').value = opts.hours || '';
+    _tbClockResultShow();
     document.getElementById('timebok-clock-popup').classList.add('active');
     // Hjulene bygges når popupen er synlig (scrollTop virker ikke på skjulte elementer).
     _tbWheelsBuild();
@@ -15338,6 +15350,18 @@ function _tbClockRangeSum(fromLunch) {
     if (!r) return;
     if (!r.touched && !(fromLunch && r.had)) return;   // åpning: vis lagrede/skrevne timer
     document.getElementById('tb-clock-hours').value = (Math.round(_tbClockRangeHours() * 100) / 100).toString().replace('.', ',');
+    _tbClockResultShow();
+}
+// Resultatet over hjulene (bare-hjul-modus): «Timer 7,5 t» (− lunsj når den er ført).
+function _tbClockResultShow() {
+    var el = document.getElementById('tb-clock-result');
+    var r = _tbClock.range;
+    if (!el || !r || !r.wheelsOnly) return;
+    var h = String(document.getElementById('tb-clock-hours').value || '').trim();
+    var lunch = _timerNum(document.getElementById('tb-clock-lunch').value);
+    var timeOn = r.had || r.touched;
+    el.innerHTML = '<span>' + escapeHtml(t('timebok_hours_label')) + '</span> <b>' + (h ? escapeHtml(h) + ' t' : '–') + '</b>' +
+        (timeOn && lunch ? ' <small>(' + escapeHtml(t('timebok_lunch').toLowerCase()) + ' ' + String(lunch).replace('.', ',') + ' t)</small>' : '');
 }
 function _tbClockRangeClear() {
     var r = _tbClock.range;

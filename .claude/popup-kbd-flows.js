@@ -17,18 +17,27 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   await page.evaluate(async () => { closeTemplateModal(); await new Promise(r => setTimeout(r, 800)); const m = document.getElementById('montor'); if (m) m.value = 'Igor'; cachedPlanOptions = ['U2','U1','1','2','3','4','5','6']; });
   await page.evaluate(() => document.querySelector('.mobile-arbeidstid-btn').click()); await page.waitForTimeout(600);
   // klokke
-  await page.locator('#dag-timer-modal .dag-timer-modal-input').first().click(); await page.waitForTimeout(600);
+  await page.locator('#dag-timer-modal .dag-timer-clock-btn').first().click(); await page.waitForTimeout(600);   // ⏱ (29-11-2026: feltet åpner tastaturet)
+  // Klokke (iPhone-stil, 29-11-2026): hjul øverst, Lunsj + Timer under — tastatur i Lunsj og Timer.
+  await page.locator('#tb-clock-lunch').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#timebok-clock-popup', 'Klokke › Lunsj') + ', hjul ' + await page.evaluate(() => Math.round(document.getElementById('tb-wh-start-h').offsetHeight / 36)) + ' rader');
+  await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(500);
   await page.locator('#tb-clock-hours').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#timebok-clock-popup', 'Klokke › Timer'));
   await page.keyboard.press('Enter'); await page.waitForTimeout(500); await page.evaluate(() => closeTimebokClock()); await page.waitForTimeout(500);
+  // timer skrevet rett i feltet (29-11-2026)
+  await page.locator('#dag-timer-day-rows .dag-timer-modal-input').nth(3).focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#dag-timer-modal', 'Arbeidstid › Timer-felt'));
+  await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(500);
   // montør
   await page.locator('#dag-timer-modal .dag-timer-person-add-link, #dag-timer-modal .dag-timer-person-add').first().click(); await page.waitForTimeout(600);
   await page.locator('#person-popup-new').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#person-popup', 'Legg til montør › Annen'));
   await page.keyboard.press('Escape'); await page.evaluate(() => { document.activeElement.blur(); closePersonPicker(); }); await page.waitForTimeout(600);
   // etasje
-  await page.locator('#dag-timer-modal .dag-timer-etasje-btn').first().click(); await page.waitForTimeout(600);
-  await page.locator('#plan-popup-new').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#plan-popup', 'Etasjer › Ny etasje'));
-  await page.evaluate(() => { document.activeElement.blur(); closePlanPicker(); }); await page.waitForTimeout(500);
   await page.evaluate(() => closeDagTimerModal(false)); await page.waitForTimeout(500);
+  // etasje — fra bestillingskortets Etasjer-felt (29-11-2026: ikke lenger i Arbeidstid-vinduet)
+  await page.evaluate(() => document.querySelector('#mobile-orders .mobile-order-card .mobile-plan-btn').click()); await page.waitForTimeout(600);
+  await page.locator('#plan-popup-new-chip').click(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#plan-popup', 'Etasjer › Ny etasje'));   // «+ Ny» viser feltet (29-11-2026)
+  await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(500);
+  await page.locator('#plan-popup-omrade').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#plan-popup', 'Etasje og område › Område'));
+  await page.evaluate(() => { document.activeElement.blur(); closePlanPicker(); }); await page.waitForTimeout(500);
   // produktvelger
   await page.evaluate(async () => { const dims = []; for (let i = 10; i <= 200; i += 5) dims.push(i + 'mm');
     openProductDimensionPicker({ title: 'Isolasjon', products: [{ name: 'Fireprotect' }], dimensions: dims, showPlate: true, requireDimension: true, multiDimension: true, singleDimensionPerProduct: true, initialPairs: [{ name: 'Fireprotect', dim: '20mm' }], onConfirmMulti: () => {} }); });

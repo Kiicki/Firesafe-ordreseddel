@@ -48,7 +48,7 @@
     })();
     </script>
     <link rel="preload" href="fonts/roboto-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="styles.css?v=1325">
+    <link rel="stylesheet" href="styles.css?v=1331">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" defer></script>
     <!-- PDF.js: brukes til å vise («Vis») den ekte tekst-PDF-en i appen -->
@@ -379,7 +379,7 @@
     <!-- Dager og timer Modal -->
     <div class="confirm-modal" id="dag-timer-modal" onclick="closeDagTimerModal(false)">
         <div class="confirm-modal-content dag-timer-modal-content" onclick="event.stopPropagation()">
-            <div class="dag-timer-modal-title" data-i18n="order_days_section">Arbeidstid, etasje og montører</div>
+            <div class="dag-timer-modal-title" data-i18n="order_days_section">Arbeidstid og montører</div>
             <div class="dag-timer-modal-list" id="dag-timer-modal-list"></div>
             <!-- Sum-rad UTENFOR lista → alltid synlig, også når dag-radene scroller.
                  Oppdateres live av _updateDagTimerTotal() mens man skriver. -->
@@ -2080,18 +2080,14 @@
             <!-- Type-faner (Arbeidstid: Ord. · 50% · 100% for SAMME dag) — bytte lagrer det som er
                  ført og hopper til samme dag i den andre typen, uten å gå tilbake (bruker 26-11-2026). -->
             <div class="tb-seg tb-clock-tabs" id="tb-clock-tabs" hidden></div>
+            <!-- Bare-hjul-modus: resultatet (slutt − start − lunsj) som tekst; Lunsj/Timer føres i tabellen/kortet -->
+            <div class="tb-clock-result" id="tb-clock-result" hidden></div>
             <!-- Tidsrom-modus (openTimeRange, Arbeidstid i ordreseddelen):
                  1) TIMER øverst — et vanlig inputfelt, det er timene som teller.
                  2) «Regn ut fra tid (valgfritt)»: Start · Slutt · Lunsj + urskiva, synlig med
                     en gang feltet trykkes (ingen mellomledd). -->
             <!-- Lunsj og Timer på ÉN rad (sparer høyde til rullehjulene). Lunsj til venstre, Timer
                  (resultatet: slutt − start − lunsj) til høyre — leses som regnestykket (bruker 26-11-2026). -->
-            <div class="tb-clock-tl">
-            <label class="tb-clock-hours-field tb-clock-lunchrow" id="tb-clock-lunchrow" hidden><span data-i18n="timebok_lunch">Lunsj</span>
-                <span class="tb-clock-hours-box"><input type="text" id="tb-clock-lunch" inputmode="decimal" pattern="[0-9,.]*" placeholder="0" oninput="_tbClockRangeSum(true)"><i>t</i></span></label>
-            <label class="tb-clock-hours-field" id="tb-clock-total" hidden><span data-i18n="timebok_hours_label">Timer</span>
-                <span class="tb-clock-hours-box"><input type="text" id="tb-clock-hours" inputmode="decimal" pattern="[0-9,.]*" placeholder="0"><i>t</i></span></label>
-            </div>
             <div class="tb-clock-range-cap" id="tb-clock-range-cap" hidden data-i18n="tb_clock_range_cap">Regn ut fra tid (valgfritt)</div>
             <div class="tb-clock-range" id="tb-clock-range" hidden>
                 <button type="button" class="tb-clock-rbtn" id="tb-clock-r-start" onclick="_tbClockRangeSel('start')"><span data-i18n="timebok_start">Start</span><b></b></button>
@@ -2103,6 +2099,13 @@
                     <div class="tb-wheel-pair"><div class="tb-wheel" id="tb-wh-start-h"></div><span class="tb-wheel-colon">:</span><div class="tb-wheel" id="tb-wh-start-m"></div></div></div>
                 <div class="tb-wheel-group"><span class="tb-wheel-cap" data-i18n="timebok_end">Slutt</span>
                     <div class="tb-wheel-pair"><div class="tb-wheel" id="tb-wh-end-h"></div><span class="tb-wheel-colon">:</span><div class="tb-wheel" id="tb-wh-end-m"></div></div></div>
+            </div>
+            <!-- iPhone-stil (29-11-2026): hjulene øverst (5 rader), Lunsj + Timer UNDER. -->
+            <div class="tb-clock-tl tb-clock-tl--below">
+            <label class="tb-clock-hours-field tb-clock-lunchrow" id="tb-clock-lunchrow" hidden><span data-i18n="timebok_lunch">Lunsj</span>
+                <span class="tb-clock-hours-box"><input type="text" id="tb-clock-lunch" inputmode="decimal" pattern="[0-9,.]*" placeholder="0" oninput="_tbClockRangeSum(true)"><i>t</i></span></label>
+            <label class="tb-clock-hours-field" id="tb-clock-total" hidden><span data-i18n="timebok_hours_label">Timer</span>
+                <span class="tb-clock-hours-box"><input type="text" id="tb-clock-hours" inputmode="decimal" pattern="[0-9,.]*" placeholder="0"><i>t</i></span></label>
             </div>
             <div id="tb-clock-face">
                 <div class="tb-clock-display">
@@ -2174,9 +2177,14 @@
     <div class="spec-popup-backdrop" id="plan-popup" onclick="if(event.target===this)closePlanPicker()">
         <div class="spec-popup-sheet">
             <div class="spec-popup-header">
-                <span data-i18n="plan_picker_title">Etasjer</span>
+                <span id="plan-popup-title" data-i18n="plan_picker_title">Etasjer</span>
             </div>
             <div class="spec-popup-body" id="plan-popup-list"></div>
+            <!-- Område (rom / kontrollområde) — bare når vinduet åpnes fra bestillingskortets «Etasje og område» -->
+            <div class="plan-popup-omrade" id="plan-popup-omrade-wrap" hidden>
+                <label for="plan-popup-omrade" data-i18n="order_omrade">Område</label>
+                <input type="text" id="plan-popup-omrade" class="plan-popup-add-input" autocomplete="off" autocapitalize="sentences" data-i18n-placeholder="order_omrade_ph" placeholder="Rom, kontrollområde">
+            </div>
             <div class="spec-popup-buttons">
                 <button type="button" class="spec-popup-cancel" onclick="closePlanPicker()" data-i18n="btn_cancel">Avbryt</button>
                 <button type="button" class="spec-popup-ok" onclick="confirmPlanPicker()">OK</button>
@@ -2875,9 +2883,9 @@
     </div>
     <script>(function () { try { var n = window._sugBadgeEarly; if (!n) return; var d = document.getElementById('menu-pending-dot'); d.textContent = n; d.hidden = false; } catch (e) {} })();</script>
 
-    <script src="lang.js?v=557"></script>
-    <script src="script.js?v=655"></script>
-    <script src="script-ui.js?v=1582"></script>
+    <script src="lang.js?v=561"></script>
+    <script src="script.js?v=660"></script>
+    <script src="script-ui.js?v=1584"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('service-worker.js');

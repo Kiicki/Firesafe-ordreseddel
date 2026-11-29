@@ -3295,9 +3295,13 @@ function createOrderCard(orderData, expanded) {
                     <button type="button" class="section-skip-undo" onclick="toggleOrderSkip(this, 'materier')" data-i18n="btn_undo">${t('btn_undo')}</button>
                 </div>
             </div>
-            <div class="mobile-field mobile-field--plan-hidden" style="display:none">
-                <label data-i18n="order_plan">${t('order_plan')}</label>
-                <button type="button" class="mobile-plan-btn" onclick="openPlanPicker(this)">+ ${t('order_plan')}</button>
+            <!-- HVOR: «Etasje og område» = ÉTT felt på kortet (29-11-2026). Før lå etasjene i Arbeidstid-vinduet
+                 («litt mye … alt på et sted»), og rom/kontrollområde ble skrevet i Beskrivelse. Bruker: «etasje
+                 og område tilhører det samme … hvorfor ikke ha det i samme?» → ett felt; trykk åpner etasje-
+                 velgeren med Område-feltet nederst. Arbeidstid-vinduet har nå bare timer + montører. -->
+            <div class="mobile-field mobile-order-plan-field">
+                <label data-i18n="order_plan_omrade">${t('order_plan_omrade')}</label>
+                <button type="button" class="mobile-plan-btn" onclick="openPlanPicker(this)">+ ${t('order_plan_omrade')}</button>
                 <div class="plan-display" onclick="openPlanPicker(this)">
                     <span class="plan-display-text"></span>
                     <span class="fakturaadresse-chevron">›</span>
@@ -3357,15 +3361,11 @@ function createOrderCard(orderData, expanded) {
     // Set plan
     const planDisplay = card.querySelector('.plan-display');
     const planText = planDisplay.querySelector('.plan-display-text');
-    const planVal = orderData.plan || '';
-    planDisplay.setAttribute('data-plan', planVal);
-    planText.textContent = planVal;
-    const planBtn = card.querySelector('.mobile-plan-btn');
-    if (planVal) {
-        planBtn.style.display = 'none';
-    } else {
-        planDisplay.style.display = 'none';
+    if (!_getCardPlans(card).length && orderData.plan) {
+        card.setAttribute('data-plans', JSON.stringify(String(orderData.plan).split(',').map(function (x) { return x.trim(); }).filter(Boolean)));
     }
+    card.setAttribute('data-omrade', orderData.omrade || '');
+    _orderPlaceSync(card);
 
     // Set merknad — inline auto-resize uten øvre grense
     const merknadEl = card.querySelector('.mobile-order-merknad');
@@ -3439,7 +3439,7 @@ function _updateOrderSkipUI(card) {
         var plans = (typeof _getCardPlans === 'function') ? _getCardPlans(card) : [];
         var dagOrder = ['ma','ti','on','to','fr','lo','so','_generelt'];
         var hasTimer = dagOrder.some(function(d) { return timerDayHasHours(timer, d); });   // ordinær eller overtid
-        var hasContent = hasTimer || plans.length > 0;
+        var hasContent = hasTimer;   // etasjene har eget felt på kortet (29-11-2026)
         var dagLink = dagSection.querySelector('.section-skip-link');
         var dagStatus = dagSection.querySelector('.section-skip-status');
         var dagBtn = dagSection.querySelector('.mobile-arbeidstid-btn');
@@ -5869,6 +5869,42 @@ function closeVariantPopup() {
 // ============================================
 let _planPickerDisplay = null;
 let _planPickerState = {};
+var _planAddOpen = false;   // «+ Ny» er trykket → feltet for ny etasje vises (til vinduet lukkes)
+// Toppen står fast (Popup-størrelse punkt 2): forankres der vinduet MED «Ny etasje»-feltet ville stått
+// midt på, så «+ Ny» bare gjør vinduet lengre nedover — ingen hopp.
+function _anchorPlanPopupTop() {
+    var p = document.getElementById('plan-popup');
+    if (!p || !p.classList.contains('active') || typeof _applyPopupTopAnchor !== 'function' || p._stackAnchored) return;
+    var sheet = p.querySelector('.spec-popup-sheet');
+    var chip = document.getElementById('plan-popup-new-chip');
+    var row = document.querySelector('#plan-popup-list .plan-popup-add');
+    if (!sheet || !row) return;
+    var cH = chip ? chip.hidden : true, rH = row.hidden;
+    row.hidden = false; if (chip) chip.hidden = true;
+    var h = sheet.offsetHeight;
+    row.hidden = rH; if (chip) chip.hidden = cH;
+    if (h > 0) _applyPopupTopAnchor('plan-popup', h);
+}
+function _planAddShow() {
+    _planAddOpen = true;
+    var chip = document.getElementById('plan-popup-new-chip');
+    var row = document.querySelector('#plan-popup-list .plan-popup-add');
+    if (chip) chip.hidden = true;
+    if (row) { row.hidden = false; var i = row.querySelector('input'); if (i) i.focus(); }
+}
+// Tomt felt og fokus forlater det → tilbake til «+ Ny»-brikken.
+function _planAddMaybeClose() {
+    setTimeout(function () {
+        var inp = document.getElementById('plan-popup-new');
+        var row = inp && inp.closest('.plan-popup-add');
+        if (!inp || String(inp.value || '').trim() || (row && row.contains(document.activeElement))) return;
+        _planAddOpen = false;
+        var chip = document.getElementById('plan-popup-new-chip');
+        if (row) row.hidden = true;
+        if (chip) chip.hidden = false;
+    }, 120);
+}
+window._planAddShow = _planAddShow;
 // «Generelt» (bruker 26-11-2026): fast valg øverst i etasjevelgeren — arbeid som ikke hører til
 // én etasje. IKKE i den felles etasjelista (den brukes også av sjekklistene, der hvert hull har en
 // ekte etasje). Utelukker etasjene: Generelt fjerner valgte etasjer, en etasje fjerner Generelt.
@@ -5876,6 +5912,23 @@ let _planPickerState = {};
 const PLAN_GENERAL = 'Generelt';
 function _isPlanGeneral(name) { return String(name || '').trim().toLowerCase() === PLAN_GENERAL.toLowerCase(); }
 
+// «Etasje og område» på bestillingskortet: ÉN rad som viser «U1, U2 · Rom 2.14, KO-3».
+// Etasjene = data-plans (bestilling-nivå), området = data-omrade (fritekst). data-plan på visningen
+// holder bare etasjene (forvalg i velgeren).
+function _orderPlaceSync(card) {
+    if (!card) return;
+    var disp = card.querySelector('.mobile-order-plan-field .plan-display');
+    var btn = card.querySelector('.mobile-order-plan-field .mobile-plan-btn');
+    if (!disp) return;
+    var floors = _getCardPlans(card).join(', ');
+    var omr = String(card.getAttribute('data-omrade') || '').trim();
+    disp.setAttribute('data-plan', floors);
+    var txt = disp.querySelector('.plan-display-text');
+    if (txt) txt.innerHTML = [floors ? escapeHtml(floors) : '', omr ? '<span class="plan-display-omrade">' + escapeHtml(omr) + '</span>' : ''].filter(Boolean).join('<span class="dt-sep">•</span>');
+    var has = !!(floors || omr);
+    disp.style.display = has ? '' : 'none';
+    if (btn) btn.style.display = has ? 'none' : '';
+}
 function openPlanPicker(displayEl) {
     // Normalize: if called from "+ Plan" button, find the sibling .plan-display
     if (!displayEl.classList.contains('plan-display')) {
@@ -5883,6 +5936,17 @@ function openPlanPicker(displayEl) {
         if (field) displayEl = field.querySelector('.plan-display') || displayEl;
     }
     _planPickerDisplay = displayEl;
+    _planAddOpen = false;
+    // Fra bestillingskortet: «Etasje og område» — Område-feltet nederst i samme vindu.
+    var _ordCard = displayEl.closest && displayEl.closest('.mobile-order-card');
+    var _omrWrap = document.getElementById('plan-popup-omrade-wrap');
+    var _ttl = document.getElementById('plan-popup-title');
+    if (_omrWrap) {
+        _omrWrap.hidden = !_ordCard;
+        var _omrInp = document.getElementById('plan-popup-omrade');
+        if (_omrInp) _omrInp.value = _ordCard ? (_ordCard.getAttribute('data-omrade') || '') : '';
+    }
+    if (_ttl) _ttl.textContent = t(_ordCard ? 'order_plan_omrade' : 'plan_picker_title');
     document.getElementById('plan-popup').classList.add('active');
 
     // If cache is empty and user is logged in, fetch from Firebase first
@@ -5911,7 +5975,12 @@ function _renderPlanPickerList(displayEl, keepState) {
     var listEl = document.getElementById('plan-popup-list');
     var html = '';
 
-    // «Generelt» først (fast valg), med skillestrek under.
+    // Ryddig oppsett (29-11-2026, bruker: «dette ser messy ut»): ÉN etikett-stil (som skjemaene) —
+    // «Etasje» over valgene og «Område» over feltet når vinduet åpnes fra bestillingskortet; ingen
+    // store grå bokstaver/strek. «Ny etasje» er en «+ Ny»-brikke sist blant etasjene (ikke et felt som
+    // ligner Område-feltet); trykk = feltet vises på samme sted.
+    var placeCtx = !!(displayEl && displayEl.closest && displayEl.closest('.mobile-order-card'));
+    if (placeCtx) html += '<div class="plan-popup-label">' + escapeHtml(t('order_add_etasje')) + '</div>';
     var genOn = existing.some(_isPlanGeneral);
     _planPickerState[PLAN_GENERAL] = genOn;
     // «Generelt» er IKKE en etasje (bruker 27-11-2026: «kan brukes når ingen spesifikke etasjer skal
@@ -5921,8 +5990,7 @@ function _renderPlanPickerList(displayEl, keepState) {
         '<span class="plan-popup-general-text"><span class="plan-popup-name">' + escapeHtml(t('plan_general')) + '</span>' +
         '<span class="plan-popup-general-sub">' + escapeHtml(t('plan_general_sub')) + '</span></span>' +
         '<span class="plan-popup-general-check" aria-hidden="true"></span>' +
-        '</div>' +
-        '<div class="plan-popup-sep">' + escapeHtml(t('plan_or_floors')) + '</div>';
+        '</div>';
     existing = existing.filter(function (n) { return !_isPlanGeneral(n); });
     options = options.filter(function (n) { return !_isPlanGeneral(n); });   // står den i lista fra før: bare én gang
 
@@ -5953,13 +6021,16 @@ function _renderPlanPickerList(displayEl, keepState) {
     // Alle kan legge til en etasje her (bruker 15-11-2026: «montør og admin har tilgang til det
     // samme i selve appen … en montør bør ikke stoppe opp fordi han mangler verdien»).
     // Admin → den faste lista; montør → bare dette skjemaet (se addPlanFromPicker).
-    html += '<div class="plan-popup-add">' +
+    html += '<button type="button" class="plan-popup-new-chip" id="plan-popup-new-chip"' + (_planAddOpen ? ' hidden' : '') + ' onclick="_planAddShow()">+ ' + escapeHtml(t('plan_new_chip')) + '</button>';
+    html += '<div class="plan-popup-add"' + (_planAddOpen ? '' : ' hidden') + '>' +
         '<input type="text" id="plan-popup-new" class="plan-popup-add-input" placeholder="' +
             escapeHtml(t('settings_plan_placeholder')) + '" autocapitalize="characters" autocomplete="off">' +
         '<button type="button" class="plan-popup-add-btn" onclick="addPlanFromPicker()">+</button>' +
     '</div>';
 
     listEl.innerHTML = html;
+    // Etter «legg til» (listen tegnes på nytt) står feltet åpent med fokus, så man kan skrive neste.
+    if (_planAddOpen && keepState) { var _ni = document.getElementById('plan-popup-new'); if (_ni) _ni.focus(); }
 
     // Attach click handlers
     listEl.querySelectorAll('.plan-popup-row').forEach(function(row) {
@@ -5984,7 +6055,9 @@ function _renderPlanPickerList(displayEl, keepState) {
         newInp.addEventListener('keydown', function(e) {
             if (e.key === 'Enter') { e.preventDefault(); addPlanFromPicker(); }
         });
+        newInp.addEventListener('blur', _planAddMaybeClose);
     }
+    if (!keepState) _anchorPlanPopupTop();
 }
 
 function confirmPlanPicker() {
@@ -6033,6 +6106,18 @@ function confirmPlanPicker() {
         var dispText = _planPickerDisplay.querySelector('.plan-display-text');
         if (dispText) dispText.textContent = val;
         var card = _planPickerDisplay.closest('.mobile-order-card') || _planPickerDisplay.closest('.service-entry-card');
+        // Bestillingskortets Etasjer-felt: etasjene er bestilling-nivå (data-plans), samme kilde som
+        // lagring, eksport og validering bruker.
+        if (card && card.classList.contains('mobile-order-card')) {
+            card.setAttribute('data-plans', JSON.stringify(selected));
+            card.setAttribute('data-day-plans', '{}');
+            var omrInp = document.getElementById('plan-popup-omrade');
+            card.setAttribute('data-omrade', omrInp ? omrInp.value.trim() : (card.getAttribute('data-omrade') || ''));
+            if (typeof updateDagTimerSummary === 'function') updateDagTimerSummary(card);
+            _orderPlaceSync(card);
+            closePlanPicker();
+            return;
+        }
         var planBtn = card && card.querySelector('.mobile-plan-btn');
         if (val) {
             _planPickerDisplay.style.display = '';
@@ -6047,6 +6132,7 @@ function confirmPlanPicker() {
 
 function closePlanPicker() {
     document.getElementById('plan-popup').classList.remove('active');
+    if (typeof _clearPopupTopAnchor === 'function' && !document.getElementById('plan-popup')._stackAnchored) _clearPopupTopAnchor('plan-popup');
     // Vis dag-timer-modal igjen om den var skjult under plan-valg
     var modal = document.getElementById('dag-timer-modal');
     if (modal) modal.classList.remove('dag-timer-modal--hidden');
@@ -6892,13 +6978,7 @@ function _dagTimerCardSession(card, afterClose) {
             card.setAttribute('data-timer', JSON.stringify(timer));
             card.setAttribute('data-day-plans', '{}');
             card.setAttribute('data-plans', JSON.stringify(plans));
-            var unionPlan = plans.join(', ');
-            var planDisp = card.querySelector('.plan-display');
-            if (planDisp) {
-                planDisp.setAttribute('data-plan', unionPlan);
-                var dispText = planDisp.querySelector('.plan-display-text');
-                if (dispText) dispText.textContent = unionPlan;
-            }
+            _orderPlaceSync(card);   // «Etasje og område»-raden
             updateDagTimerSummary(card);
             if (typeof updateTimerChip === 'function') updateTimerChip();
         },
@@ -7068,7 +7148,8 @@ function updateDagTimerSummary(card) {
     // Arbeidstid-popupen bruker, så kortet og popupen ikke kan si ulike ting.
     // Fast form (alltid flertall), ikke entall/flertall etter antall: appen skal
     // ikke veksle mellom to former for samme felt.
-    var floors = ((typeof _getCardPlans === 'function') ? _getCardPlans(card) : []).join(', ');
+    // Etasjene vises i sitt eget felt på kortet (29-11-2026) — ikke her i tillegg.
+    var floors = '';
     if (floors) {
         lines.push('<span class="dt-part"><b class="dt-label">' + escapeHtml(t('settings_req_etasjer'))
             + '</b></span>' + SEP
@@ -7114,29 +7195,7 @@ function openDagTimerModal(arg) {
     const list = document.getElementById('dag-timer-modal-list');
     list.innerHTML = '';
 
-    // === Etasjer — ÉN gang for HELE bestillingen (ikke per dag) ===
-    // Bestilling-nivå: én picker øverst. Lagres som union i data-plans.
-    var floorsVal = (session.getPlans() || []).join(', ');
-    var etRow = document.createElement('div');
-    etRow.className = 'dag-timer-etasje-row';
-    var etLabel = document.createElement('span');
-    etLabel.className = 'dag-timer-etasje-label';
-    etLabel.textContent = t('settings_req_etasjer');   // «Etasjer»
-    var etBtn = document.createElement('button');
-    etBtn.type = 'button';
-    etBtn.className = 'dag-timer-etasje-btn' + (floorsVal ? '' : ' dag-timer-etasje-btn--empty');
-    etBtn.setAttribute('data-plan', floorsVal);
-    etBtn.textContent = floorsVal || '+ Etasje';
-    etBtn.addEventListener('click', function(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        var modal = document.getElementById('dag-timer-modal');
-        if (modal) modal.classList.add('dag-timer-modal--hidden');
-        openPlanPicker(etBtn);
-    });
-    etRow.appendChild(etLabel);
-    etRow.appendChild(etBtn);
-    list.appendChild(etRow);
+    // Etasjene står på bestillingskortet (eget felt, 29-11-2026) — ikke i dette vinduet.
 
     // === Personrad ===
     // Fanerad når flere har jobbet, ellers bare «+ Legg til person». Ligger ØVERST
@@ -7767,76 +7826,86 @@ function _flushDagTimerInputs() {
     var ab = _dagTimerActiveBuckets();
     var b = ab[_dagTimerActiveWeek] || (ab[_dagTimerActiveWeek] = {});
     var clocks = b._klokke || {};   // start/slutt/lunsj pr. felt (settes av klokka)
-    Object.keys(b).forEach(function(k) { delete b[k]; });
-    var keep = {};
+    // Bare feltene som VISES (aktiv type-fane) leses — de andre typene står urørt i bøtta.
     wrap.querySelectorAll('.dag-timer-modal-input').forEach(function(inp) {
-        var v = String(inp.value || '').trim();
-        if (!v) return;
-        b[inp.dataset.dag] = v;
-        if (clocks[inp.dataset.dag]) keep[inp.dataset.dag] = clocks[inp.dataset.dag];
+        var k = inp.dataset.dag, v = String(inp.value || '').trim();
+        if (v) b[k] = v; else { delete b[k]; delete clocks[k]; }
     });
-    if (Object.keys(keep).length) b._klokke = keep;
+    if (Object.keys(clocks).length) b._klokke = clocks; else delete b._klokke;
 }
 
 // Dag-radene for den AKTIVE uka (eller den ene flate lista når uken er ukjent).
 // Tre felt pr. dag: Ord. · 50% · 100% (overtid — brukerens valg). Kolonneoverskrift
 // øverst; enheten «t» står i totalraden, ikke i hvert felt (plass til tre felt).
 var _DAG_TIMER_COLS = [{ ot: '', label: 'Ord.' }, { ot: '50', label: '50%' }, { ot: '100', label: '100%' }];
+// OPPSETT (29-11-2026, siste runde): Mandag | Ord. | 50% | 100% — hele oversikten med en gang
+// (bruker: «da har vi den oversikten med engang»). Timene skrives RETT I FELTET (det vanligste, ett
+// trykk). ⏱ ved dagen åpner klokka (iPhone-stil: 5 rader hjul øverst, Lunsj + Timer under, fanene
+// Ord. · 50% · 100% for samme dag). Prøvd og forlatt samme dag: faner + Klokke·Lunsj·Timer-kolonner.
+var _DT_CLOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+function _dtRowClockMark(rowTop) {
+    if (!rowTop) return;
+    var cb = rowTop.querySelector('.dag-timer-clock-btn');
+    if (cb) cb.classList.toggle('has-clock', !!rowTop.querySelector('.dag-timer-input-wrap.has-clock'));
+}
 function _renderDagTimerDayRows() {
     var wrap = document.getElementById('dag-timer-day-rows');
     if (!wrap) return;
     wrap.innerHTML = '';
     var bucket = _dagTimerActiveBuckets()[_dagTimerActiveWeek] || {};
-    var cells = function (topRow, day) {
+    var head = document.createElement('div');
+    head.className = 'dag-timer-col-head';
+    head.innerHTML = '<span class="dag-timer-modal-name"></span>' + _DAG_TIMER_COLS.map(function (c) {
+        return '<span class="dag-timer-col' + (c.ot ? ' dag-timer-col--ot' : '') + '">' + escapeHtml(c.label) + '</span>';
+    }).join('');
+    wrap.appendChild(head);
+    ['ma','ti','on','to','fr','lo','so','_generelt'].forEach(function(dag) {
+        var row = document.createElement('div');
+        row.className = 'dag-timer-modal-row' + (dag === '_generelt' ? ' dag-timer-total-row' : '');
+        row.dataset.dag = dag;
+        var top = document.createElement('div');
+        top.className = 'dag-timer-modal-row-top';
+        var label = document.createElement('span');
+        label.className = 'dag-timer-modal-name';
+        var nm = document.createElement('span');
+        nm.className = 'dag-timer-modal-name-text';
+        nm.textContent = dag === '_generelt' ? 'Annet' : dagNameMap[dag];
+        label.appendChild(nm);
+        var clkBtn = document.createElement('button');
+        clkBtn.type = 'button';
+        clkBtn.className = 'dag-timer-clock-btn';
+        clkBtn.setAttribute('aria-label', t('dag_timer_clock_btn'));
+        clkBtn.innerHTML = _DT_CLOCK_SVG;
+        clkBtn.addEventListener('click', function (e) {
+            e.preventDefault(); e.stopPropagation();
+            var inps = top.querySelectorAll('.dag-timer-modal-input');
+            var pick = Array.prototype.find.call(inps, function (x) { return x.parentNode.classList.contains('has-clock'); }) || inps[0];
+            if (pick) openDtClock(pick);
+        });
+        label.appendChild(clkBtn);
+        top.appendChild(label);
         _DAG_TIMER_COLS.forEach(function (c) {
-            var key = timerKey(day, c.ot);
+            var key = timerKey(dag, c.ot);
             var inp = document.createElement('input');
             inp.type = 'text';
             inp.className = 'dag-timer-modal-input';
-            // Trykk åpner klokka (Start/Slutt/Lunsj → Timer, eller timer direkte) i
-            // stedet for tastaturet — ingen hoderegning (brukerens ønske).
-            inp.readOnly = true;
-            inp.inputMode = 'none';
+            inp.inputMode = 'decimal';
+            inp.autocomplete = 'off';
             inp.placeholder = '0';
             inp.dataset.dag = key;
             inp.value = bucket[key] || '';
-            inp.addEventListener('click', function () { openDtClock(inp); });
-            if (day === '_generelt' && !c.ot) inp.id = 'dag-timer-generelt-input';
+            inp.addEventListener('input', _updateDagTimerTotal);
+            if (dag === '_generelt' && !c.ot) inp.id = 'dag-timer-generelt-input';
             var w = document.createElement('div');
             var clk = bucket._klokke && bucket._klokke[key];
             w.className = 'dag-timer-input-wrap dag-timer-input-wrap--col' + (c.ot ? ' dag-timer-input-wrap--ot' : '') + (clk ? ' has-clock' : '');
             if (clk) w.title = clk.start + '–' + clk.end;
             w.appendChild(inp);
-            topRow.appendChild(w);
+            top.appendChild(w);
         });
-    };
-    // Kolonneoverskrift (Ord. · 50% · 100%), på linje med feltene.
-    var head = document.createElement('div');
-    head.className = 'dag-timer-col-head';
-    var sp = document.createElement('span');
-    sp.className = 'dag-timer-modal-name';
-    head.appendChild(sp);
-    _DAG_TIMER_COLS.forEach(function (c) {
-        var h = document.createElement('span');
-        h.className = 'dag-timer-col' + (c.ot ? ' dag-timer-col--ot' : '');
-        h.textContent = c.label;
-        head.appendChild(h);
-    });
-    wrap.appendChild(head);
-    var dagOrder = ['ma','ti','on','to','fr','lo','so'];
-    dagOrder.concat(['_generelt']).forEach(function(dag) {
-        var row = document.createElement('div');
-        row.className = 'dag-timer-modal-row' + (dag === '_generelt' ? ' dag-timer-total-row' : '');
-        row.dataset.dag = dag;
-        var topRow = document.createElement('div');
-        topRow.className = 'dag-timer-modal-row-top';
-        var label = document.createElement('span');
-        label.className = 'dag-timer-modal-name';
-        label.textContent = dag === '_generelt' ? 'Annet' : dagNameMap[dag];
-        topRow.appendChild(label);
-        cells(topRow, dag);
-        row.appendChild(topRow);
+        row.appendChild(top);
         wrap.appendChild(row);
+        _dtRowClockMark(top);
     });
 }
 
@@ -7847,6 +7916,7 @@ function _renderDagTimerDayRows() {
 // Timer for hånd, beholdes tiden. Ingen regler for hva som er ordinært eller overtid.
 // Tiden lagres i bøtta som _klokke[nøkkel] = { start, end, lunch } og vises igjen.
 function openDtClock(inp) {
+    if (!inp) return;
     var key = inp.dataset.dag;
     var day = String(key || '').split('@')[0];
     var ot = key.indexOf('@') !== -1 ? key.split('@')[1] : '';
@@ -7854,6 +7924,7 @@ function openDtClock(inp) {
     var b = ab[_dagTimerActiveWeek] || (ab[_dagTimerActiveWeek] = {});
     var clk = (b._klokke || {})[key] || null;
     var dayName = day === '_generelt' ? 'Annet' : dagNameMap[day];
+    var rowEl = inp.closest('.dag-timer-modal-row-top');
     var apply = function (hours, clock) {
         if (hours && !_timerNum(hours)) hours = '';
         b._klokke = b._klokke || {};
@@ -7865,11 +7936,10 @@ function openDtClock(inp) {
             w.classList.toggle('has-clock', !!(hours && clock));
             w.title = hours && clock ? clock.start + '–' + clock.end : '';
         }
+        _dtRowClockMark(rowEl);
         _updateDagTimerTotal();
     };
-    // Fanene Ord. · 50% · 100% øverst: bytt type for SAMME dag uten å gå tilbake til
-    // tabellen (bruker 26-11-2026). Bytte lagrer det som er ført (_tbClockTab i script-ui).
-    var rowEl = inp.closest('.dag-timer-modal-row-top');
+    // Fanene Ord. · 50% · 100% øverst: bytt type for SAMME dag uten å gå tilbake (bruker 26-11-2026).
     openTimeRange({
         title: dayName,
         tabs: _DAG_TIMER_COLS.map(function (c) { return { label: c.label, active: c.ot === ot }; }),
@@ -7878,13 +7948,12 @@ function openDtClock(inp) {
             if (next) openDtClock(next); else closeTimebokClock();
         },
         start: clk ? clk.start : '', end: clk ? clk.end : '',
-        // Lunsj: lagret verdi, ellers tom (bruker 26-11-2026: «0.5 timer lunch default må fjernes»).
-        lunch: clk ? clk.lunch : '',
+        lunch: clk ? clk.lunch : '',   // ingen standard-lunsj (bruker 26-11-2026)
         hours: inp.value || '',
         onDone: function (st, en, lunch, hours, timeSet) {
             apply(hours, timeSet ? { start: st, end: en, lunch: lunch } : null);
         },
-        onClear: function () { apply('', null); }   // Fjern: tømmer feltet (timer og tid)
+        onClear: function () { apply('', null); }
     });
 }
 window.openDtClock = openDtClock;
@@ -7935,12 +8004,7 @@ function _bindDagTimerTotal() {
     var labelEl = document.getElementById('dag-timer-total-label');
     if (labelEl) labelEl.textContent = 'Total';   // totalen settes av _updateDagTimerTotal
     var list = document.getElementById('dag-timer-modal-list');
-    if (list) {
-        list.querySelectorAll('.dag-timer-modal-input').forEach(function(inp) {
-            inp.addEventListener('input', _updateDagTimerTotal);
-        });
-    }
-    _updateDagTimerTotal();
+    _updateDagTimerTotal();   // feltene binder selv 'input' (_renderDagTimerDayRows)
 }
 
 function dagTimerBlockScroll(e) {
@@ -7972,18 +8036,9 @@ function closeDagTimerModal(confirmed) {
     // sammendraget på kortet og til eksportens Arbeidstid-linje.
     const dager = TIMER_DAY_KEYS_CORE.filter(function(k) { return timerDayHasHours(timer, k); });
 
-    // Etasjer (bestilling-nivå) fra den ene picker-knappen.
-    var etBtn = list.querySelector('.dag-timer-etasje-btn');
-    var floorsStr = etBtn ? (etBtn.getAttribute('data-plan') || '').trim() : '';
-    var unionArr = floorsStr ? floorsStr.split(',').map(function(s) { return s.trim(); }).filter(function(s) { return s; }) : [];
-
-    // Validering: er det ført timer på en ukedag, må bestillingen ha minst én
-    // etasje. (Etasje er ikke per dag lenger — én liste gjelder hele bestillingen.)
-    var anyWeekdayHours = dager.length > 0;
-    if (anyWeekdayHours && !unionArr.length) {
-        showNotificationModal(t('validation_etasje_required'));
-        return;  // Hold modalen åpen så bruker kan fikse
-    }
+    // Etasjene føres på kortet (eget felt) og beholdes uendret her. Kravet «timer på en ukedag →
+    // minst én etasje» sjekkes ved lagring (validateRequiredFields), der begge feltene er synlige.
+    var unionArr = (_dagTimerSession && typeof _dagTimerSession.getPlans === 'function') ? (_dagTimerSession.getPlans() || []).slice() : [];
 
     // Først nå (validering OK) lukker vi modalen.
     modal.classList.remove('active');
@@ -8052,7 +8107,7 @@ function addOrder() {
             wrap.classList.remove('expanded');
         }
     });
-    const card = createOrderCard({ description: '', dager: [], plan: '', merknad: '', materials: [], timer: '' }, true);
+    const card = createOrderCard({ description: '', dager: [], plan: '', omrade: '', merknad: '', materials: [], timer: '' }, true);
     container.appendChild(card);
     updateOrderDeleteStates();
     renumberOrders();
@@ -8418,6 +8473,7 @@ function getOrdersData() {
         const descInput = card.querySelector('.mobile-order-desc');
         const description = descInput.value;
         const merknad = card.querySelector('.mobile-order-merknad').value;
+        const omrade = card.getAttribute('data-omrade') || '';
         // KANONISK serialisering — gjør «ulagret»-deteksjonen representasjons-
         // uavhengig: like data gir ALLTID lik JSON, uansett intern nøkkel-
         // rekkefølge eller avviklede felt. Dette er grunnen til at å åpne en
@@ -8504,8 +8560,8 @@ function getOrdersData() {
         // "Ikke aktuelt"-flagg. Kun lagret når true OG seksjonen er tom (ellers
         // er flagget irrelevant; FILLED-state fjerner det implisitt i UI).
         const materierSkipped = card.getAttribute('data-skip-materier') === 'true' && materials.length === 0;
-        const dagerSkipped = card.getAttribute('data-skip-dager') === 'true' && !timer && !plans;
-        orders.push({ description, dager, plan, dayPlans, plans, merknad, materials, timer, materierSkipped, dagerSkipped });
+        const dagerSkipped = card.getAttribute('data-skip-dager') === 'true' && !timer;
+        orders.push({ description, dager, plan, dayPlans, plans, omrade, merknad, materials, timer, materierSkipped, dagerSkipped });
     });
     return orders;
 }
@@ -9087,7 +9143,7 @@ function buildDesktopWorkLines() {
 
     orders.forEach((order, idx) => {
         // Description (with dager, plan and merknad combined, bold labels)
-        if (order.description || (order.dager && order.dager.length > 0) || order.plan || order.merknad) {
+        if (order.description || (order.dager && order.dager.length > 0) || order.plan || order.omrade || order.merknad) {
             const row = document.createElement('div');
             row.className = 'work-line';
             const descDiv = document.createElement('div');
@@ -9109,7 +9165,7 @@ function buildDesktopWorkLines() {
             }
 
             var genVal = order.timer && typeof order.timer === 'object' ? timerDayHasHours(order.timer, '_generelt') : null;
-            const hasMeta = (order.dager && order.dager.length > 0) || genVal || order.plan || order.merknad;
+            const hasMeta = (order.dager && order.dager.length > 0) || genVal || order.plan || order.omrade || order.merknad;
             if (order.description && hasMeta) {
                 const spacer = document.createElement('div');
                 spacer.style.height = '6px';
@@ -9137,8 +9193,16 @@ function buildDesktopWorkLines() {
                 descContent.appendChild(document.createTextNode(order.plan));
             }
 
+            if (order.omrade) {
+                if (hasDagerLine || order.plan) descContent.appendChild(document.createTextNode('\n'));
+                const omrLabel = document.createElement('strong');
+                omrLabel.textContent = 'Område: ';
+                descContent.appendChild(omrLabel);
+                descContent.appendChild(document.createTextNode(order.omrade));
+            }
+
             if (order.merknad) {
-                if (hasDagerLine || order.plan) {
+                if (hasDagerLine || order.plan || order.omrade) {
                     descContent.appendChild(document.createTextNode('\n'));
                 }
                 const merknadLabel = document.createElement('strong');
@@ -9402,12 +9466,13 @@ function computeWorkRows(orders, minRows, weeks) {
     (orders || []).forEach(function(order) {
         // Beskrivelse-blokk (beskrivelse + Dager/Plan/Merknad med fete etiketter).
         var genVal = order.timer && typeof order.timer === 'object' ? timerDayHasHours(order.timer, '_generelt') : null;
-        if (order.description || (order.dager && order.dager.length > 0) || order.plan || order.merknad) {
+        if (order.description || (order.dager && order.dager.length > 0) || order.plan || order.omrade || order.merknad) {
             var paragraphs = order.description ? String(order.description).split(/\n\n+/) : [];
             var meta = [];
             // Samme kilde som HTML-eksporten — én linje per uke ved fordeling.
             orderArbeidstidMeta(order, weeks).forEach(function(m) { meta.push(m); });
             if (order.plan) meta.push({ label: 'Plan: ', value: order.plan });
+            if (order.omrade) meta.push({ label: 'Område: ', value: order.omrade });
             if (order.merknad) meta.push({ label: 'Merknad: ', value: order.merknad });
             rows.push({ kind: 'descblock', paragraphs: paragraphs, meta: meta });
         }
