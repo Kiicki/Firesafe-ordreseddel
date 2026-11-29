@@ -8715,13 +8715,18 @@ body.bulk-select-active .toolbar {
 }
 /* Eksporter = eneste primær-handling (fylt oransje). Ikon-knapp (kompakt) så hele
    baren får plass i én rad. */
-#bulk-export-btn {
+/* Last ned ⤓ + Del ⤴ hver for seg (29-11-2026). Del = primær (fylt oransje), Last ned = oransje kant. */
+#bulk-share-btn {
     background: #E8501A;
     border-color: #E8501A;
     color: #fff;
 }
-#bulk-export-btn:active {
+#bulk-share-btn:active {
     background: #cf4716;
+}
+#bulk-download-btn {
+    border-color: #E8501A;
+    color: #E8501A;
 }
 .bulk-export-icon {
     display: inline-flex;
@@ -14839,3 +14844,23 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
 #adm-rounding .round-sec { margin-top: 18px; }
 #adm-rounding .round-pct { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; font-size: 15px; color: var(--text-2, #8a8a8e); }
 #adm-rounding .round-pct .set-field-input { width: 64px; text-align: right; }
+
+/* ═══ LAST NED + DEL (29-11-2026): fire knapper i skjemaets knapperad og to ikonknapper i merke-linja. På
+   smale telefoner (320 px) fikk ikke alt plass: «Merk sendt» ble kuttet og merke-linja gikk 24 px utenfor.
+   Smal skjerm: ikon OVER teksten i knapperaden; mindre luft i merke-linja. Tekst kuttes aldri (CLAUDE.md 8c). */
+/* Telefon (≤ 430 px): fire knapper med ikon ved siden av teksten ble klemt ved 354 px (ikonet krympet/
+   forsvant, teksten mot kanten) → ikon over tekst. Bredere skjermer beholder ikon ved siden av. */
+@media (max-width: 430px) {
+    .form-actions { gap: 6px; }
+    .form-action-btn { flex-direction: column; gap: 3px; padding: 8px 2px; font-size: 12px; }
+    .form-action-btn svg { flex-shrink: 0; }
+}
+@media (max-width: 345px) {
+    .bulk-action-bar { padding-left: 8px; padding-right: 8px; gap: 4px; }
+    .bulk-count { min-width: 0; }
+    .bulk-buttons { gap: 4px; }
+    .bulk-buttons button { padding: 7px 7px; }
+    .bulk-select-all { min-width: 0; }
+    .bulk-export-icon { padding: 7px 8px; }
+    .bulk-mark-trigger::after { margin-left: 2px; }
+}

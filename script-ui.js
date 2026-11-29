@@ -656,6 +656,7 @@ function _savedItemActionsHtml(hiddenButtonsHtml, leadingHtml) {
 // Åpne handlings-menyen for en lagret-rad (gjenbruker #action-popup).
 // Ikoner for de ekstra meny-valgene (Eksporter / Merk som).
 var _menuExportIcon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
+var _menuShareIcon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
 var _menuMarkIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="12" r="8"/></svg>';
 
 // Hvilken liste-fane raden tilhører (avgjør tilgjengelige handlinger).
@@ -689,8 +690,15 @@ function showSavedItemMenu(savedItem) {
         opts.push({ icon: _menuMarkIcon, label: t('bulk_mark_btn'), onClick: function() { _showSingleStatusMenu(savedItem); } });
     }
     // «Eksporter» — alle faner. Åpner eksport-popup (last ned / del × PDF / PNG).
+    // «Last ned» og «Del» hver for seg (29-11-2026; før én «Eksport» med PDF/PNG-valg).
     if (form) {
-        opts.push({ icon: _menuExportIcon, label: t('toolbar_export'), onClick: function() { _showSingleExportMenu(savedItem); } });
+        opts.push({ icon: _menuExportIcon, label: t('btn_download'), onClick: function() { closeActionPopup(); _singleFormExport(form, tab, false); } });
+        opts.push({ icon: _menuShareIcon, label: t('btn_share'), onClick: function() {
+            _singleExportCtx = { savedItem: savedItem, form: form, tab: tab };
+            if (tab === 'kappe') { _showKappeShareMenu(true); return; }   // kappe: PDF eller tekst
+            closeActionPopup();
+            _shareGuard(function () { _singleFormExport(form, tab, true); });
+        } });
     }
     // «Slett» sist (rød), om aktiv.
     var delBtn = hidden.querySelector('.delete');
@@ -784,54 +792,22 @@ async function _buildPdfForTab(form, tab) {
     return await buildOrdreseddelPdfDoc(form);
 }
 
-// Raster-canvas for PNG-eksport av et lagret skjema (PNG er bilde → html2canvas).
-async function _renderOwnCanvasFromData(form) {
-    var prev = null; try { prev = getFormDataSnapshot(); } catch (e) {}
-    var restoreView = _forceViewVisible('view-form');
-    try {
-        setFormData(form);
-        await new Promise(function(r) { requestAnimationFrame(function() { requestAnimationFrame(r); }); });
-        return await renderFormToCanvas();
-    } finally {
-        restoreView();
-        if (prev) { try { setFormData(JSON.parse(prev)); } catch (e) {} }
-    }
-}
-async function _canvasForTab(form, tab) {
-    if (tab === 'service') return await _renderServiceCanvasFromData(form);
-    if (tab === 'kappe') return await _renderKappeCanvasFromData(form);
-    return await _renderOwnCanvasFromData(form);
-}
 
-async function _singleFormExport(form, tab, share, png) {
+async function _singleFormExport(form, tab, share) {
     var loading = document.getElementById('loading');
     if (loading) loading.classList.add('active');
     var type = _tabFormType(tab);
     var didShare = false;
     try {
-        if (!png) {
-            var pdf = await _buildPdfForTab(form, tab);
-            var nameP = _filenameForForm(form, 0, type, 'pdf');
-            if (share) {
-                var blob = pdf.output('blob');
-                var fileP = new File([blob], nameP, { type: 'application/pdf' });
-                if (loading) loading.classList.remove('active');
-                didShare = (await _safeShare([fileP], _singleShareText(form, type))) === 'shared';
-            } else { pdf.save(nameP); }
-        } else {
-            var canvas = await _canvasForTab(form, tab);
-            var nameG = _filenameForForm(form, 0, type, 'png');
-            if (share) {
-                var durl = canvas.toDataURL('image/png');
-                var res = await fetch(durl); var blobG = await res.blob();
-                var fileG = new File([blobG], nameG, { type: 'image/png' });
-                if (loading) loading.classList.remove('active');
-                didShare = (await _safeShare([fileG], _singleShareText(form, type))) === 'shared';
-            } else {
-                var a = document.createElement('a');
-                a.download = nameG; a.href = canvas.toDataURL('image/png'); a.click();
-            }
-        }
+        // Bare PDF (PNG fjernet 29-11-2026, bruker: «pdf er standard å bruke og det er mer profesjonelt»).
+        var pdf = await _buildPdfForTab(form, tab);
+        var nameP = _filenameForForm(form, 0, type, 'pdf');
+        if (share) {
+            var blob = pdf.output('blob');
+            var fileP = new File([blob], nameP, { type: 'application/pdf' });
+            if (loading) loading.classList.remove('active');
+            didShare = (await _safeShare([fileP], _singleShareText(form, type))) === 'shared';
+        } else { pdf.save(nameP); }
     } catch (e) {
         showNotificationModal(t('export_pdf_error') + (e && e.message ? e.message : e));
     } finally {
@@ -846,37 +822,6 @@ window._singleFormExport = _singleFormExport;
 
 // Eksport-popup for ÉN lagret skjema. _singleExportCtx holder valgt form+fane.
 var _singleExportCtx = null;
-function _showSingleExportMenu(savedItem) {
-    if (!savedItem || !savedItem._formData) return;
-    _singleExportCtx = { savedItem: savedItem, form: savedItem._formData, tab: _savedItemTab(savedItem) };
-    var popup = document.getElementById('action-popup');
-    _actionPopupBack(function() { showSavedItemMenu(savedItem); });   // tilbake → 3-prikker
-    document.getElementById('action-popup-title').textContent = t('export_title');
-    var dl = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
-    var sh = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
-    var canShare = !!(navigator.share && navigator.canShare);
-    function shareBtn(png) {
-        var lbl = png ? 'PNG' : 'PDF';
-        if (!canShare) return '<button class="confirm-btn-ok" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + sh + ' ' + lbl + '</button>';
-        return '<button class="confirm-btn-ok" style="background:#E8501A" onclick="closeActionPopup(); _singleFormExport(_singleExportCtx.form, _singleExportCtx.tab, true, ' + (png ? 'true' : 'false') + ')">' + sh + ' ' + lbl + '</button>';
-    }
-    // Tekst-seksjonen gjelder bare kappeskjema, som eneste skjematype har en
-    // kort nok bestillingsliste til å stå som ren e-posttekst.
-    var textSectionHtml = (_singleExportCtx.tab === 'kappe') ? _kappeTextSectionHtml(true) : '';
-    // Kvittering er selv et bilde i en PDF → bare PDF (PNG gir ingen mening).
-    var pdfOnly = _singleExportCtx.tab === 'kvittering';
-    document.getElementById('action-popup-buttons').innerHTML =
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('export_download') + '</div>' +
-        '<div class="confirm-modal-buttons" style="margin-bottom:12px">' +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="closeActionPopup(); _singleFormExport(_singleExportCtx.form, _singleExportCtx.tab, false, false)">' + dl + ' PDF</button>' +
-            (pdfOnly ? '' : '<button class="confirm-btn-ok" style="background:#333" onclick="closeActionPopup(); _singleFormExport(_singleExportCtx.form, _singleExportCtx.tab, false, true)">' + dl + ' PNG</button>') +
-        '</div>' +
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('btn_share') + '</div>' +
-        '<div class="confirm-modal-buttons">' + shareBtn(false) + (pdfOnly ? '' : shareBtn(true)) + '</div>' +
-        textSectionHtml;
-    popup.classList.add('active');
-}
-window._showSingleExportMenu = _showSingleExportMenu;
 
 var _SIO_ICON_PIN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 var _SIO_ICON_USER = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>';
@@ -2532,32 +2477,6 @@ function previewSign() {
     }
 }
 
-function showExportMenu() {
-    if (isModalOpen()) return;
-    const popup = document.getElementById('action-popup');
-    document.getElementById('action-popup-title').textContent = t('export_title');
-    const buttonsEl = document.getElementById('action-popup-buttons');
-    var shareIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
-    var canShare = !!(navigator.share && navigator.canShare);
-    var shareBtnPDF = canShare
-        ? '<button class="confirm-btn-ok" style="background:#E8501A" onclick="doSharePDF(); closeActionPopup()">' + shareIcon + ' PDF</button>'
-        : '<button class="confirm-btn-ok" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + shareIcon + ' PDF</button>';
-    var shareBtnPNG = canShare
-        ? '<button class="confirm-btn-ok" style="background:#E8501A" onclick="doSharePNG(); closeActionPopup()">' + shareIcon + ' PNG</button>'
-        : '<button class="confirm-btn-ok" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + shareIcon + ' PNG</button>';
-    let html =
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('export_download') + '</div>' +
-        '<div class="confirm-modal-buttons" style="margin-bottom:12px">' +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="doExportPDF(); closeActionPopup()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> PDF</button>' +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="doExportPNG(); closeActionPopup()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> PNG</button>' +
-        '</div>' +
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('btn_share') + '</div>' +
-        '<div class="confirm-modal-buttons">' +
-            shareBtnPDF + shareBtnPNG +
-        '</div>';
-    buttonsEl.innerHTML = html;
-    popup.classList.add('active');
-}
 
 var _filterTimeout = null;
 var _searchVersion = 0;
@@ -8924,8 +8843,7 @@ function updateSelectionUI() {
     var count = _selectedSet.size;
     var countEl = document.getElementById('bulk-count');
     if (countEl) countEl.textContent = count + ' ' + t('bulk_count_suffix');
-    var exportBtn = document.getElementById('bulk-export-btn');
-    if (exportBtn) exportBtn.disabled = count === 0;
+    ['bulk-download-btn', 'bulk-share-btn'].forEach(function (id) { var b = document.getElementById(id); if (b) b.disabled = count === 0; });
 
     // «Merk som»-menyen gjelder ALLE skjematyper: ordreseddel får 3 statuser,
     // kappe/servicebil sine 2 (Lagret/Sendt — se _statusOptionsForTab).
@@ -9156,97 +9074,6 @@ function _getSelectedForms() {
     return out;
 }
 
-// Felles canvas-rendering for eksport/deling
-async function renderFormToCanvas() {
-    // Sikre at PDF alltid viser dagens dato (også ved re-eksport av sendt skjema).
-    // Lagrer opprinnelig verdi og restaurer etter rendering slik at UI-et for
-    // sendte skjemaer ikke mister sin historiske dato.
-    var _sd = document.getElementById('signering-dato');
-    var _msd = document.getElementById('mobile-signering-dato');
-    var _origSd = _sd ? _sd.value : null;
-    var _origMsd = _msd ? _msd.value : null;
-    _setSigneringDatoToday();
-
-    syncMobileToOriginal();
-
-    // Montør-cella skal vise dem som faktisk utførte arbeidet når bestillingene
-    // har en personfordeling. PNG-eksporten fotograferer #form-container, så
-    // verdien må stå i selve inputen — samme lagre/gjenopprett-mønster som
-    // signering-dato over. PDF-veien bruker formMontorLabel direkte på dataene.
-    var _mont = document.getElementById('montor');
-    var _origMont = null;
-    if (_mont && typeof formMontorLabel === 'function' && typeof getFormData === 'function') {
-        try {
-            var _lbl = formMontorLabel(getFormData());
-            // Bare skriv når det faktisk er en personfordeling å vise. Jobber jeg
-            // alene skal inputen stå urørt, så solo-eksporten er bit-identisk med
-            // før (og vi aldri kan komme til å restaurere feil verdi).
-            if (_lbl && _lbl !== _mont.value) { _origMont = _mont.value; _mont.value = _lbl; }
-        } catch (e) {}
-    }
-
-    const element = document.getElementById('form-container');
-    const originalDisplay = element.style.display;
-    const originalPosition = element.style.position;
-    const originalLeft = element.style.left;
-    const originalWidth = element.style.width;
-
-    element.style.display = 'block';
-    element.style.width = '800px';
-    element.style.visibility = 'hidden';
-    element.style.position = 'fixed';
-    element.style.top = '0';
-    element.style.left = '0';
-
-    await new Promise(resolve => requestAnimationFrame(() => {
-        requestAnimationFrame(resolve);
-    }));
-
-    const convertedElements = convertTextareasToDiv();
-
-    // Midlertidig fjern disabled for ren eksport
-    const disabledFields = element.querySelectorAll('input:disabled, textarea:disabled, select:disabled');
-    disabledFields.forEach(el => el.disabled = false);
-
-    await new Promise(resolve => requestAnimationFrame(() => {
-        requestAnimationFrame(resolve);
-    }));
-
-    element.style.visibility = 'visible';
-    element.style.position = 'absolute';
-    element.style.left = '-9999px';
-    element.style.top = '';
-
-    const canvas = await html2canvas(element, {
-        scale: 3,
-        useCORS: true,
-        logging: false,
-        backgroundColor: '#ffffff'
-    });
-
-    // Gjenopprett disabled-tilstand
-    disabledFields.forEach(el => el.disabled = true);
-    restoreTextareas(convertedElements);
-
-    element.style.display = originalDisplay;
-    element.style.position = originalPosition;
-    element.style.left = originalLeft;
-    element.style.width = originalWidth;
-    element.style.visibility = '';
-    element.style.top = '';
-
-    if (isMobile()) {
-        element.style.display = 'none';
-    }
-
-    // Restaurer opprinnelig signering-dato (slik at sendte skjema beholder historisk
-    // dato i UI — PDF-en er allerede ferdig og inneholder dagens dato).
-    if (_sd && _origSd !== null) _sd.value = _origSd;
-    if (_msd && _origMsd !== null) _msd.value = _origMsd;
-    if (_mont && _origMont !== null) _mont.value = _origMont;
-
-    return canvas;
-}
 
 function getExportFilename(ext) {
     var data = (typeof getFormData === 'function') ? getFormData() : {};
@@ -9268,23 +9095,6 @@ async function doExportPDF() {
     }
 }
 
-async function doExportPNG() {
-    if (!validateRequiredFields()) return;
-    const loading = document.getElementById('loading');
-    loading.classList.add('active');
-    try {
-        const canvas = await renderFormToCanvas();
-        const link = document.createElement('a');
-        link.download = getExportFilename('png');
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-        // Last ned ≠ sendt — ingen status-endring.
-    } catch (error) {
-        showNotificationModal(t('export_png_error') + error.message);
-    } finally {
-        loading.classList.remove('active');
-    }
-}
 
 // Web Share API krever at navigator.share() kalles innenfor en aktiv user gesture.
 // PDF/PNG-generering kan ta lang nok tid (særlig for bulk-eksport) til at gesten
@@ -9364,25 +9174,6 @@ async function doSharePDF() {
     }
 }
 
-async function doSharePNG() {
-    if (!validateRequiredFields()) return;
-    var loading = document.getElementById('loading');
-    loading.classList.add('active');
-    try {
-        var canvas = await renderFormToCanvas();
-        var dataUrl = canvas.toDataURL('image/png');
-        var res = await fetch(dataUrl);
-        var blob = await res.blob();
-        var file = new File([blob], getExportFilename('png'), { type: 'image/png' });
-        loading.classList.remove('active');
-        var result = await _safeShare([file], _singleShareText(getFormData(), 'ordreseddel'));
-        if (result === 'shared') _promoteFormToSent();   // fullført deling → sendt (aldri nedgrader)
-    } catch (e) {
-        showNotificationModal(t('share_error') + e.message);
-    } finally {
-        loading.classList.remove('active');
-    }
-}
 
 // ============================================================================
 // EKTE TEKST/VEKTOR-PDF (erstatter html2canvas-bilde-PDF)
@@ -10159,19 +9950,6 @@ async function _bulkBuildOwnPDF() {
     return await buildOrdreseddelPdfDocMulti(forms);
 }
 
-async function _renderServiceCanvasFromData(data) {
-    var prev = null;
-    try { prev = getServiceFormData(); } catch (e) {}
-    setServiceFormData(data);
-    await new Promise(function(r) { requestAnimationFrame(function() { requestAnimationFrame(r); }); });
-    try {
-        return await renderServiceToCanvas();
-    } finally {
-        if (prev) {
-            try { setServiceFormData(prev); } catch (e) {}
-        }
-    }
-}
 
 async function _bulkBuildServicePDF() {
     var forms = _getSelectedForms();
@@ -10179,19 +9957,6 @@ async function _bulkBuildServicePDF() {
     return await buildServicePdfDocMulti(forms);   // vektor-tekst, samlet doc
 }
 
-async function _renderKappeCanvasFromData(data) {
-    var prev = null;
-    try { prev = getKappeFormData(); } catch (e) {}
-    setKappeFormData(data);
-    await new Promise(function(r) { requestAnimationFrame(function() { requestAnimationFrame(r); }); });
-    try {
-        return await renderKappeToCanvas();
-    } finally {
-        if (prev) {
-            try { setKappeFormData(prev); } catch (e) {}
-        }
-    }
-}
 
 async function _bulkBuildKappePDF() {
     var forms = _getSelectedForms();
@@ -10604,64 +10369,8 @@ async function _bulkBuildKappePDFsSeparate() {
     return files;
 }
 
-// Render alle valgte til PNG-filer (returnerer array av File-objekter)
-async function _bulkBuildOwnPNGs() {
-    var forms = _getSelectedForms();
-    if (!forms.length) return [];
-    var prevSnapshot = null;
-    try { prevSnapshot = getFormDataSnapshot(); } catch (e) {}
-    var restoreView = _forceViewVisible('view-form');
-    var files = [];
-    try {
-        for (var i = 0; i < forms.length; i++) {
-            setFormData(forms[i]);
-            await new Promise(function(r) { requestAnimationFrame(function() { requestAnimationFrame(r); }); });
-            var canvas = await renderFormToCanvas();
-            var blob = await new Promise(function(res) { canvas.toBlob(res, 'image/png'); });
-            files.push(new File([blob], _pngFilenameForForm(forms[i], i), { type: 'image/png' }));
-        }
-    } finally {
-        restoreView();
-        if (prevSnapshot) {
-            try { setFormData(JSON.parse(prevSnapshot)); } catch (e) {}
-        }
-    }
-    return files;
-}
 
-async function _bulkBuildServicePNGs() {
-    var forms = _getSelectedForms();
-    if (!forms.length) return [];
-    var restoreView = _forceViewVisible('service-view');
-    var files = [];
-    try {
-        for (var i = 0; i < forms.length; i++) {
-            var canvas = await _renderServiceCanvasFromData(forms[i]);
-            var blob = await new Promise(function(res) { canvas.toBlob(res, 'image/png'); });
-            files.push(new File([blob], _pngFilenameForForm(forms[i], i, 'service'), { type: 'image/png' }));
-        }
-    } finally {
-        restoreView();
-    }
-    return files;
-}
 
-async function _bulkBuildKappePNGs() {
-    var forms = _getSelectedForms();
-    if (!forms.length) return [];
-    var restoreView = _forceViewVisible('kappe-view');
-    var files = [];
-    try {
-        for (var i = 0; i < forms.length; i++) {
-            var canvas = await _renderKappeCanvasFromData(forms[i]);
-            var blob = await new Promise(function(res) { canvas.toBlob(res, 'image/png'); });
-            files.push(new File([blob], _pngFilenameForForm(forms[i], i, 'kappe'), { type: 'image/png' }));
-        }
-    } finally {
-        restoreView();
-    }
-    return files;
-}
 
 // Mark-as-sent helpere (uten UI-støy, brukt i bulk).
 // VIKTIG: savedAt må bumpes slik at _mergeAndDedup velger arkiv-versjonen over saved-versjonen
@@ -10764,78 +10473,7 @@ function _bulkMarkSelectedAsSent(tab) {
     _lastLocalSaveTs = Date.now();
 }
 
-// Eksport-meny for bulk (identisk pattern som showExportMenu for enkeltskjema)
-function showBulkExportMenu() {
-    if (_selectedSet.size === 0) return;
-    var popup = document.getElementById('action-popup');
-    document.getElementById('action-popup-title').textContent = t('bulk_export_title') + ' (' + _selectedSet.size + ')';
-    var buttonsEl = document.getElementById('action-popup-buttons');
-    var combinedCheckboxHtml =
-        '<label style="display:flex;align-items:center;gap:10px;margin-bottom:12px;cursor:pointer;font-size:14px;padding:4px 0">' +
-            '<input type="checkbox" id="bulk-export-combined" onchange="_updateBulkPngState()" style="width:22px;height:22px;accent-color:#E8501A;flex-shrink:0">' +
-            t('bulk_combine_pdf_label') +
-        '</label>';
-    var shareIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
-    var dlIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
-    var canShare = !!(navigator.share && navigator.canShare);
-    // Runtime-dispatch: checkbox styrer om PDF-knappen bruker samlet eller separat
-    var pdfDl = '(document.getElementById(\'bulk-export-combined\')?.checked ? doBulkExportPDF() : doBulkExportPDFSeparate())';
-    var pdfShare = '(document.getElementById(\'bulk-export-combined\')?.checked ? doBulkSharePDF() : doBulkSharePDFSeparate())';
-    var pngDl = 'doBulkExportPNG()';
-    var pngShare = 'doBulkSharePNG()';
 
-    var shareBtnPDF = canShare
-        ? '<button class="confirm-btn-ok" style="background:#E8501A" onclick="' + pdfShare + '; closeActionPopup()">' + shareIcon + ' PDF</button>'
-        : '<button class="confirm-btn-ok" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + shareIcon + ' PDF</button>';
-    var shareBtnPNG = canShare
-        ? '<button class="confirm-btn-ok bulk-png-btn" style="background:#E8501A" onclick="' + pngShare + '; closeActionPopup()">' + shareIcon + ' PNG</button>'
-        : '<button class="confirm-btn-ok bulk-png-btn" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + shareIcon + ' PNG</button>';
-
-    // «Marker som sendt»-avhuking fjernet: deling markerer automatisk (fullført
-    // deling → sendt; nedlasting endrer ikke status).
-    var html = combinedCheckboxHtml +
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('export_download') + '</div>' +
-        '<div class="confirm-modal-buttons" style="margin-bottom:12px">' +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="' + pdfDl + '; closeActionPopup()">' + dlIcon + ' PDF</button>' +
-            '<button class="confirm-btn-ok bulk-png-btn" style="background:#333" onclick="' + pngDl + '; closeActionPopup()">' + dlIcon + ' PNG</button>' +
-        '</div>' +
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('btn_share') + '</div>' +
-        '<div class="confirm-modal-buttons">' +
-            shareBtnPDF + shareBtnPNG +
-        '</div>';
-    buttonsEl.innerHTML = html;
-    // Kvittering er bilder i PDF → ingen PNG-eksport.
-    if (_selectTab === 'kvittering') buttonsEl.querySelectorAll('.bulk-png-btn').forEach(function(b) { b.remove(); });
-    popup.classList.add('active');
-    _updateBulkPngState();
-}
-
-function _updateBulkPngState() {
-    var combined = document.getElementById('bulk-export-combined');
-    if (!combined) return;
-    var disable = combined.checked;
-    var DISABLED_STYLE = 'background:#e5e5e5 !important;background-color:#e5e5e5 !important;color:#a0a0a0 !important;cursor:not-allowed !important;pointer-events:none !important;border:none !important;box-shadow:none !important;';
-    document.querySelectorAll('.bulk-png-btn').forEach(function(btn) {
-        if (disable) {
-            if (btn.dataset.origStyle === undefined) btn.dataset.origStyle = btn.getAttribute('style') || '';
-            btn.setAttribute('style', DISABLED_STYLE);
-            btn.disabled = true;
-            // Force SVG stroke color too (inherits from `color` which we already set, but be explicit)
-            btn.querySelectorAll('svg').forEach(function(svg) {
-                svg.style.setProperty('stroke', '#a0a0a0', 'important');
-                svg.style.setProperty('color', '#a0a0a0', 'important');
-            });
-        } else {
-            btn.setAttribute('style', btn.dataset.origStyle || '');
-            delete btn.dataset.origStyle;
-            btn.disabled = false;
-            btn.querySelectorAll('svg').forEach(function(svg) {
-                svg.style.removeProperty('stroke');
-                svg.style.removeProperty('color');
-            });
-        }
-    });
-}
 
 async function _bulkFinishAfterExport(markSent) {
     var tabForRefresh = _selectTab;  // capture FØR toggleSelectMode nullstiller _selectTab
@@ -10864,33 +10502,6 @@ async function doBulkExportPDF() {
     }
 }
 
-async function doBulkExportPNG() {
-    if (_selectedSet.size === 0) return;
-    _beginBulkRun();   // frys utvalget for HELE kjøringen (bygging + markering etter deling)
-    var loading = document.getElementById('loading');
-    loading.classList.add('active');
-    try {
-        var files = _selectTab === 'service' ? await _bulkBuildServicePNGs() : (_selectTab === 'kappe' ? await _bulkBuildKappePNGs() : await _bulkBuildOwnPNGs());
-        for (var i = 0; i < files.length; i++) {
-            var url = URL.createObjectURL(files[i]);
-            var a = document.createElement('a');
-            a.href = url;
-            a.download = files[i].name;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            setTimeout(function(u) { return function() { URL.revokeObjectURL(u); }; }(url), 2000);
-            // Small delay between downloads so browsers don't coalesce or block
-            await new Promise(function(r) { setTimeout(r, 150); });
-        }
-        await _bulkFinishAfterExport(false);   // last ned ≠ sendt
-    } catch (e) {
-        showNotificationModal(t('export_png_error') + e.message);
-    } finally {
-        loading.classList.remove('active');
-        _endBulkRun();
-    }
-}
 
 async function doBulkSharePDF() {
     if (_selectedSet.size === 0) return;
@@ -10921,32 +10532,6 @@ async function doBulkSharePDF() {
     }
 }
 
-async function doBulkSharePNG() {
-    if (_selectedSet.size === 0) return;
-    if (!(navigator.share && navigator.canShare)) {
-        showNotificationModal(t('share_not_supported') || 'Deling ikke støttet');
-        return;
-    }
-    _beginBulkRun();   // frys utvalget for HELE kjøringen (bygging + markering etter deling)
-    var loading = document.getElementById('loading');
-    loading.classList.add('active');
-    try {
-        var files = _selectTab === 'service' ? await _bulkBuildServicePNGs() : (_selectTab === 'kappe' ? await _bulkBuildKappePNGs() : await _bulkBuildOwnPNGs());
-        if (!files.length) return;
-        if (!navigator.canShare({ files: files })) {
-            showNotificationModal(t('share_not_supported') || 'Deling ikke støttet');
-            return;
-        }
-        loading.classList.remove('active');
-        var result = await _safeShare(files, _bulkShareText(_selectTab));
-        if (result === 'shared') await _bulkFinishAfterExport(true);   // fullført deling → sendt
-    } catch (e) {
-        showNotificationModal(t('share_error') + e.message);
-    } finally {
-        loading.classList.remove('active');
-        _endBulkRun();
-    }
-}
 
 // Separate PDF-filer (én per skjema)
 async function doBulkExportPDFSeparate() {
@@ -11470,34 +11055,6 @@ function markServiceAsSent() {
     }
 }
 
-// Service export
-function showServiceExportMenu() {
-    var popup = document.getElementById('action-popup');
-    document.getElementById('action-popup-title').textContent = t('export_title');
-    var buttonsEl = document.getElementById('action-popup-buttons');
-    // «Marker som sendt»-avhuking fjernet — deling markerer nå automatisk som
-    // sendt, nedlasting endrer aldri status. Samme regel som ordreseddel og
-    // fler-valg-eksport. Manuell merking: «Merk som sendt»-knappen i skjemaet.
-    var shareIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
-    var canShare = !!(navigator.share && navigator.canShare);
-    var shareBtnPDF = canShare
-        ? '<button class="confirm-btn-ok" style="background:#E8501A" onclick="doServiceSharePDF(); closeActionPopup()">' + shareIcon + ' PDF</button>'
-        : '<button class="confirm-btn-ok" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + shareIcon + ' PDF</button>';
-    var shareBtnPNG = canShare
-        ? '<button class="confirm-btn-ok" style="background:#E8501A" onclick="doServiceSharePNG(); closeActionPopup()">' + shareIcon + ' PNG</button>'
-        : '<button class="confirm-btn-ok" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + shareIcon + ' PNG</button>';
-    buttonsEl.innerHTML =
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('export_download') + '</div>' +
-        '<div class="confirm-modal-buttons" style="margin-bottom:12px">' +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="doServiceExportPDF(); closeActionPopup()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> PDF</button>' +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="doServiceExportPNG(); closeActionPopup()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> PNG</button>' +
-        '</div>' +
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('btn_share') + '</div>' +
-        '<div class="confirm-modal-buttons">' +
-            shareBtnPDF + shareBtnPNG +
-        '</div>';
-    popup.classList.add('active');
-}
 
 function buildServiceExportTable(cols) {
     var data = getServiceFormData();
@@ -11816,38 +11373,6 @@ function updateServicePreviewScale() {
     window._previewCurrentScale = scale;
 }
 
-async function renderServiceToCanvas() {
-    var container = buildServiceExportTable(7);
-    container.style.display = 'block';
-    container.style.position = 'fixed';
-    container.style.left = '0';
-    container.style.top = '0';
-    container.style.width = '1250px';
-    container.style.visibility = 'hidden';
-    container.style.zIndex = '-1';
-
-    await new Promise(function(resolve) { requestAnimationFrame(function() { requestAnimationFrame(resolve); }); });
-    container.style.visibility = 'visible';
-    container.style.position = 'absolute';
-    container.style.left = '-9999px';
-    container.style.top = '';
-
-    var canvas = await html2canvas(container, {
-        scale: 3,
-        useCORS: true,
-        logging: false,
-        backgroundColor: '#ffffff'
-    });
-
-    container.style.display = 'none';
-    container.style.position = '';
-    container.style.left = '';
-    container.style.width = '';
-    container.style.visibility = '';
-    container.style.zIndex = '';
-
-    return canvas;
-}
 
 function getServiceExportFilename(ext) {
     var data = (typeof getServiceFormData === 'function') ? getServiceFormData() : {};
@@ -11869,23 +11394,6 @@ async function doServiceExportPDF() {
     }
 }
 
-async function doServiceExportPNG() {
-    if (!validateServiceRequiredFields()) return;
-    var loading = document.getElementById('loading');
-    loading.classList.add('active');
-    try {
-        var canvas = await renderServiceToCanvas();
-        var link = document.createElement('a');
-        link.download = getServiceExportFilename('png');
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-        // Last ned ≠ sendt — ingen status-endring.
-    } catch(error) {
-        showNotificationModal(t('export_png_error') + error.message);
-    } finally {
-        loading.classList.remove('active');
-    }
-}
 
 async function doServiceSharePDF() {
     if (!validateServiceRequiredFields()) return;
@@ -11905,25 +11413,6 @@ async function doServiceSharePDF() {
     }
 }
 
-async function doServiceSharePNG() {
-    if (!validateServiceRequiredFields()) return;
-    var loading = document.getElementById('loading');
-    loading.classList.add('active');
-    try {
-        var canvas = await renderServiceToCanvas();
-        var dataUrl = canvas.toDataURL('image/png');
-        var res = await fetch(dataUrl);
-        var blob = await res.blob();
-        var file = new File([blob], getServiceExportFilename('png'), { type: 'image/png' });
-        loading.classList.remove('active');
-        var result = await _safeShare([file], _singleShareText(getServiceFormData(), 'service'));
-        if (result === 'shared') _promoteServiceToSent();   // fullført deling → sendt (aldri nedgrader)
-    } catch (e) {
-        showNotificationModal(t('share_error') + e.message);
-    } finally {
-        loading.classList.remove('active');
-    }
-}
 
 // Background click handler removed - saved-modal is now a view, not an overlay
 
@@ -25736,38 +25225,6 @@ function buildKappeExportTable() {
     return container;
 }
 
-async function renderKappeToCanvas() {
-    var container = buildKappeExportTable();
-    container.style.display = 'block';
-    container.style.position = 'fixed';
-    container.style.left = '0';
-    container.style.top = '0';
-    container.style.width = '1250px';
-    container.style.visibility = 'hidden';
-    container.style.zIndex = '-1';
-
-    await new Promise(function(resolve) { requestAnimationFrame(function() { requestAnimationFrame(resolve); }); });
-    container.style.visibility = 'visible';
-    container.style.position = 'absolute';
-    container.style.left = '-9999px';
-    container.style.top = '';
-
-    var canvas = await html2canvas(container, {
-        scale: 3,
-        useCORS: true,
-        logging: false,
-        backgroundColor: '#ffffff'
-    });
-
-    container.style.display = 'none';
-    container.style.position = '';
-    container.style.left = '';
-    container.style.width = '';
-    container.style.visibility = '';
-    container.style.zIndex = '';
-
-    return canvas;
-}
 
 function getKappeExportFilename(ext) {
     var data = getKappeFormData();
@@ -25789,23 +25246,6 @@ async function doKappeExportPDF() {
     }
 }
 
-async function doKappeExportPNG() {
-    if (!validateKappeRequiredFields()) return;
-    var loading = document.getElementById('loading');
-    loading.classList.add('active');
-    try {
-        var canvas = await renderKappeToCanvas();
-        var link = document.createElement('a');
-        link.download = getKappeExportFilename('png');
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-        // Last ned ≠ sendt — ingen status-endring.
-    } catch(error) {
-        showNotificationModal(t('export_png_error') + error.message);
-    } finally {
-        loading.classList.remove('active');
-    }
-}
 
 async function doKappeSharePDF() {
     if (!validateKappeRequiredFields()) return;
@@ -25825,25 +25265,6 @@ async function doKappeSharePDF() {
     }
 }
 
-async function doKappeSharePNG() {
-    if (!validateKappeRequiredFields()) return;
-    var loading = document.getElementById('loading');
-    loading.classList.add('active');
-    try {
-        var canvas = await renderKappeToCanvas();
-        var dataUrl = canvas.toDataURL('image/png');
-        var res = await fetch(dataUrl);
-        var blob = await res.blob();
-        var file = new File([blob], getKappeExportFilename('png'), { type: 'image/png' });
-        loading.classList.remove('active');
-        var result = await _safeShare([file], _singleShareText(getKappeFormData(), 'kappe'));
-        if (result === 'shared') _promoteKappeToSent();   // fullført deling → sendt (aldri nedgrader)
-    } catch (e) {
-        showNotificationModal(t('share_error') + e.message);
-    } finally {
-        loading.classList.remove('active');
-    }
-}
 
 // ── Kappeskjema som REN TEKST ───────────────────────────────────────────────
 // Den vanlige eksporten er et produksjonsdokument (PDF/PNG) med kappedetaljer:
@@ -26032,22 +25453,83 @@ function doKappeCopyText() {
 
 // Tekst-seksjonen i eksport-menyen. fromList=true → lagret skjema, som må lastes
 // inn i skjemaet før teksten kan bygges (getKappeFormData leser DOM-en).
-function _kappeTextSectionHtml(fromList) {
-    var shareIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
-    var copySvg = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="vertical-align:-3px"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>';
-    var shareFn = fromList ? '_kappeListShareText()' : 'doKappeShareText()';
-    var copyFn = fromList ? '_kappeListCopyText()' : 'doKappeCopyText()';
-    // ALDRI deaktivert, i motsetning til PDF/PNG-deling: ren tekst kan alltid
-    // leveres — mangler Web Share, faller vi tilbake til mailto og deretter
-    // utklippstavlen (se _kappeShareTextWith). PDF/PNG har ingen slik utvei,
-    // fordi en fil ikke kan sendes uten Web Share.
-    var shareBtn = '<button class="confirm-btn-ok" style="background:#E8501A" onclick="closeActionPopup(); ' + shareFn + '">' + shareIcon + ' ' + escapeHtml(t('kappe_text_share')) + '</button>';
-    return '<div style="font-size:13px;font-weight:600;color:#555;margin:12px 0 4px">' + escapeHtml(t('kappe_text_section')) + '</div>' +
-        '<div class="confirm-modal-buttons">' +
-            shareBtn +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="closeActionPopup(); ' + copyFn + '">' + copySvg + ' ' + escapeHtml(t('kappe_text_copy')) + '</button>' +
-        '</div>';
+// ── LAST NED / DEL (29-11-2026) ──
+// To knapper hver for seg i stedet for én «Eksport»-meny med PDF/PNG (bruker: «jeg ønsker en del knapp og en
+// last ned knapp hver for seg»; PNG er fjernet — PDF er standard). Gjelder skjemasidene (Ordreseddel,
+// Servicebil, Kappeskjema, Kvittering), ⋮-menyen i lista og merke-linja. Ett skjema = rett på; flere valgt
+// = valget «Samlet PDF (1 fil)» / «Separate PDF-filer». Kappeskjema: Del gir også «Del som tekst»/«Kopier».
+function _canShareFiles() { return !!(navigator.share && navigator.canShare); }
+function _shareGuard(fn) {
+    if (!_canShareFiles()) { showNotificationModal(t('share_not_supported')); return; }
+    fn();
 }
+// isModalOpen() gjelder bare Ordreseddel (som den gamle Eksport-knappen): for de andre skjemaene ER siden
+// selv en «modal» (service-view-open o.l.), så sjekken ville gjort knappene døde der.
+function formDownload(kind) {
+    if ((kind || 'own') === 'own' && isModalOpen()) return;
+    if (kind === 'service') doServiceExportPDF();
+    else if (kind === 'kappe') doKappeExportPDF();
+    else if (kind === 'kvittering') doKvitteringExport(false);
+    else doExportPDF();
+}
+function formShare(kind) {
+    if ((kind || 'own') === 'own' && isModalOpen()) return;
+    if (kind === 'kappe') { _showKappeShareMenu(false); return; }
+    _shareGuard(function () {
+        if (kind === 'service') doServiceSharePDF();
+        else if (kind === 'kvittering') doKvitteringExport(true);
+        else doSharePDF();
+    });
+}
+window.formDownload = formDownload;
+window.formShare = formShare;
+// Kappeskjema › Del: PDF-en eller bestillingen som ren tekst (e-post/melding). fromList = fra ⋮ i lista.
+function _showKappeShareMenu(fromList) {
+    var popup = document.getElementById('action-popup');
+    _actionPopupBack(fromList && _singleExportCtx ? function () { showSavedItemMenu(_singleExportCtx.savedItem); } : null);
+    document.getElementById('action-popup-title').textContent = t('btn_share');
+    var pdfCall = fromList ? '_singleFormExport(_singleExportCtx.form, \'kappe\', true)' : 'doKappeSharePDF()';
+    var copySvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    var txtSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+    document.getElementById('action-popup-buttons').innerHTML = _actionMenuHtml([
+        // PDF trenger Web Share (fil); tekst kan alltid sendes (mailto / utklippstavle som reserve).
+        { icon: _menuShareIcon, label: t('kappe_share_pdf'), onclick: _canShareFiles() ? 'closeActionPopup(); ' + pdfCall : 'showNotificationModal(t(\'share_not_supported\'))' },
+        { icon: txtSvg, label: t('kappe_text_share'), onclick: 'closeActionPopup(); ' + (fromList ? '_kappeListShareText()' : 'doKappeShareText()') },
+        { icon: copySvg, label: t('kappe_text_copy'), onclick: 'closeActionPopup(); ' + (fromList ? '_kappeListCopyText()' : 'doKappeCopyText()') }
+    ]);
+    popup.classList.add('active');
+}
+var _menuShareIconSm = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
+var _menuDlIconSm = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
+// Merke-linja: ⤓ / ⤴. Ett valgt → rett på (egen fil med skjemaets navn); flere → samlet eller separate.
+// Valg i action-popup som RADLISTE (samme utseende som ⋮-menyen) — aldri knapper side om side:
+// «Separate PDF-filer» ble kuttet utenfor vinduet ved 354 px (bruker 29-11-2026: «dette ser ikke bra ut»).
+// items: [{ icon, label, onclick (JS-streng) }]
+function _actionMenuHtml(items) {
+    return '<div class="saved-item-menu">' + items.map(function (o) {
+        return '<button class="saved-item-menu-option" onclick="' + o.onclick + '">' +
+            '<span class="saved-item-menu-option-icon">' + o.icon + '</span><span>' + escapeHtml(o.label) + '</span></button>';
+    }).join('') + '</div>';
+}
+function bulkAction(kind) {
+    var n = _selectedSet.size;
+    if (!n) return;
+    var share = kind === 'share';
+    if (share && !_canShareFiles()) { showNotificationModal(t('share_not_supported')); return; }
+    if (n === 1) { if (share) doBulkSharePDFSeparate(); else doBulkExportPDFSeparate(); return; }
+    var popup = document.getElementById('action-popup');
+    _actionPopupBack(null);
+    document.getElementById('action-popup-title').textContent = t(share ? 'bulk_share_title' : 'bulk_download_title', n);
+    var ic = share ? _menuShareIcon : _menuExportIcon;
+    document.getElementById('action-popup-buttons').innerHTML = _actionMenuHtml([
+        { icon: ic, label: t('bulk_section_combined_pdf'), onclick: 'closeActionPopup(); ' + (share ? 'doBulkSharePDF()' : 'doBulkExportPDF()') },
+        { icon: ic, label: t('bulk_section_separate_pdf_n', n), onclick:   // begge viser antall filer (bruker 29-11-2026)
+           'closeActionPopup(); ' + (share ? 'doBulkSharePDFSeparate()' : 'doBulkExportPDFSeparate()') }
+    ]);
+    popup.classList.add('active');
+}
+window.bulkAction = bulkAction;
+
 
 // Fra Lagret-lista: skjemaet er ikke åpent, så dataene lastes inn midlertidig og
 // settes tilbake etterpå — samme mønster som _buildPdfForTab bruker.
@@ -26080,32 +25562,6 @@ window.doKappeCopyText = doKappeCopyText;
 window._kappeListShareText = _kappeListShareText;
 window._kappeListCopyText = _kappeListCopyText;
 
-function showKappeExportMenu() {
-    var popup = document.getElementById('action-popup');
-    document.getElementById('action-popup-title').textContent = t('export_title');
-    var buttonsEl = document.getElementById('action-popup-buttons');
-    // «Marker som sendt»-avhuking fjernet — se showServiceExportMenu.
-    var shareIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
-    var canShare = !!(navigator.share && navigator.canShare);
-    var shareBtnPDF = canShare
-        ? '<button class="confirm-btn-ok" style="background:#E8501A" onclick="doKappeSharePDF(); closeActionPopup()">' + shareIcon + ' PDF</button>'
-        : '<button class="confirm-btn-ok" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + shareIcon + ' PDF</button>';
-    var shareBtnPNG = canShare
-        ? '<button class="confirm-btn-ok" style="background:#E8501A" onclick="doKappeSharePNG(); closeActionPopup()">' + shareIcon + ' PNG</button>'
-        : '<button class="confirm-btn-ok" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + shareIcon + ' PNG</button>';
-    buttonsEl.innerHTML =
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('export_download') + '</div>' +
-        '<div class="confirm-modal-buttons" style="margin-bottom:12px">' +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="doKappeExportPDF(); closeActionPopup()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> PDF</button>' +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="doKappeExportPNG(); closeActionPopup()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> PNG</button>' +
-        '</div>' +
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('btn_share') + '</div>' +
-        '<div class="confirm-modal-buttons">' +
-            shareBtnPDF + shareBtnPNG +
-        '</div>' +
-        _kappeTextSectionHtml(false);
-    popup.classList.add('active');
-}
 
 function openKappePreview() {
     window._kappePreviewActive = true;
@@ -28841,27 +28297,6 @@ function openKvitteringPreview() {
 }
 window.openKvitteringPreview = openKvitteringPreview;
 
-function showKvitteringExportMenu() {
-    if (!_kvRequireImage()) return;
-    var popup = document.getElementById('action-popup');
-    _actionPopupBack(null);
-    document.getElementById('action-popup-title').textContent = t('export_title');
-    var dl = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
-    var sh = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
-    var canShare = !!(navigator.share && navigator.canShare);
-    var shareBtn = canShare
-        ? '<button class="confirm-btn-ok" style="background:#E8501A" onclick="closeActionPopup(); doKvitteringExport(true)">' + sh + ' PDF</button>'
-        : '<button class="confirm-btn-ok" style="background:#E8501A;opacity:0.5;cursor:not-allowed" onclick="showNotificationModal(t(\'share_not_supported\'))">' + sh + ' PDF</button>';
-    document.getElementById('action-popup-buttons').innerHTML =
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('export_download') + '</div>' +
-        '<div class="confirm-modal-buttons" style="margin-bottom:12px">' +
-            '<button class="confirm-btn-ok" style="background:#333" onclick="closeActionPopup(); doKvitteringExport(false)">' + dl + ' PDF</button>' +
-        '</div>' +
-        '<div style="font-size:13px;font-weight:600;color:#555;margin-bottom:4px">' + t('btn_share') + '</div>' +
-        '<div class="confirm-modal-buttons">' + shareBtn + '</div>';
-    popup.classList.add('active');
-}
-window.showKvitteringExportMenu = showKvitteringExportMenu;
 
 async function doKvitteringExport(share) {
     if (!_kvRequireImage()) return;
