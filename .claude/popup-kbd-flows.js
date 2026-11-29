@@ -16,11 +16,12 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   const gap = (bdSel, tag) => page.evaluate(([bdSel, tag]) => { const sh = document.querySelector(bdSel).querySelector('.spec-popup-sheet, .confirm-modal-content, .template-editor-content'); const r = sh.getBoundingClientRect();
     const btn = Array.from(sh.querySelectorAll('button')).filter(b => b.offsetParent).pop(); const br = btn.getBoundingClientRect(); const bot = visualViewport.height;
     const rest = sh._kbdRestTop, moved = rest == null ? 0 : Math.round(r.top - rest);
-    return tag.padEnd(28) + ' gap ' + Math.round(bot - r.bottom) + ' px, knapp ' + (br.bottom <= bot ? 'synlig' : 'SKJULT') + ', ' + (Math.abs(moved) <= 2 ? 'stod i ro' : 'FLYTTET ' + moved + ' px'); }, [bdSel, tag]);
+    const clipped = Array.from(sh.querySelectorAll('*')).filter(el => { const c = getComputedStyle(el); return el.offsetParent && (c.overflowY === 'hidden' || c.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 4 && el.clientHeight > 40 && !/tb-wheel|ellips/.test(el.className); }).map(el => el.id || el.className.split(' ')[0]);
+    return tag.padEnd(28) + ' gap ' + Math.round(bot - r.bottom) + ' px, knapp ' + (br.bottom <= bot ? 'synlig' : 'SKJULT') + ', ' + (Math.abs(moved) <= 2 ? 'stod i ro' : 'FLYTTET ' + moved + ' px') + (clipped.length ? ', KUTTET: ' + clipped.join(',') : ''); }, [bdSel, tag]);
   await page.evaluate(async () => { closeTemplateModal(); await new Promise(r => setTimeout(r, 800)); const m = document.getElementById('montor'); if (m) m.value = 'Igor'; cachedPlanOptions = ['U2','U1','1','2','3','4','5','6']; });
   await page.evaluate(() => document.querySelector('.mobile-arbeidstid-btn').click()); await page.waitForTimeout(600);
   // klokke
-  await page.locator('#dag-timer-modal .dag-timer-clock-btn').first().click(); await page.waitForTimeout(600);   // ⏱ (29-11-2026: feltet åpner tastaturet)
+  await page.locator('#dag-timer-modal .dag-timer-name-btn').first().click(); await page.waitForTimeout(600);   // ⏱ (29-11-2026: feltet åpner tastaturet)
   // Klokke (iPhone-stil, 29-11-2026): hjul øverst, Lunsj + Timer under — tastatur i Lunsj og Timer.
   await page.locator('#tb-clock-lunch').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#timebok-clock-popup', 'Klokke › Lunsj') + ', hjul ' + await page.evaluate(() => Math.round(document.getElementById('tb-wh-start-h').offsetHeight / 36)) + ' rader');
   await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(500);

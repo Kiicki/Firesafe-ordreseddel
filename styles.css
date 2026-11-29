@@ -14787,3 +14787,7 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
 #dag-timer-day-rows .dag-timer-name-btn { cursor: pointer; align-self: stretch; margin: -4px 0; padding: 4px 0; border-radius: 8px; -webkit-tap-highlight-color: transparent; }
 #dag-timer-day-rows .dag-timer-name-btn:active { background: rgba(0,0,0,.05); }
 #dag-timer-day-rows .dag-timer-name-btn .dag-timer-clock-btn { margin: 0 0 0 auto; pointer-events: none; }
+/* Arbeidstid med tastatur oppe: dag-boksen (overflow:hidden for de runde hjørnene) ble KLEMT av flex i
+   stedet for at lista rullet → Fredag–Annet ble kuttet bort og kunne ikke nås (29-11-2026). Delene i lista
+   krymper aldri; det er lista som ruller. */
+#dag-timer-modal-list > * { flex-shrink: 0; }

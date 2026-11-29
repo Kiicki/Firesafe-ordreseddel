@@ -13846,10 +13846,13 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!e.touches || !e.touches.length) return;
         if (!_kbdDismissArmed()) return;
         if (Math.abs(e.touches[0].clientY - _kbdTouchStartY) <= 12) return;
-        // ENDRET 29-11-2026: rulling lukker tastaturet OVERALT — også inne i vinduer (iPhone/Android-
-        // standard, «onDrag»). Bruker: «å finne et sted jeg kan trykke uten å trykke på en funksjon er
-        // vanskelig … om vi scroller nedover altså fingeren opp så skal tastatur lukkes». Erstatter
-        // regelen fra 10-2026 om at rulling i et vindu beholdt tastaturet.
+        // REGEL (29-11-2026): rulling lukker tastaturet — UNNTATT i et vindu når feltet du skriver i ligger
+        // INNE I det du ruller (du fyller ut flere felt, f.eks. timer på flere dager i Arbeidstid, Antall i
+        // materialvelgeren, rader i Isolasjon). Bruker: «da slipper vi å se at tastatur åpnes, lukkes, åpnes,
+        // lukkes osv». Ligger feltet UTENFOR det som ruller (søkefelt over en liste, Timer under klokkehjulene),
+        // er du ferdig med det → lukk (som iPhone/Android: skjema beholder, søk lukker). Sidene (skjemaene)
+        // beholder at rulling alltid lukker (bevisst unntak, bruker godkjente 29-11-2026).
+        if (_kbdScrollKeepsField(e.target)) return;
         // Ekte scroll-gest (> 12 px): blur én gang per
         // gest (ikke per frame — derfor lytter koden bevisst ikke på
         // visualViewport.scroll).
@@ -13946,6 +13949,20 @@ document.addEventListener('DOMContentLoaded', function() {
     // overflow-y auto/scroll som FAKTISK har mer innhold enn plass (f.eks.
     // produkt-/dimensjons-kolonnene i produkt-velgeren). Kravet om reelt
     // overløp holder header/knapper/padding (ingen overløp) blokkert som før.
+    // Ruller fingeren et område (inne i et aktivt vindu) som INNEHOLDER feltet med fokus?
+    function _kbdScrollKeepsField(tgt) {
+        var ae = document.activeElement;
+        if (!tgt || !tgt.closest || !ae || !isKeyboardOpeningElement(ae)) return false;
+        var bd = tgt.closest(POPUP_BACKDROP_SELECTOR + ', .picker-overlay');
+        if (!bd || !bd.classList.contains('active') || !bd.contains(ae)) return false;
+        for (var el = tgt; el && el !== bd && el !== document.body; el = el.parentElement) {
+            if (el.scrollHeight <= el.clientHeight + 1) continue;
+            var oy = '';
+            try { oy = getComputedStyle(el).overflowY; } catch (err) {}
+            if (oy === 'auto' || oy === 'scroll') return el.contains(ae);   // nærmeste rulleflate avgjør
+        }
+        return false;
+    }
     function _isPopupScrollTarget(tgt) {
         if (!tgt || !tgt.closest) return false;
         if (tgt.closest(_POPUP_SCROLLABLE_SELECTOR)) return true;

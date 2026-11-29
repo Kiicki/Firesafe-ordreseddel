@@ -8016,6 +8016,9 @@ function dagTimerBlockScroll(e) {
     var list = document.getElementById('dag-timer-modal-list');
     // Tillat scroll kun hvis event er inni listen og listen faktisk kan scrolle
     if (list && list.contains(e.target) && list.scrollHeight > list.clientHeight) return;
+    // …eller vinduet selv ruller (med tastaturet oppe ruller hele arket, .popup-kbd-scroll).
+    var sheet = e.target && e.target.closest && e.target.closest('.dag-timer-modal-content');
+    if (sheet && sheet.scrollHeight > sheet.clientHeight + 1) return;
     e.preventDefault();
 }
 

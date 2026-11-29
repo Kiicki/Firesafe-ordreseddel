@@ -79,6 +79,11 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
               const g = Math.round(vvb - r.bottom); if (g < 6) issues.push('tastatur i ' + (inp.id || 'felt') + ': bare ' + g + ' px mellom vinduet og tastaturet');
               const moved = Math.round(r.top - topBefore), fitted = topBefore >= 8 && topBefore + r.height <= vvb - 6;
               if (Math.abs(moved) > 2 && fitted) issues.push('tastatur i ' + (inp.id || 'felt') + ': vinduet flyttet seg ' + moved + ' px selv om det fikk plass'); }
+            // KLEMT INNHOLD (29-11-2026): en boks med overflow:hidden som er presset mindre enn innholdet sitt
+            // (Arbeidstid: Fredag–Annet ble kuttet bort og kunne ikke nås med tastaturet oppe).
+            sheet.querySelectorAll('*').forEach(el => { if (!vis(el) || el.classList.contains('__filler') || el.closest('.__filler')) return; const c = getComputedStyle(el);
+              if ((c.overflowY === 'hidden' || c.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 4 && el.clientHeight > 40 && !/tb-wheel|ellips/.test(el.className))
+                issues.push('tastatur i ' + (inp.id || 'felt') + ': innhold KUTTET i ' + (el.id || el.className.split(' ')[0]) + ' (' + el.scrollHeight + ' > ' + el.clientHeight + ' px)'); });
             inp.blur(); window.__kbd(false); await sleep(450);
             check(sheet, 'lukket etter ' + (inp.id || inp.placeholder || 'felt'), issues);
           }
