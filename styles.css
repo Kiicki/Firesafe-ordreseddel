@@ -14817,3 +14817,13 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
 /* Eksport: Plan · Område · Merknad · Arbeidstid i to kolonner — verdiene starter på samme sted (29-11-2026). */
 .work-line-meta { display: grid; grid-template-columns: fit-content(45%) 1fr; column-gap: 6px; white-space: normal; }
 .work-line-meta > strong { white-space: normal; }
+
+/* ═══ Arbeidstid: dagnavnet kuttes aldri (29-11-2026, «Uspesifisert» ble «Uspesifi…», og på 320 px ble
+   alle dagene «Ma…» — CLAUDE.md 8c). Litt smalere felt (42 px) og mindre sideluft gir navnet plass;
+   får det likevel ikke plass, brytes «Uspesi-fisert» ved den myke bindestreken i stedet for «…». */
+#dag-timer-modal .dag-timer-col, #dag-timer-modal .dag-timer-input-wrap.dag-timer-input-wrap--col { width: 42px; }
+#dag-timer-day-rows .dag-timer-modal-row, #dag-timer-day-rows .dag-timer-col-head { padding-left: 10px; padding-right: 10px; }
+#dag-timer-day-rows .dag-timer-modal-name { gap: 2px; }
+#dag-timer-day-rows .dag-timer-clock-btn { width: 28px; }
+#dag-timer-day-rows .dag-timer-modal-name-text { white-space: normal; overflow: visible; text-overflow: clip; hyphens: manual; line-height: 1.2; }
+#dag-timer-modal .dag-timer-modal-total { padding-left: 10px; padding-right: 10px; }   /* sumtallene rett under feltene */

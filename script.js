@@ -6807,8 +6807,8 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
     // en uke hadde mange dager. Dette er dessuten den forkortelsen appen ALLEREDE
     // bruker i sammendraget på bestillings-kortet, så montøren og kunden ser nå
     // samme form. Vil man ha tre bokstaver («Man»), er det ett sted å endre.
-    // Samme grunn til «Annet» framfor «Uspesifisert dag»: kortere, og det er
-    // ordet både popupen og kort-sammendraget bruker.
+    // Timer uten bestemt dag = «Uspesifisert» (t('timer_overview_other')) — samme ord i popupen,
+    // kort-sammendraget og eksporten (bruker 29-11-2026: «Annet» var feil ord).
     var timer = (order && order.timer && typeof order.timer === 'object') ? order.timer : null;
     if (!timer) return [];
     // «Ma 2t» — ÉN fast form uansett om bestillingen har én dag eller sju.
@@ -6828,7 +6828,7 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
             if (tv != null && String(tv).trim()) parts.push((dagShortMap[d] || d) + ' ' + String(tv).replace('.', ',') + 't');
         });
         var g = ot ? tm[timerKey('_generelt', ot)] : (tm._generelt || tm._total);
-        if (g != null && String(g).trim()) parts.push('Annet ' + String(g).replace('.', ',') + 't');
+        if (g != null && String(g).trim()) parts.push(t('timer_overview_other') + ' ' + String(g).replace('.', ',') + 't');
         return parts;
     };
     // Overtid får egne linjer (Firesafe fakturerer den): etiketten «Overtid 50%» står
@@ -7108,7 +7108,7 @@ function updateDagTimerSummary(card) {
             return _formatDayPart(dagShortMap[d] || d, tm[timerKey(d, ot)]);
         });
         var g = ot ? tm[timerKey('_generelt', ot)] : (tm._generelt || tm._total);
-        if (g) out.push(_formatDayPart('Annet', g));
+        if (g) out.push(_formatDayPart(t('timer_overview_other'), g));
         return out;
     }
     var SEP = '<span class="dt-sep">•</span>';
@@ -7907,7 +7907,8 @@ function _renderDagTimerDayRows() {
         label.setAttribute('role', 'button');
         var nm = document.createElement('span');
         nm.className = 'dag-timer-modal-name-text';
-        nm.textContent = dag === '_generelt' ? 'Annet' : dagNameMap[dag];
+        // Myk bindestrek (lang.js): «Uspesifisert» brytes «Uspesi-fisert» når kolonnen er for smal, aldri «…».
+        nm.textContent = dag === '_generelt' ? t('timer_overview_other_wrap') : dagNameMap[dag];
         label.appendChild(nm);
         var clkBtn = document.createElement('span');
         clkBtn.className = 'dag-timer-clock-btn';
@@ -7971,7 +7972,7 @@ function openDtClock(inp) {
     var ab = _dagTimerActiveBuckets();
     var b = ab[_dagTimerActiveWeek] || (ab[_dagTimerActiveWeek] = {});
     var clk = (b._klokke || {})[key] || null;
-    var dayName = day === '_generelt' ? 'Annet' : dagNameMap[day];
+    var dayName = day === '_generelt' ? t('timer_overview_other') : dagNameMap[day];
     var rowEl = inp.closest('.dag-timer-modal-row-top');
     var apply = function (hours, clock) {
         if (hours && !_timerNum(hours)) hours = '';

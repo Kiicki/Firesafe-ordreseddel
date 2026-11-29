@@ -392,7 +392,8 @@ const TRANSLATIONS = {
         timer_overview_title: 'Denne ordreseddelen',
         timer_overview_total: 'Sum ordreseddel',
         timer_overview_empty: 'Ingen bestillinger ennå',
-        timer_overview_other: 'Annet',
+        timer_overview_other_wrap: 'Uspesi\u00ADfisert',   // samme ord med myk bindestrek (Arbeidstid-vinduet, smal skjerm)
+        timer_overview_other: 'Uspesifisert',   // timer uten bestemt dag (bruker 29-11-2026: «Annet» var feil ord)
         timer_overview_no_hours: 'Ingen timer ført',
         order_materials_label: 'Materialer',
         order_add_material: 'Materialer',
@@ -1869,7 +1870,8 @@ const TRANSLATIONS = {
         timer_overview_title: 'This order form',
         timer_overview_total: 'Order form total',
         timer_overview_empty: 'No orders yet',
-        timer_overview_other: 'Other',
+        timer_overview_other_wrap: 'Unspeci\u00ADfied',
+        timer_overview_other: 'Unspecified',
         timer_overview_no_hours: 'No hours logged',
         order_materials_label: 'Materials',
         order_add_material: 'Materials',
