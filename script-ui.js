@@ -10841,11 +10841,13 @@ async function saveServiceForm() {
 function _buildServiceItemHtml(item, index) {
     // Build title: prefer top-level uke-felt (new), fallback til å utlede fra første entry-dato (gamle skjema)
     var title = '';
+    // Første oppføring: brukes til tittel (gamle skjemaer) OG undertittel (prosjekt). Må settes FØR if-en —
+    // den sto inne i else-grenen, så skjemaer MED uke-felt krasjet på entry.prosjektnr (29-11-2026).
+    var entry = item.entries && item.entries[0] ? item.entries[0] : {};
     if (item.uke) {
         var ukeMatch = String(item.uke).match(/(\d+)/);
         title = ukeMatch ? 'Uke ' + ukeMatch[1] : String(item.uke);
     } else {
-        var entry = item.entries && item.entries[0] ? item.entries[0] : {};
         var entryDato = entry.dato || '';
         if (entryDato) {
             var d = parseDateDMY(entryDato);

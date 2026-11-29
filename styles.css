@@ -1167,7 +1167,7 @@ body:has(:is(
    (uten den ekstra container-paddingen som fikk øverste rad til å se forskjøvet ut). */
 #saved-list,
 #service-list,
-#kappe-list,
+#kappe-list, #kvittering-list,
 #bil-history-list {
     /* Servicebil-fanen har ikke søkefelt (som Ordreseddel/Kappe har), så uten dette
        ville kortene klistret seg helt opp mot fane-raden. Gir samme luft på toppen. */
@@ -1919,7 +1919,7 @@ body.kbd-editing .toolbar:not(.toolbar--inflow) {
    radene, jevn høyde, rolig. Gjelder alle tre listene for konsistens. */
 #saved-list .saved-item,
 #service-list .saved-item,
-#kappe-list .saved-item {
+#kappe-list .saved-item, #kvittering-list .saved-item {
     padding: 9px 4px 9px 6px;
     margin-bottom: 0;
     border: none;
@@ -1931,17 +1931,17 @@ body.kbd-editing .toolbar:not(.toolbar--inflow) {
 /* Siste rad (og rad før «Last flere») — ingen skillestrek under. */
 #saved-list .saved-item:last-child,
 #service-list .saved-item:last-child,
-#kappe-list .saved-item:last-child,
+#kappe-list .saved-item:last-child, #kvittering-list .saved-item:last-child,
 #saved-list .saved-item:has(+ .load-more-btn),
 #service-list .saved-item:has(+ .load-more-btn),
-#kappe-list .saved-item:has(+ .load-more-btn) {
+#kappe-list .saved-item:has(+ .load-more-btn), #kvittering-list .saved-item:has(+ .load-more-btn) {
     border-bottom: none;
 }
 
 /* Hover: rolig bakgrunn, ingen ramme/skygge. */
 #saved-list .saved-item:hover,
 #service-list .saved-item:hover,
-#kappe-list .saved-item:hover {
+#kappe-list .saved-item:hover, #kvittering-list .saved-item:hover {
     background: #f7f7f8;
     box-shadow: none;
 }
@@ -8630,13 +8630,13 @@ body.stopwatch-running .toolbar .btn-calc::after {
 }
 #saved-modal.select-mode #saved-list .saved-item.selected,
 #saved-modal.select-mode #service-list .saved-item.selected,
-#saved-modal.select-mode #kappe-list .saved-item.selected,
+#saved-modal.select-mode #kappe-list .saved-item.selected, #saved-modal.select-mode #kvittering-list .saved-item.selected,
 #saved-modal.select-mode #bil-history-list .bil-card-uttak.selected {
     background: #fff3ed;
 }
 #saved-modal.select-mode #saved-list,
 #saved-modal.select-mode #service-list,
-#saved-modal.select-mode #kappe-list,
+#saved-modal.select-mode #kappe-list, #saved-modal.select-mode #kvittering-list,
 #saved-modal.select-mode #bil-history-list {
     padding-bottom: 96px;
 }
@@ -13810,15 +13810,15 @@ body.settings-modal-open #settings-modal .modal-body { background: var(--page-bg
 .timebok-pb-sumrows > .tb-sum-rows { border-top-color: var(--divider); }
 
 /* ── Lagret-listene: radene samlet i ett hvitt kort (første/siste rad avrundet) ── */
-#saved-list, #service-list, #kappe-list, #bil-history-list { padding: 14px 15px 16px; }
-#saved-list .saved-item, #service-list .saved-item, #kappe-list .saved-item, #bil-history-list .saved-item {
+#saved-list, #service-list, #kappe-list, #kvittering-list, #bil-history-list { padding: 14px 15px 16px; }
+#saved-list .saved-item, #service-list .saved-item, #kappe-list .saved-item, #kvittering-list .saved-item, #bil-history-list .saved-item {
     background: var(--card-bg); padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--divider);
     box-shadow: 0 0 0 1px rgba(0,0,0,0.04);
 }
-#saved-list .saved-item:first-of-type, #service-list .saved-item:first-of-type, #kappe-list .saved-item:first-of-type, #bil-history-list .saved-item:first-of-type { border-radius: var(--card-radius) var(--card-radius) 0 0; }
-#saved-list .saved-item:last-of-type, #service-list .saved-item:last-of-type, #kappe-list .saved-item:last-of-type, #bil-history-list .saved-item:last-of-type { border-radius: 0 0 var(--card-radius) var(--card-radius); border-bottom: none; }
-#saved-list .saved-item:only-of-type, #service-list .saved-item:only-of-type, #kappe-list .saved-item:only-of-type, #bil-history-list .saved-item:only-of-type { border-radius: var(--card-radius); }
-#saved-list .saved-item:hover, #service-list .saved-item:hover, #kappe-list .saved-item:hover { background: var(--press-bg); }
+#saved-list .saved-item:first-of-type, #service-list .saved-item:first-of-type, #kappe-list .saved-item:first-of-type, #kvittering-list .saved-item:first-of-type, #bil-history-list .saved-item:first-of-type { border-radius: var(--card-radius) var(--card-radius) 0 0; }
+#saved-list .saved-item:last-of-type, #service-list .saved-item:last-of-type, #kappe-list .saved-item:last-of-type, #kvittering-list .saved-item:last-of-type, #bil-history-list .saved-item:last-of-type { border-radius: 0 0 var(--card-radius) var(--card-radius); border-bottom: none; }
+#saved-list .saved-item:only-of-type, #service-list .saved-item:only-of-type, #kappe-list .saved-item:only-of-type, #kvittering-list .saved-item:only-of-type, #bil-history-list .saved-item:only-of-type { border-radius: var(--card-radius); }
+#saved-list .saved-item:hover, #service-list .saved-item:hover, #kappe-list .saved-item:hover, #kvittering-list .saved-item:hover { background: var(--press-bg); }
 #saved-modal .modal-search { background: var(--page-bg); border-bottom: none; }
 
 /* ── «Legg til»-knapper (+ …) = ÉN stil i hele appen: hvit, tynn grå ramme, oransje tekst.
@@ -14536,10 +14536,10 @@ body.doc-viewer-open #action-popup, body.doc-viewer-open #confirm-modal, body.do
 body.bulk-select-active #saved-new-btn { display: none; }
 
 /* Rader: samme tekst som Dokumenter (.set-title / .set-desc). */
-#saved-list .saved-item-row1, #service-list .saved-item-row1, #kappe-list .saved-item-row1,
+#saved-list .saved-item-row1, #service-list .saved-item-row1, #kappe-list .saved-item-row1, #kvittering-list .saved-item-row1,
 #sj-proj-list .saved-item-row1, #sj-reg-list .saved-item-row1 { font-size: 15px; font-weight: 500; color: #1a1a1a; }
-#saved-list .saved-item-subtitle, #service-list .saved-item-subtitle, #kappe-list .saved-item-subtitle,
-#saved-list .saved-item-row2, #service-list .saved-item-row2, #kappe-list .saved-item-row2,
+#saved-list .saved-item-subtitle, #service-list .saved-item-subtitle, #kappe-list .saved-item-subtitle, #kvittering-list .saved-item-subtitle,
+#saved-list .saved-item-row2, #service-list .saved-item-row2, #kappe-list .saved-item-row2, #kvittering-list .saved-item-row2,
 #sj-proj-list .saved-item-row2, #sj-reg-list .saved-item-row2 { font-size: 12.5px; color: #8a8a90; margin-top: 2px; }
 #saved-modal .saved-item-uke-inline, #saved-modal .saved-item-date-inline { font-size: 12px; color: #8a8a90; }
 
@@ -14555,7 +14555,7 @@ body.bulk-select-active #saved-new-btn { display: none; }
     border-color: #E8501A;
 }
 #saved-modal.select-mode #saved-list .saved-item.selected, #saved-modal.select-mode #service-list .saved-item.selected,
-#saved-modal.select-mode #kappe-list .saved-item.selected, #saved-modal.select-mode #bil-history-list .bil-card-uttak.selected { background: #fff7f3; }
+#saved-modal.select-mode #kappe-list .saved-item.selected, #saved-modal.select-mode #kvittering-list .saved-item.selected, #saved-modal.select-mode #bil-history-list .bil-card-uttak.selected { background: #fff7f3; }
 /* Hovedhandlingen i merke-linja er oransje begge steder (Eksporter / Del). */
 #docs-bulk-share { background: #E8501A; border-color: #E8501A; color: #fff; }
 #docs-bulk-share:active { background: #cf4716; }
@@ -14573,18 +14573,18 @@ body.bulk-select-active #saved-new-btn { display: none; }
      rad 1 = nr/«Uke N» (15/500) • Uke • dato (12 px grå, uten klokkeslett)
      rad 2 = prosjektnr • prosjektnavn — ALLTID én linje, «…» bare hvis navnet ikke får plass.
    Litt smalere knapper (⌄ og ⋮) og mindre luft rundt skilleprikkene gir teksten mer plass. */
-#saved-list .saved-item-row1, #service-list .saved-item-row1, #kappe-list .saved-item-row1 {
+#saved-list .saved-item-row1, #service-list .saved-item-row1, #kappe-list .saved-item-row1, #kvittering-list .saved-item-row1 {
     display: flex; align-items: center; white-space: nowrap; overflow: hidden; min-width: 0;
 }
-#saved-list .saved-item-nr, #service-list .saved-item-nr, #kappe-list .saved-item-nr { flex: 0 0 auto; white-space: nowrap; }
+#saved-list .saved-item-nr, #service-list .saved-item-nr, #kappe-list .saved-item-nr, #kvittering-list .saved-item-nr { flex: 0 0 auto; white-space: nowrap; }
 #saved-modal .saved-item-date-inline { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #saved-modal .saved-item-date-first::before { content: none; }
 #saved-modal .saved-item-uke-inline::before, #saved-modal .saved-item-date-inline::before { margin: 0 5px; }
-#saved-list .saved-item-subtitle, #service-list .saved-item-subtitle, #kappe-list .saved-item-subtitle {
+#saved-list .saved-item-subtitle, #service-list .saved-item-subtitle, #kappe-list .saved-item-subtitle, #kvittering-list .saved-item-subtitle {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #saved-modal .saved-item-subtitle .bil-history-sep::before { margin: 0 3px; }
-#saved-list .saved-item, #service-list .saved-item, #kappe-list .saved-item { gap: 4px; padding-right: 4px; }
+#saved-list .saved-item, #service-list .saved-item, #kappe-list .saved-item, #kvittering-list .saved-item { gap: 4px; padding-right: 4px; }
 #saved-modal .saved-item-action-btn { width: 34px; }
 #saved-modal .saved-item-expand-btn { width: 28px; }
 
@@ -14881,3 +14881,10 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .preview-scroll::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.28); border-radius: 4px; }
 .preview-scroll::-webkit-scrollbar-track { background: transparent; }
 .pdf-preview-pages { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+
+/* ═══ SKJEMALISTENE: samme radhøyde med og uten merking (29-11-2026, bruker: «før og etter merking av lister så
+   endrer visning seg … gapene når vi merker er akseptabelt … må være tilfelle i alle skjemaer»). ⌄ og ⋮ er 44 px
+   høye (trykkflate), teksten 35 px → vanlig rad 64 px mot 55 px under merking (da er knappene skjult). Knappene
+   beholder 44 px trykkflate, men går inn i radens luft (negativ marg) i stedet for å gjøre raden høyere.
+   Gjelder alle lister med .saved-item (Ordreseddel, Kappeskjema, Servicebil, Kvittering). */
+.saved-item .saved-item-action-btn { margin-top: -5px; margin-bottom: -5px; }
