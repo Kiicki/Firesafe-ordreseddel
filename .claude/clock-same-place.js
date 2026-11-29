@@ -18,7 +18,7 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   await page.evaluate(async () => { closeTemplateModal(); await new Promise(r => setTimeout(r, 800)); });
   // Ordreseddel
   await page.evaluate(() => document.querySelector('#mobile-orders .mobile-order-card .mobile-arbeidstid-btn').click()); await page.waitForTimeout(700);
-  await page.evaluate(() => { const i = document.querySelector('#dag-timer-day-rows .dag-timer-modal-input'); i.click(); }); await page.waitForTimeout(1000);
+  await page.evaluate(() => { document.querySelector('#dag-timer-day-rows .dag-timer-name-btn').click(); }); await page.waitForTimeout(1000);
   const oTop = await top(); await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(700); const oTopNoKbd = await top();
   const oL = await trace('#tb-clock-lunch');
   console.log(W + ' Ordreseddel-klokke: topp med tastatur ' + oTop + ', uten ' + oTopNoKbd + ', trykk Lunsj: ' + oL);
@@ -28,11 +28,10 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   await page.evaluate(() => { const orig = _timebokTypeById; window._timebokTypeById = function (id, d) { if (id === 'testklokke') return { id: 'testklokke', input: 'clock', label: 'Ordinære timer' }; return orig(id, d); };
     const host = document.querySelector('#timebok-view .timebok-codes') || document.body; const c = createTimebokCodeCard({ typeId: 'testklokke' }); host.appendChild(c); c.scrollIntoView(); });
   await page.waitForTimeout(500);
-  await page.evaluate(() => document.querySelector('.tb-card-clock .tb-clock-sum').click()); await page.waitForTimeout(1000);
+  await page.evaluate(() => document.querySelector('.tb-card-clock .tb-clock-cell[data-part="start"]').click()); await page.waitForTimeout(1000);
   const tTop = await top();
   const tL = await trace('#tb-clock-lunch');
-  await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(700);
-  const tT = await trace('#tb-clock-hours');
+  const tT = '(Timer = resultat)';
   console.log(W + ' Timebok-klokke: topp ved åpning ' + tTop + ', trykk Lunsj: ' + tL + ', trykk Timer: ' + tT);
   await browser.close();
 })();

@@ -6827,6 +6827,11 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
     // allerede 122,6 mm (se kommentaren over). Med «Arbeidstid» foran navnet ville
     // linja brutt. Ordet står uansett igjen på totalraden nederst i tabellen, så
     // dokumentet mangler ikke begrepet.
+    // ENDRET 29-11-2026 (bruker: «arbeidstid uke 13, overtid 50% og overtid 100% ser veldig rotete ut»):
+    // ukenummeret står bare med når ordreseddelen gjelder FLERE uker — med én uke står den allerede i
+    // Dato-feltet øverst, og «uke 13» på hver linje gjorde etikettene lange og ujevne. (Før: alltid med.)
+    var fw = Array.isArray(fallbackWeeks) ? fallbackWeeks : [];
+    var multiWeek = function (n) { return n > 1 || fw.length > 1; };
     if (timerHasPersons(timer)) {
         var pOut = [];
         var weekOrder = [], weekSeen = {};
@@ -6850,9 +6855,14 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
                     if (!parts.length) return;
                     var navn = timerEntryLabel(p);
                     var lbl;
-                    if (navn && w) lbl = 'Uke ' + w + ' \u00b7 ' + navn + (ot ? ' \u00b7 ' + otName(ot) : '') + ': ';
-                    else if (navn) lbl = navn + (ot ? ' \u00b7 ' + otName(ot) : '') + ': ';
-                    else lbl = (ot ? otName(ot) : t('order_days')) + (w ? ' uke ' + w : '') + ': ';
+                    var wShow = w && multiWeek(weekOrder.length) ? w : '';
+                    // Typen står ALLTID med (29-11-2026, bruker: «nå som jeg har 2 personer så står det bare
+                    // "asd:" … arbeidstid nevnes ikke»): «asd · Arbeidstid:» / «asd · Overtid 50%:». Etikett-
+                    // kolonnen i eksporten bryter lange etiketter, så plass er ikke lenger grunn til å utelate den.
+                    var typ = ot ? otName(ot) : t('order_days');
+                    if (navn && wShow) lbl = 'Uke ' + wShow + ' \u00b7 ' + navn + ' \u00b7 ' + typ + ': ';
+                    else if (navn) lbl = navn + ' \u00b7 ' + typ + ': ';
+                    else lbl = (ot ? otName(ot) : t('order_days')) + (wShow ? ' uke ' + wShow : '') + ': ';
                     pOut.push({ label: lbl, value: parts.join(' \u00b7 ') });
                 });
             });
@@ -6868,7 +6878,7 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
         uker.forEach(function(w) {
             OT_TYPES.forEach(function(ot) {
                 var parts = bygg(timer.uker[w] || {}, ot);
-                if (parts.length) out.push({ label: (ot ? otName(ot) : t('order_days')) + ' uke ' + w + ': ', value: parts.join(' \u00b7 ') });
+                if (parts.length) out.push({ label: (ot ? otName(ot) : t('order_days')) + (multiWeek(uker.length) ? ' uke ' + w : '') + ': ', value: parts.join(' \u00b7 ') });
             });
         });
         if (out.length) return out;
@@ -6879,7 +6889,7 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
     var res = [];
     OT_TYPES.forEach(function(ot) {
         var flat = bygg(timer, ot);
-        if (flat.length) res.push({ label: (ot ? otName(ot) : t('order_days')) + (sole ? ' uke ' + sole : '') + ': ', value: flat.join(' \u00b7 ') });
+        if (flat.length) res.push({ label: (ot ? otName(ot) : t('order_days')) + ': ', value: flat.join(' \u00b7 ') });
     });
     return res;
 }
@@ -7838,11 +7848,17 @@ function _flushDagTimerInputs() {
 // Tre felt pr. dag: Ord. · 50% · 100% (overtid — brukerens valg). Kolonneoverskrift
 // øverst; enheten «t» står i totalraden, ikke i hvert felt (plass til tre felt).
 var _DAG_TIMER_COLS = [{ ot: '', label: 'Ord.' }, { ot: '50', label: '50%' }, { ot: '100', label: '100%' }];
-// OPPSETT (29-11-2026, endelig): Mandag | Ord. | 50% | 100% — hele oversikten med en gang. ÉTT SYSTEM
-// med Timebok (bruker: «om vi skal gjøre timebok på den måten at vi kan kun fylle verdien med klokke
-// popupen så må vi gjøre det samme for ordreseddel … klokkesymbolet må fjernes»): trykk på et felt åpner
-// klokke-vinduet for den dagen og typen (hjul Start/Slutt øverst, Lunsj + Timer under, Timer valgt).
-// Feltet viser bare resultatet. Felt med klokkeslett får en liten oransje strek.
+// REGEL (29-11-2026, samme i Timebok): TIMER SKRIVER DU DER DEN STÅR — klokka er en kalkulator.
+// Mandag | Ord. | 50% | 100%: trykk på feltet = skriv direkte (ingen vindu). ⏱ ved dagnavnet (fast kolonne,
+// hele navnet trykkbart) åpner klokka: faner Ord./50%/100% (hvilket felt den fyller), hjul Start/Slutt,
+// Lunsj, og Timer som RESULTAT (ikke et felt — ingenting kan skrives to steder). Skriver du Timer selv
+// etter å ha brukt klokka, fjernes klokkeslettene for feltet (aldri tall som ikke henger sammen).
+var _DT_CLOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+function _dtRowClockMark(rowTop) {
+    if (!rowTop) return;
+    var cb = rowTop.querySelector('.dag-timer-clock-btn');
+    if (cb) cb.classList.toggle('has-clock', !!rowTop.querySelector('.dag-timer-input-wrap.has-clock'));
+}
 function _renderDagTimerDayRows() {
     var wrap = document.getElementById('dag-timer-day-rows');
     if (!wrap) return;
@@ -7861,22 +7877,46 @@ function _renderDagTimerDayRows() {
         var top = document.createElement('div');
         top.className = 'dag-timer-modal-row-top';
         var label = document.createElement('span');
-        label.className = 'dag-timer-modal-name';
-        label.textContent = dag === '_generelt' ? 'Annet' : dagNameMap[dag];
+        label.className = 'dag-timer-modal-name dag-timer-name-btn';
+        label.setAttribute('role', 'button');
+        var nm = document.createElement('span');
+        nm.className = 'dag-timer-modal-name-text';
+        nm.textContent = dag === '_generelt' ? 'Annet' : dagNameMap[dag];
+        label.appendChild(nm);
+        var clkBtn = document.createElement('span');
+        clkBtn.className = 'dag-timer-clock-btn';
+        clkBtn.setAttribute('aria-label', t('dag_timer_clock_btn'));
+        clkBtn.innerHTML = _DT_CLOCK_SVG;
+        label.appendChild(clkBtn);
+        label.addEventListener('click', function (e) {
+            e.preventDefault(); e.stopPropagation();
+            var inps = top.querySelectorAll('.dag-timer-modal-input');
+            var pick = Array.prototype.find.call(inps, function (x) { return x.parentNode.classList.contains('has-clock'); }) || inps[0];
+            if (pick) openDtClock(pick);
+        });
         top.appendChild(label);
         _DAG_TIMER_COLS.forEach(function (c) {
             var key = timerKey(dag, c.ot);
             var inp = document.createElement('input');
             inp.type = 'text';
             inp.className = 'dag-timer-modal-input';
-            // Trykk åpner klokke-vinduet (ikke tastaturet i tabellen) — samme som Timebok.
-            inp.readOnly = true;
-            inp.inputMode = 'none';
-            inp.tabIndex = -1;
+            inp.inputMode = 'decimal';
+            inp.autocomplete = 'off';
             inp.placeholder = '0';
             inp.dataset.dag = key;
             inp.value = bucket[key] || '';
-            inp.addEventListener('click', function () { openDtClock(inp); });
+            inp.addEventListener('input', function () {
+                // Timer skrevet for hånd → klokkeslettene for feltet gjelder ikke lenger.
+                var bb = _dagTimerActiveBuckets()[_dagTimerActiveWeek] || {};
+                if (bb._klokke && bb._klokke[key]) {
+                    delete bb._klokke[key];
+                    if (!Object.keys(bb._klokke).length) delete bb._klokke;
+                    inp.parentNode.classList.remove('has-clock');
+                    inp.parentNode.title = '';
+                    _dtRowClockMark(top);
+                }
+                _updateDagTimerTotal();
+            });
             if (dag === '_generelt' && !c.ot) inp.id = 'dag-timer-generelt-input';
             var w = document.createElement('div');
             var clk = bucket._klokke && bucket._klokke[key];
@@ -7887,6 +7927,7 @@ function _renderDagTimerDayRows() {
         });
         row.appendChild(top);
         wrap.appendChild(row);
+        _dtRowClockMark(top);
     });
 }
 
@@ -7917,17 +7958,21 @@ function openDtClock(inp) {
             w.classList.toggle('has-clock', !!(hours && clock));
             w.title = hours && clock ? clock.start + '–' + clock.end : '';
         }
+        _dtRowClockMark(rowEl);
         _updateDagTimerTotal();
     };
-    // Ingen Ord./50%/100%-faner i vinduet (bruker 29-11-2026: «nå har vi det teknisk sett på 2 steder …
-    // forvirrende») — typen velges med feltet i tabellen; tittelen sier hvilket felt («Mandag · 50%»).
-    var col = _DAG_TIMER_COLS.filter(function (c) { return c.ot === ot; })[0];
+    // Fanene Ord. · 50% · 100% sier hvilket felt klokka fyller (klokka åpnes fra dagen, ikke fra et felt).
     openTimeRange({
-        title: dayName + ' \u00b7 ' + (col ? col.label : ''),
+        title: dayName,
+        tabs: _DAG_TIMER_COLS.map(function (c) { return { label: c.label, active: c.ot === ot }; }),
+        onTab: function (i) {
+            var next = rowEl && rowEl.querySelector('.dag-timer-modal-input[data-dag="' + timerKey(day, _DAG_TIMER_COLS[i].ot) + '"]');
+            if (next) openDtClock(next); else closeTimebokClock();
+        },
         start: clk ? clk.start : '', end: clk ? clk.end : '',
         lunch: clk ? clk.lunch : '',   // ingen standard-lunsj (bruker 26-11-2026)
         hours: inp.value || '',
-        focusHours: true,   // Timer valgt og klar — det mest brukte (bruker 29-11-2026)
+        hoursResult: true,   // Timer = resultat i klokka, skrives i tabellen
         onDone: function (st, en, lunch, hours, timeSet) {
             apply(hours, timeSet ? { start: st, end: en, lunch: lunch } : null);
         },
@@ -9132,6 +9177,22 @@ function buildDesktopWorkLines() {
             const descContent = document.createElement('div');
             descContent.className = 'work-line-desc-text';
 
+            // REKKEFØLGE (29-11-2026): beskrivelsen, ÉN tom linje, så ÉN samlet blokk: Plan · Område · Merknad ·
+            // Arbeidstid-linjene (timene sist, rett over summene). Prøvd og forlatt samme dag: Plan/Område over
+            // beskrivelsen med tomme linjer mellom hver del — tok for mye plass. Samme i PDF (computeWorkRows).
+            var addMeta = function (label, value) {
+                if (descContent.childNodes.length && descContent.lastChild.nodeName !== 'DIV') descContent.appendChild(document.createTextNode('\n'));
+                const lab = document.createElement('strong');
+                lab.textContent = label;
+                descContent.appendChild(lab);
+                descContent.appendChild(document.createTextNode(value));
+            };
+            var addGap = function () {
+                if (!descContent.childNodes.length) return;
+                const spacer = document.createElement('div');
+                spacer.style.height = '6px';
+                descContent.appendChild(spacer);
+            };
             if (order.description) {
                 // Split description into paragraphs and render with controlled spacing
                 const paragraphs = order.description.split(/\n\n+/);
@@ -9144,52 +9205,30 @@ function buildDesktopWorkLines() {
                     descContent.appendChild(document.createTextNode(para));
                 });
             }
-
             var genVal = order.timer && typeof order.timer === 'object' ? timerDayHasHours(order.timer, '_generelt') : null;
-            const hasMeta = (order.dager && order.dager.length > 0) || genVal || order.plan || order.omrade || order.merknad;
-            if (order.description && hasMeta) {
-                const spacer = document.createElement('div');
-                spacer.style.height = '6px';
-                descContent.appendChild(spacer);
-            }
-
             // Én linje per uke når timene er fordelt (se orderArbeidstidMeta).
             var arbMeta = orderArbeidstidMeta(order, currentFormUkeNumbers());
-            arbMeta.forEach(function(m, mi) {
-                if (mi > 0) descContent.appendChild(document.createTextNode('\n'));
-                const dagLabel = document.createElement('strong');
-                dagLabel.textContent = m.label;
-                descContent.appendChild(dagLabel);
-                descContent.appendChild(document.createTextNode(m.value));
-            });
-
-            var hasDagerLine = arbMeta.length > 0;
-            if (order.plan) {
-                if (hasDagerLine) {
-                    descContent.appendChild(document.createTextNode('\n'));
-                }
-                const planLabel = document.createElement('strong');
-                planLabel.textContent = 'Plan: ';
-                descContent.appendChild(planLabel);
-                descContent.appendChild(document.createTextNode(order.plan));
-            }
-
-            if (order.omrade) {
-                if (hasDagerLine || order.plan) descContent.appendChild(document.createTextNode('\n'));
-                const omrLabel = document.createElement('strong');
-                omrLabel.textContent = 'Område: ';
-                descContent.appendChild(omrLabel);
-                descContent.appendChild(document.createTextNode(order.omrade));
-            }
-
-            if (order.merknad) {
-                if (hasDagerLine || order.plan || order.omrade) {
-                    descContent.appendChild(document.createTextNode('\n'));
-                }
-                const merknadLabel = document.createElement('strong');
-                merknadLabel.textContent = 'Merknad: ';
-                descContent.appendChild(merknadLabel);
-                descContent.appendChild(document.createTextNode(order.merknad));
+            // ÉN samlet blokk under beskrivelsen (ÉN tom linje) — plass betyr noe med flere bestillinger
+            // (bruker 29-11-2026: «hvor stor plass det tar nå … hva om vi har flere bestillinger»).
+            // To kolonner (29-11-2026): etikettene i én kolonne, verdiene starter på SAMME sted på alle linjer
+            // (Plan · Område · Merknad · Arbeidstid · Overtid). Samme i PDF (_renderOrdreseddelInto).
+            var metaItems = [];
+            if (order.plan) metaItems.push({ label: 'Plan: ', value: order.plan });
+            if (order.omrade) metaItems.push({ label: 'Område: ', value: order.omrade });
+            if (order.merknad) metaItems.push({ label: 'Merknad: ', value: order.merknad });
+            arbMeta.forEach(function (m) { metaItems.push(m); });
+            if (metaItems.length) {
+                addGap();
+                const grid = document.createElement('div');
+                grid.className = 'work-line-meta';
+                metaItems.forEach(function (m) {
+                    const lab = document.createElement('strong');
+                    lab.textContent = String(m.label).replace(/:\s*$/, ':');
+                    const val = document.createElement('span');
+                    val.textContent = m.value;
+                    grid.appendChild(lab); grid.appendChild(val);
+                });
+                descContent.appendChild(grid);
             }
 
             descDiv.appendChild(descContent);
@@ -9449,12 +9488,12 @@ function computeWorkRows(orders, minRows, weeks) {
         var genVal = order.timer && typeof order.timer === 'object' ? timerDayHasHours(order.timer, '_generelt') : null;
         if (order.description || (order.dager && order.dager.length > 0) || order.plan || order.omrade || order.merknad) {
             var paragraphs = order.description ? String(order.description).split(/\n\n+/) : [];
+            // Samme som HTML-eksporten: avsnitt → (tom linje) → Plan · Område · Merknad · Arbeidstid-linjene.
             var meta = [];
-            // Samme kilde som HTML-eksporten — én linje per uke ved fordeling.
-            orderArbeidstidMeta(order, weeks).forEach(function(m) { meta.push(m); });
             if (order.plan) meta.push({ label: 'Plan: ', value: order.plan });
             if (order.omrade) meta.push({ label: 'Område: ', value: order.omrade });
             if (order.merknad) meta.push({ label: 'Merknad: ', value: order.merknad });
+            orderArbeidstidMeta(order, weeks).forEach(function(m) { meta.push(m); });
             rows.push({ kind: 'descblock', paragraphs: paragraphs, meta: meta });
         }
 

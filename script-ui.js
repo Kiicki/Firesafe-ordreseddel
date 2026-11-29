@@ -9549,17 +9549,7 @@ async function _renderOrdreseddelInto(doc, data) {
             setFont('normal', 9);
             if (row.kind === 'descblock') {
                 lines = [];
-                (row.paragraphs || []).forEach(function(p, i) {
-                    if (i > 0) lines.push({ t: '', bold: false });
-                    doc.splitTextToSize(p, avail).forEach(function(l) { lines.push({ t: l, bold: false }); });
-                });
-                // Tom linje mellom brødteksten og Timer/Plan-linjene. HTML-eksporten
-                // har allerede slik luft (6px-spacer i buildDesktopWorkLines);
-                // PDF-en manglet den, så beskrivelsen rant rett over i timene.
-                if ((row.paragraphs || []).length && (row.meta || []).length) {
-                    lines.push({ t: '', bold: false });
-                }
-                (row.meta || []).forEach(function(m) {
+                var pushMeta = function (m) {
                     // Etiketten TEGNES i fet, men hele strengen måles i normal.
                     // Differansen trekkes fra bredden, ellers rakk «Arbeidstid uke
                     // 30: …» 2,2mm lenger ut enn målingen trodde.
@@ -9567,10 +9557,36 @@ async function _renderOrdreseddelInto(doc, data) {
                     var labBold = doc.getTextWidth(m.label);
                     setFont('normal', 9);
                     var labExtra = labBold - doc.getTextWidth(m.label);
-                    var full = m.label + m.value;
-                    var wrapped = doc.splitTextToSize(full, avail - labExtra);
-                    wrapped.forEach(function(l, i) { lines.push({ t: l, bold: false, labelLen: i === 0 ? m.label.length : 0 }); });
+                    doc.splitTextToSize(m.label + m.value, avail - labExtra).forEach(function(l, i) { lines.push({ t: l, bold: false, labelLen: i === 0 ? m.label.length : 0 }); });
+                };
+                // Plan/Område FØR beskrivelsen (29-11-2026), luft imellom.
+                (row.pre || []).forEach(pushMeta);
+                if ((row.pre || []).length && ((row.paragraphs || []).length || (row.meta || []).length)) lines.push({ t: '', bold: false });
+                (row.paragraphs || []).forEach(function(p, i) {
+                    if (i > 0) lines.push({ t: '', bold: false });
+                    doc.splitTextToSize(p, avail).forEach(function(l) { lines.push({ t: l, bold: false }); });
                 });
+                // Tom linje mellom delene (som 6px-luften i HTML-eksporten): avsnitt → Merknad → Arbeidstid.
+                var gap = function () { var lt = lines[lines.length - 1]; if (lt && (lt.t !== '' || lt.col)) lines.push({ t: '', bold: false }); };
+                // To kolonner (29-11-2026): etikett-kolonnen = bredeste etikett (maks 45 %), verdiene starter
+                // på samme sted på alle linjer og brytes innenfor sin kolonne. Lik HTML-eksportens .work-line-meta.
+                var mItems = row.meta || [];
+                if (mItems.length) {
+                    gap();
+                    setFont('bold', 9);
+                    var colW = 0;
+                    mItems.forEach(function (m) { colW = Math.max(colW, doc.getTextWidth(String(m.label).trim())); });
+                    colW = Math.min(colW + 3, avail * 0.45);   // 3 mm luft mellom etikett og verdi
+                    mItems.forEach(function (m) {
+                        setFont('bold', 9);
+                        var labL = doc.splitTextToSize(String(m.label).trim(), colW - 1);
+                        setFont('normal', 9);
+                        var valL = doc.splitTextToSize(String(m.value), avail - colW);
+                        for (var k = 0; k < Math.max(labL.length, valL.length); k++) {
+                            lines.push({ t: '', col: true, lab: labL[k] || '', val: valL[k] || '', colW: colW });
+                        }
+                    });
+                }
                 rowH = Math.max(8, lines.length * lineH + 2 * pad);
             } else {
                 setFont(row.bold ? 'bold' : 'normal', 9);
@@ -9596,7 +9612,11 @@ async function _renderOrdreseddelInto(doc, data) {
                 setFont('normal', 9);
                 doc.setTextColor(0, 0, 0);
                 lines.forEach(function(l) {
-                    if (l.labelLen) {
+                    if (l.col) {
+                        if (l.lab) { setFont('bold', 9); text(l.lab, xDesc + pad + 2, ty); }
+                        if (l.val) { setFont('normal', 9); text(l.val, xDesc + pad + 2 + l.colW, ty); }
+                        setFont('normal', 9);
+                    } else if (l.labelLen) {
                         var lab = l.t.slice(0, l.labelLen), rest = l.t.slice(l.labelLen);
                         setFont('bold', 9);
                         text(lab, xDesc + pad + 2, ty);
@@ -9666,10 +9686,8 @@ async function _renderOrdreseddelInto(doc, data) {
         footerLineY = y;   // y-linja for «Original: Firesafe» (brukes til GV-merking)
         text('Original: Firesafe', L + 4, y);
         text('Kopi: Kunden', R - 4, y, { align: 'right' });
-        y += 5;
-        setFont('normal', 7);
-        doc.setTextColor(0, 0, 0);   // Staples-tlf i svart (ikke grå)
-        text('Staples - Tlf.: 02272', PW / 2, y, { align: 'center' });
+        // «Staples - Tlf.: 02272» og «GV: 9-01» er fjernet (29-11-2026): trykkeriets merking på papirboka
+        // (trykkeri + blankettkode), endres med hver bok og betyr ingenting i et digitalt dokument.
         y += 3;
     }
 
@@ -9688,11 +9706,6 @@ async function _renderOrdreseddelInto(doc, data) {
     layout();
 
     // Ingen ytre ramme — den offisielle ordreseddelen har ikke ramme rundt seg.
-    // Vertikal versjons-merking «GV: 9-01» nede til venstre — «G» starter på
-    // samme linje som «Original: Firesafe» og teksten går oppover derfra.
-    setFont('bold', 6);
-    doc.setTextColor(70, 70, 70);
-    text('GV: 9-01', 2, footerLineY, { angle: 90 });
     doc.setTextColor(0, 0, 0);
 }
 
@@ -15148,8 +15161,16 @@ function createTimebokCodeCard(code) {
         grid = '<div class="tb-clock-data" hidden>' + timeField('tb-c-start', t('timebok_start')) + timeField('tb-c-end', t('timebok_end')) +
                 '<input type="text" class="tb-input tb-c-lunch" tabindex="-1">' +
                 '<input type="text" class="tb-input tb-c-val" tabindex="-1"></div>' +
-            '<button type="button" class="tb-input tb-clock-sum" onclick="openTimebokClock(this)"><span class="tb-clock-sum-text"></span>' +
-                '<span class="fakturaadresse-chevron" aria-hidden="true">›</span></button>';
+            // Fire kolonner med overskrift — samme utseende som Reisegodtgjørelse (bruker 29-11-2026).
+            // KLOKKESLETT ER KRAVET (Arbeidstilsynet, bruker 29-11-2026: «burde vi ikke tillate at folk
+            // registrerer kun timer … start stop må registreres»): Timer regnes ALLTID ut av Start − Slutt
+            // − Lunsj og kan ikke skrives. Alle fire åpner klokke-vinduet (Lunsj med Lunsj valgt).
+            // (Ordreseddelen er annerledes: der skrives timer direkte, klokka er en kalkulator.)
+            ['start', 'end', 'lunch', 'hours'].map(function (p) {
+                var lb = p === 'start' ? t('timebok_start') : p === 'end' ? t('timebok_end') : p === 'lunch' ? t('timebok_lunch') : t('timebok_hours_label');
+                return '<div class="tb-field"><span class="tb-field-label">' + escapeHtml(lb) + '</span>' +
+                    '<button type="button" class="tb-input tb-clock-cell" data-part="' + p + '" onclick="openTimebokClock(this)"></button></div>';
+            }).join('');
     } else {
         var lbl = kind === 'kr' ? t('timebok_amount_kr') : kind === 'km' ? t('timebok_km') : kind === 'count' ? t('timebok_count') : t('timebok_hours_label');
         grid = numField(lbl);
@@ -15232,20 +15253,22 @@ function _tbSetTimeVal(btn, v) {
     btn.classList.toggle('empty', !v);
 }
 function _tbTimeVal(btn) { return (btn && btn.getAttribute('data-value')) || ''; }
-// Raden på klokke-kortet: «07:00 – 15:00 · lunsj 0,5 t · 7,5 t», bare timer («7,5 t»), eller «+ Velg tid».
+// Klokke-kortets fire kolonner (Start · Slutt · Lunsj · Timer) — bare visning; trykk åpner klokka.
 function _tbClockSumSync(card) {
-    var el = card && card.querySelector('.tb-clock-sum');
-    if (!el) return;
+    if (!card || !card.querySelector('.tb-clock-cell')) return;
     var st = _tbTimeVal(card.querySelector('.tb-c-start')), en = _tbTimeVal(card.querySelector('.tb-c-end'));
     var l = parseLocaleNum(card.querySelector('.tb-c-lunch').value);
     var v = String(card.querySelector('.tb-c-val').value || '').trim();
-    var parts = [];
-    if (st && en) parts.push('<b>' + escapeHtml(st) + ' – ' + escapeHtml(en) + '</b>');
-    if (st && en && !isNaN(l) && l > 0) parts.push(escapeHtml(t('timebok_lunch').toLowerCase()) + ' ' + escapeHtml(formatLocaleNum(l, 2)) + ' t');
-    if (v && parseLocaleNum(v) > 0) parts.push('<b>' + escapeHtml(v) + ' t</b>');
-    var txt = el.querySelector('.tb-clock-sum-text');
-    txt.innerHTML = parts.length ? parts.join('<span class="dt-sep">•</span>') : '+ ' + escapeHtml(t('tb_pick_time_full'));
-    el.classList.toggle('empty', !parts.length);
+    var set = function (p, txt, empty) {
+        var b = card.querySelector('.tb-clock-cell[data-part="' + p + '"]');
+        if (b) { b.textContent = txt; b.classList.toggle('empty', !!empty); }
+    };
+    set('start', st || t('timebok_pick_time'), !st);
+    set('end', en || t('timebok_pick_time'), !en);
+    var hasL = st && en && !isNaN(l) && l > 0;
+    set('lunch', hasL ? formatLocaleNum(l, 2) : '–', !hasL);
+    var hasV = v && parseLocaleNum(v) > 0;
+    set('hours', hasV ? v : '–', !hasV);
 }
 // Timer = slutt − start − lunsj når start+slutt er satt; kan overstyres ved å skrive
 // timer direkte (gjelder til start/slutt/lunsj endres igjen).
@@ -15312,6 +15335,12 @@ function openTimeRange(opts) {
     document.getElementById('tb-clock-clear').hidden = !(had || String(opts.hours || '').trim());
     document.getElementById('tb-clock-lunch').value = opts.lunch ? String(opts.lunch).replace('.', ',') : '';
     document.getElementById('tb-clock-hours').value = opts.hours || '';
+    // Timer som RESULTAT (29-11-2026): Timer skrives der den står (tabellen/kortet); klokka regner bare ut.
+    var _hEl = document.getElementById('tb-clock-hours');
+    _hEl.readOnly = !!opts.hoursResult;
+    _hEl.inputMode = opts.hoursResult ? 'none' : 'decimal';
+    _hEl.tabIndex = opts.hoursResult ? -1 : 0;
+    document.getElementById('tb-clock-total').classList.toggle('tb-clock-hours--result', !!opts.hoursResult);
     _tbClockResultShow();
     document.getElementById('timebok-clock-popup').classList.add('active');
     // Hjulene bygges når popupen er synlig (scrollTop virker ikke på skjulte elementer).
@@ -15319,8 +15348,8 @@ function openTimeRange(opts) {
     // Timer valgt og klar (ordreseddelen, bruker 29-11-2026: «timer er autovalgt og klart for registrering
     // … den blir mest brukt»). Fokus i samme trykk → tastaturet åpnes. Klokka kan fortsatt brukes
     // (rulling lukker tastaturet). Timebok gjør det ikke: der er klokkeslettet hovedsaken (Arbeidstilsynet).
-    if (opts.focusHours) {
-        var _hi = document.getElementById('tb-clock-hours');
+    if (opts.focusHours || opts.focusLunch) {
+        var _hi = document.getElementById(opts.focusLunch ? 'tb-clock-lunch' : 'tb-clock-hours');
         if (_hi) { try { _hi.focus({ preventScroll: true }); _hi.select(); } catch (e) {} }
     }
 }
@@ -15466,7 +15495,10 @@ function openTimebokClock(btn) {
     var touched = function () { _timebokMarkTouched(btn); _timebokOnDayInput(); };
     openTimeRange({
         title: title ? title.textContent : '',
-        which: btn.classList.contains('tb-c-end') ? 'end' : 'start',
+        which: (btn.getAttribute('data-part') === 'end' || btn.classList.contains('tb-c-end')) ? 'end' : 'start',
+        // Trykket på Lunsj → Lunsj valgt og tastaturet oppe (Start/Slutt → hjulene). Timer = resultat.
+        focusLunch: btn.getAttribute('data-part') === 'lunch',
+        hoursResult: true,
         start: _tbTimeVal(startBtn), end: _tbTimeVal(endBtn),
         lunch: isNaN(lunch0) ? '' : lunch0,
         hours: valEl.value || '',
@@ -15812,6 +15844,14 @@ function _timebokValidateDay(quiet) {
         var note = String(b.querySelector('.tb-pb-note').value || '').trim();
         if (!hasProject && !hasCode && !note) continue;
         var key = !hasProject ? 'timebok_req_project' : !hasCode ? 'timebok_req_code' : null;
+        // Klokke-koder: timer krever start OG slutt (Arbeidstilsynet). Gjelder eldre dager der bare timer
+        // er ført, og en halvferdig tid. Et tomt kort (ingenting ført) stoppes ikke.
+        if (!key) b.querySelectorAll('.tb-card-clock').forEach(function (c) {
+            if (key) return;
+            var st = _tbTimeVal(c.querySelector('.tb-c-start')), en = _tbTimeVal(c.querySelector('.tb-c-end'));
+            var hv = parseLocaleNum(c.querySelector('.tb-c-val').value);
+            if ((!isNaN(hv) && hv > 0 && (!st || !en)) || (!!st !== !!en)) key = 'timebok_req_time';
+        });
         if (!key) continue;
         if (quiet) return false;   // automatisk lagring: ingen melding, bare ikke lagre
         if (b.classList.contains('collapsed')) _timebokToggleBlock(b.querySelector('.timebok-pb-head'));

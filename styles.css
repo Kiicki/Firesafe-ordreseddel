@@ -14795,17 +14795,19 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
    stedet for at lista rullet → Fredag–Annet ble kuttet bort og kunne ikke nås (29-11-2026). Delene i lista
    krymper aldri; det er lista som ruller. */
 #dag-timer-modal-list > * { flex-shrink: 0; }
-/* Timebok klokke-kort: ÉN rad (start–slutt · lunsj · timer), trykk = klokke-vinduet (29-11-2026). */
+/* Timebok klokke-kort: fire kolonner med overskrift (som Reisegodtgjørelse); alle åpner klokke-vinduet (29-11-2026). */
 .tb-card-clock .tb-clock-data[hidden] { display: none; }
-.tb-card-clock .tb-clock-sum {
-    grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
-    text-align: left; cursor: pointer; font: inherit; font-size: 15px; color: #1c1c1e;
-}
-.tb-card-clock .tb-clock-sum-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
-.tb-card-clock .tb-clock-sum-text b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.tb-card-clock .tb-clock-sum-text .dt-sep { margin: 0 7px; color: #c4c4c9; }
-.tb-card-clock .tb-clock-sum .fakturaadresse-chevron { flex-shrink: 0; color: #c4c4c9; font-size: 18px; }
-.tb-card-clock .tb-clock-sum.empty .tb-clock-sum-text { color: #E8501A; font-weight: 500; text-align: center; }
-.tb-card-clock .tb-clock-sum.empty .fakturaadresse-chevron { display: none; }
-.tb-card-clock .tb-clock-sum { justify-content: flex-start; }
-.tb-card-clock .tb-clock-sum:not(.empty) .tb-clock-sum-text { text-align: left; }
+.tb-card-clock .tb-clock-cell { cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tb-card-clock .tb-clock-cell.empty { color: #a0a0a8; }
+/* Klokka: Timer er RESULTAT (ikke et felt) — grå innfelt flate, ingen ramme/markør (29-11-2026). */
+#timebok-clock-popup .tb-clock-tl .tb-clock-hours-field.tb-clock-hours--result { background: var(--inset-bg, #f2f2f5); border-color: transparent; box-shadow: none; cursor: default; }
+#timebok-clock-popup .tb-clock-hours--result input { caret-color: transparent; pointer-events: none; }
+/* Arbeidstid: felt skrives direkte (markør), ⏱ i fast kolonne ved dagnavnet. */
+.dag-timer-input-wrap--col .dag-timer-modal-input { cursor: text; caret-color: auto; }
+.dag-timer-input-wrap--col { cursor: text; }
+/* Timebok klokke-kort: alle fire ruter samme skrift (Timer er et ekte felt, de tre andre knapper). */
+.tb-card-clock .tb-clock-cell, .tb-card-clock .tb-c-val { font-size: 15px; font-weight: 400; color: #1c1c1e; text-align: center; }
+.tb-card-clock .tb-clock-cell.empty { color: #a0a0a8; }
+/* Eksport: Plan · Område · Merknad · Arbeidstid i to kolonner — verdiene starter på samme sted (29-11-2026). */
+.work-line-meta { display: grid; grid-template-columns: fit-content(45%) 1fr; column-gap: 6px; white-space: normal; }
+.work-line-meta > strong { white-space: normal; }
