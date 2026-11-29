@@ -1000,6 +1000,77 @@ function _draftsFirst(forms) {
         .sort(function (a, b) { return ((a.f && a.f._isSent) ? 1 : 0) - ((b.f && b.f._isSent) ? 1 : 0) || a.i - b.i; })
         .map(function (x) { return x.f; });
 }
+// === EKSAKT ANTALL I LISTENE (Alle · Lagret · Sendt) ===
+// Lista laster 50 skjema pr. side, så antallet lastet ≠ antallet som finnes. Det eksakte tallet hentes
+// med en tellespørring (Firestore «count», 1 lesing pr. 1000 skjema) via REST — compat-SDK-en (10.7)
+// har ikke count(). Svaret huskes i localStorage pr. bruker (uid i verdien, så et bytte av bruker
+// aldri viser en annens tall). Har en gruppe færre enn 50 lastet, er den komplett → tallet er det lastede.
+var _LIST_COUNT_COLS = { 'saved-list': ['forms', 'archive'], 'kappe-list': ['kappeforms', 'kappeArchive'], 'kvittering-list': ['kvitteringer', 'kvitteringArchive'] };
+var _LIST_COUNT_KEY = 'firesafe_list_counts';
+var _listCountBusy = {};
+function _listCountCache() {
+    try {
+        var o = JSON.parse(localStorage.getItem(_LIST_COUNT_KEY) || 'null');
+        var uid = (typeof currentUser !== 'undefined' && currentUser && currentUser.uid) || null;
+        // Før innloggingen er klar (currentUser null) gjelder sist kjente bruker sine tall.
+        if (o && o.lists && (!uid || o.uid === uid)) return o;
+    } catch (e) {}
+    return null;
+}
+function _listCountShown(listId, key, loaded) {
+    if (loaded < 50) return loaded;   // hele gruppa er lastet → eksakt
+    var c = _listCountCache(), v = c && c.lists[listId] && c.lists[listId][key];
+    return (typeof v === 'number' && v >= loaded) ? v : loaded;
+}
+function _listCountsApply(listId) {
+    var listEl = document.getElementById(listId);
+    if (!listEl) return;
+    var seg = listEl.querySelector(':scope > .list-status-seg');
+    if (!seg) return;
+    var items = Array.prototype.filter.call(listEl.querySelectorAll('.saved-item'), function (el) { return !!el._formData; });
+    var se = items.filter(function (el) { return el._formData._isSent; }).length;
+    var dr = _listCountShown(listId, 'lagret', items.length - se), sn = _listCountShown(listId, 'sendt', se);
+    var set = function (k, n) { var el = seg.querySelector('[data-count="' + k + '"]'); if (el && el.textContent !== String(n)) el.textContent = n; };
+    set('lagret', dr); set('sendt', sn); set('alle', dr + sn);
+}
+function _listCountsFetch(listId, loadedDrafts, loadedSent) {
+    var cols = _LIST_COUNT_COLS[listId];
+    if (!cols || (loadedDrafts < 50 && loadedSent < 50)) return;   // ingen gruppe er avkortet
+    if (typeof currentUser === 'undefined' || !currentUser || currentUser.uid === 'dev-local' || !currentUser.getIdToken) return;
+    if (typeof firebaseConfig === 'undefined' || !firebaseConfig.projectId) return;
+    var now = Date.now();
+    if (_listCountBusy[listId] && now - _listCountBusy[listId] < 3000) return;
+    _listCountBusy[listId] = now;
+    var uid = currentUser.uid;
+    var run = function () {
+        return currentUser.getIdToken().then(function (tok) {
+            var url = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(firebaseConfig.projectId) +
+                '/databases/(default)/documents/users/' + encodeURIComponent(uid) + ':runAggregationQuery';
+            return Promise.all(cols.map(function (col) {
+                return fetch(url, {
+                    method: 'POST', headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: col }] }, aggregations: [{ alias: 'n', count: {} }] } })
+                }).then(function (r) { if (!r.ok) throw new Error('count ' + r.status); return r.json(); }).then(function (j) {
+                    var f = j && j[0] && j[0].result && j[0].result.aggregateFields && j[0].result.aggregateFields.n;
+                    var n = f ? parseInt(f.integerValue, 10) : NaN;
+                    if (isNaN(n)) throw new Error('count: tomt svar');
+                    return n;
+                });
+            }));
+        }).then(function (ns) {
+            if (!currentUser || currentUser.uid !== uid) return;
+            var c = _listCountCache() || {};
+            if (c.uid !== uid) c = { uid: uid, lists: {} };
+            c.uid = uid; c.lists = c.lists || {};
+            c.lists[listId] = { lagret: ns[0], sendt: ns[1] };
+            try { localStorage.setItem(_LIST_COUNT_KEY, JSON.stringify(c)); } catch (e) {}
+            _listCountsApply(listId);
+        }).catch(function (e) { console.warn('Antall i lista:', e && e.message); });
+    };
+    // Etter ventende lagringer/slettinger, så tallet tar dem med.
+    if (typeof _pendingFirestoreOps !== 'undefined' && _pendingFirestoreOps && _pendingFirestoreOps.then) _pendingFirestoreOps.then(run, run);
+    else run();
+}
 function _listGroupStatus(listEl, hasMore) {
     if (!listEl) return;
     var items = Array.prototype.filter.call(listEl.children, function (el) { return el.classList.contains('saved-item'); });
@@ -1010,15 +1081,22 @@ function _listGroupStatus(listEl, hasMore) {
     var sent = items.filter(function (el) { return el._formData && el._formData._isSent; });
     var more = listEl.querySelector(':scope > .load-more-btn');
     var tab = _listTabGet(listEl.id);
-    var cnt = function (n, plus) { return ' <span class="list-group-count">' + n + (plus ? '+' : '') + '</span>'; };
+    // Tallene = HELE antallet (ikke bare det som er lastet inn). Lista henter 50 om gangen; før stod
+    // det «50+» når det fantes flere, og «+» kom først etter innhentingen (bruker 29-11-2026: «hva
+    // betyr den "+" … det står først alle 61 og så alle 61+»). Nå: eksakt antall fra serveren
+    // (_listCountsFetch), husket på enheten så tallet står riktig med en gang ved oppdatering.
+    var nDr = _listCountShown(listEl.id, 'lagret', drafts.length);
+    var nSe = _listCountShown(listEl.id, 'sendt', sent.length);
+    var cnt = function (k, n) { return ' <span class="list-group-count" data-count="' + k + '">' + n + '</span>'; };
     if (!searching) {
         var seg = document.createElement('div');
         seg.className = 'tb-seg list-status-seg';
         seg.innerHTML =
-            '<button type="button" class="tb-seg-btn' + (tab === 'alle' ? ' active' : '') + '" onclick="_listSetTab(this,\'alle\')">' + escapeHtml(t('list_all')) + cnt(drafts.length + sent.length, hasMore) + '</button>' +
-            '<button type="button" class="tb-seg-btn' + (tab === 'lagret' ? ' active' : '') + '" onclick="_listSetTab(this,\'lagret\')">' + escapeHtml(t('status_lagret')) + cnt(drafts.length) + '</button>' +
-            '<button type="button" class="tb-seg-btn' + (tab === 'sendt' ? ' active' : '') + '" onclick="_listSetTab(this,\'sendt\')">' + escapeHtml(t('status_sendt')) + cnt(sent.length, hasMore) + '</button>';
+            '<button type="button" class="tb-seg-btn' + (tab === 'alle' ? ' active' : '') + '" onclick="_listSetTab(this,\'alle\')">' + escapeHtml(t('list_all')) + cnt('alle', nDr + nSe) + '</button>' +
+            '<button type="button" class="tb-seg-btn' + (tab === 'lagret' ? ' active' : '') + '" onclick="_listSetTab(this,\'lagret\')">' + escapeHtml(t('status_lagret')) + cnt('lagret', nDr) + '</button>' +
+            '<button type="button" class="tb-seg-btn' + (tab === 'sendt' ? ' active' : '') + '" onclick="_listSetTab(this,\'sendt\')">' + escapeHtml(t('status_sendt')) + cnt('sendt', nSe) + '</button>';
         listEl.insertBefore(seg, listEl.firstChild);
+        _listCountsFetch(listEl.id, drafts.length, sent.length);
     }
     var mk = function (key, list) {
         if (searching && !list.length) return;
