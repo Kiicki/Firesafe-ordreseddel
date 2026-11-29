@@ -25545,10 +25545,10 @@ function buildKappeExportTable() {
             if (!isNaN(pAnt) && pAnt > 0 && !isNaN(pLmm) && !isNaN(pWmm) && pLmm > 0 && pWmm > 0) {
                 var pM2 = pAnt * (pLmm / 1000) * (pWmm / 1000);
                 pM2Html = fmtNum(pM2.toFixed(2));
-                pVeilHtml = fmtNum((pM2 * 1.10).toFixed(2));
+                pVeilHtml = fmtNum((pM2 * getKappeSvinnFactor()).toFixed(2));
                 // Hele plater teller med i plate-gruppens SUM.
                 _plateWholeM2 += pM2;
-                _plateWholeVeil += pM2 * 1.10;
+                _plateWholeVeil += pM2 * getKappeSvinnFactor();
             }
             productRows +=
                 '<tr>' +
@@ -25603,11 +25603,11 @@ function buildKappeExportTable() {
                 var pieces2Stabel = 2 * Math.ceil(o.antallStk / 2);
                 var orientM2 = pieces2Stabel * o.stripLengde * breddeM;
                 totaltHtml += '<div class="ke-wn630-row">' + fmtNum(orientM2.toFixed(2)) + '</div>';
-                veilHtml += '<div class="ke-wn630-row">' + fmtNum((orientM2 * 1.10).toFixed(2)) + '</div>';
+                veilHtml += '<div class="ke-wn630-row">' + fmtNum((orientM2 * getKappeSvinnFactor()).toFixed(2)) + '</div>';
                 var langsKey = o.kuttLangsMm;
                 if (!_lineSums[langsKey]) _lineSums[langsKey] = { m2: 0, veil: 0, langs: langsKey };
                 _lineSums[langsKey].m2 += orientM2;
-                _lineSums[langsKey].veil += orientM2 * 1.10;
+                _lineSums[langsKey].veil += orientM2 * getKappeSvinnFactor();
                 _anyCut = true;
             }
         }
@@ -25684,7 +25684,7 @@ function buildKappeExportTable() {
                     '<th>Løpemeter</th>' +
                     '<th>WN630</th>' +
                     '<th>Totalt m²</th>' +
-                    '<th>Veil. m²<br>(+10% svinn)</th>' +
+                    '<th>Veil. m²<br>(+' + escapeHtml(formatQty(getKappeSvinnPct())) + '% svinn)</th>' +
                 '</tr>' +
             '</thead>' +
             '<tbody>' + productRows + '</tbody>' +
@@ -27089,8 +27089,28 @@ function renderRoundingSettings() {
                 '<select id="round-' + k + '" class="set-field-select" data-kind="' + k + '" onchange="_saveRoundingFromUi(this)">' + opts + '</select>' +
             '</div>';
     }).join('');
+    var sv = getKappeSvinnPct();
+    var area = 1.2 * getKappeSvinnFactor();   // eksempel: én plate 1200×1000 = 1,2 m²
     host.innerHTML = '<div class="set-card">' + rows + '</div>' +
-        '<p class="round-note">' + escapeHtml(t('round_note')) + '</p>';
+        '<p class="round-note">' + escapeHtml(t('round_note')) + '</p>' +
+        '<div class="set-section-title round-sec">' + escapeHtml(t('round_svinn_title')) + '</div>' +
+        '<div class="set-card"><div class="set-field-row round-row">' +
+            '<label for="round-svinnIso" class="set-field-label"><span class="round-title">' + escapeHtml(t('round_svinn_iso')) + '</span>' +
+            '<span class="set-desc round-desc">' + escapeHtml(t('round_svinn_iso_desc', formatQty(Math.round(area * 100) / 100))) + '</span></label>' +
+            '<span class="round-pct"><input type="text" id="round-svinnIso" class="set-field-input" inputmode="decimal" value="' + escapeHtml(formatQty(sv)) + '" onchange="_saveSvinnFromUi(this)"><span>%</span></span>' +
+        '</div></div>';
+}
+function _saveSvinnFromUi(inp) {
+    if (!isAdmin) return;
+    var v = parseFloat(String(inp.value || '').replace(',', '.'));
+    if (isNaN(v) || v < 0 || v > 100) { renderRoundingSettings(); return; }
+    var r = getQtyRounding();
+    r.svinnIso = v;
+    safeSetItem(ROUNDING_SHARED_KEY, JSON.stringify(r));
+    renderRoundingSettings();
+    if (_admDev() || !db || !currentUser) return;
+    _fsSettings('rounding').set(Object.assign({}, r, { updatedBy: currentUser.email || '' }))
+        .catch(function () { showNotificationModal(t('adm_save_error'), false); });
 }
 function _saveRoundingFromUi(sel) {
     if (!isAdmin) return;

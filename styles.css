@@ -14836,3 +14836,6 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
 #adm-rounding .round-row .set-field-select { flex: 0 0 auto; width: 92px; }
 #adm-rounding .round-note { margin: 10px 4px 0; font-size: 12.5px; line-height: 1.4; color: var(--text-2, #8a8a8e); }
 #adm-rounding .round-desc { white-space: normal; overflow: visible; text-overflow: clip; }
+#adm-rounding .round-sec { margin-top: 18px; }
+#adm-rounding .round-pct { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; font-size: 15px; color: var(--text-2, #8a8a8e); }
+#adm-rounding .round-pct .set-field-input { width: 64px; text-align: right; }

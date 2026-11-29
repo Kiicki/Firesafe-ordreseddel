@@ -1448,9 +1448,11 @@ function formatKappePlateCount(value) {
     return formatQty(value);   // kvarte plater: «2,25» (toFixed(1) ga «2,3»)
 }
 
-// Svinn-påslag på kappe-isolasjon i m² (ordreseddel/servicebil). 10% på toppen
-// av plate-arealet — samme svinn-prinsipp som kappeskjemaets "Veil. m²"-kolonne.
-var KAPPE_M2_SVINN_FACTOR = 1.10;
+// Svinn-påslag på isolasjon i m² (ordreseddel/servicebil OG kappeskjemaets «Veil. m²»). Stilles i
+// Admin › Avrunding og svinn (bruker 29-11-2026: «det burde være et valg i innstillinger»), standard 10 %.
+// Ligger i samme firmadokument som avrundingen (settings/rounding, nøkkel svinnIso = prosent).
+function getKappeSvinnPct() { var v = getQtyRounding().svinnIso; return (typeof v === 'number' && v >= 0) ? v : 10; }
+function getKappeSvinnFactor() { return 1 + getKappeSvinnPct() / 100; }
 
 // Materialforbruk i m² for kappe-isolasjon: antall plater × plate-areal × svinn-påslag.
 // Gjelder begge moduser (kapp/bredde og hele plater) siden begge sender plateCount hit.
@@ -1461,7 +1463,7 @@ function calcKappeAreaM2(material, plateCount) {
     var pW = material && material.plate ? parseFloat(String(material.plate.width || '').replace(',', '.')) : 0;
     if (!pL || pL <= 0) pL = KAPPE_DEFAULT_PLATE.lengde;
     if (!pW || pW <= 0) pW = KAPPE_DEFAULT_PLATE.bredde;
-    return plateCount * (pL * pW) / 1000000 * KAPPE_M2_SVINN_FACTOR;
+    return plateCount * (pL * pW) / 1000000 * getKappeSvinnFactor();
 }
 
 // Formaterer m²-verdi: én desimal, norsk komma. "16,2".
@@ -3587,7 +3589,7 @@ function formatQty(value) {
 // eksport runder i tillegg som sikring (eldre skjemaer). Ny type mengde → ny nøkkel her + rad i
 // renderRoundingSettings + lang.js (round_kind_*).
 const ROUNDING_SHARED_KEY = 'firesafe_rounding_shared';
-var QTY_ROUNDING_DEFAULTS = { standard: 0.25, spec: 0.25, meter: 0.1, isolasjon: 0.25, festemidler: 0.25, timer: 0 };
+var QTY_ROUNDING_DEFAULTS = { standard: 0.25, spec: 0.25, meter: 0.1, isolasjon: 0.25, festemidler: 0.25, timer: 0, svinnIso: 10 };   // svinnIso = % (ikke et steg)
 var QTY_ROUNDING_STEPS = [0, 0.1, 0.25, 0.5, 1];
 function getQtyRounding() {
     var out = Object.assign({}, QTY_ROUNDING_DEFAULTS);
@@ -6936,44 +6938,18 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
     // Dato-feltet øverst, og «uke 13» på hver linje gjorde etikettene lange og ujevne. (Før: alltid med.)
     var fw = Array.isArray(fallbackWeeks) ? fallbackWeeks : [];
     var multiWeek = function (n) { return n > 1 || fw.length > 1; };
-    if (timerHasPersons(timer)) {
-        var pOut = [];
-        var weekOrder = [], weekSeen = {};
-        timer.personer.forEach(function(p) {
-            Object.keys((p && p.uker) || {}).forEach(function(w) {
-                if (weekSeen[w]) return;
-                weekSeen[w] = true;
-                weekOrder.push(w);
-            });
-        });
-        // Tom nøkkel («ukjent uke») først, deretter ukenummer stigende.
-        weekOrder.sort(function(a, b) {
-            if (!a) return -1;
-            if (!b) return 1;
-            return Number(a) - Number(b);
-        });
-        weekOrder.forEach(function(w) {
-            timer.personer.forEach(function(p) {
-                OT_TYPES.forEach(function(ot) {
-                    var parts = bygg(((p && p.uker) || {})[w] || {}, ot);
-                    if (!parts.length) return;
-                    var navn = timerEntryLabel(p);
-                    var lbl;
-                    var wShow = w && multiWeek(weekOrder.length) ? w : '';
-                    // Typen står ALLTID med (29-11-2026, bruker: «nå som jeg har 2 personer så står det bare
-                    // "asd:" … arbeidstid nevnes ikke»): «asd · Arbeidstid:» / «asd · Overtid 50%:». Etikett-
-                    // kolonnen i eksporten bryter lange etiketter, så plass er ikke lenger grunn til å utelate den.
-                    var typ = ot ? otName(ot) : t('order_days');
-                    if (navn && wShow) lbl = 'Uke ' + wShow + ' \u00b7 ' + navn + ' \u00b7 ' + typ + ': ';
-                    else if (navn) lbl = navn + ' \u00b7 ' + typ + ': ';
-                    else lbl = (ot ? otName(ot) : t('order_days')) + (wShow ? ' uke ' + wShow : '') + ': ';
-                    pOut.push({ label: lbl, value: parts.join(' \u00b7 ') });
-                });
-            });
-        });
-        if (pOut.length) return pOut;
-    }
-
+    // INGEN MONTØRNAVN I EKSPORTEN (bruker 29-11-2026: «det viktige er at totale timer registreres …
+    // montører står øverst … dette tar bare ekstremt mye plass»). Timene slås sammen for alle montørene
+    // (.uker = sum pr. uke på tvers av montører), ÉN linje pr. type. Fordelingen pr. montør finnes
+    // fortsatt i appen (Arbeidstid-vinduet, «Ført uke»). Før: én linje pr. (uke, montør, type).
+    // En linje som bare er «Uspesifisert Nt» gjentar totalraden nederst → droppes når skjemaet gjelder
+    // ÉN uke (med flere uker viser den hvordan timene fordeler seg på ukene, og blir stående).
+    var keep = function (parts, nWeeks) {
+        if (!parts.length) return false;
+        if (multiWeek(nWeeks)) return true;
+        var other = t('timer_overview_other') + ' ';
+        return parts.some(function (x) { return x.indexOf(other) !== 0; });
+    };
     var uker = (timer.uker && typeof timer.uker === 'object')
         ? Object.keys(timer.uker).sort(function(a, b) { return Number(a) - Number(b); })
         : [];
@@ -6982,10 +6958,10 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
         uker.forEach(function(w) {
             OT_TYPES.forEach(function(ot) {
                 var parts = bygg(timer.uker[w] || {}, ot);
-                if (parts.length) out.push({ label: (ot ? otName(ot) : t('order_days')) + (multiWeek(uker.length) ? ' uke ' + w : '') + ': ', value: parts.join(' \u00b7 ') });
+                if (keep(parts, uker.length)) out.push({ label: (multiWeek(uker.length) ? 'Uke ' + w + ' \u00b7 ' : '') + (ot ? otName(ot) : t('order_days')) + ': ', value: parts.join(' \u00b7 ') });
             });
         });
-        if (out.length) return out;
+        return out;   // fordelt på uker: ferdig (tom = bare uspesifiserte timer → totalraden sier alt)
     }
     // Ingen uke-fordeling (data lagret før uke-oppdelingen). Dekker skjemaet
     // bare ÉN uke, vet vi likevel hvilken timene hører til — se soleWeekOf.
@@ -6993,7 +6969,7 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
     var res = [];
     OT_TYPES.forEach(function(ot) {
         var flat = bygg(timer, ot);
-        if (flat.length) res.push({ label: (ot ? otName(ot) : t('order_days')) + ': ', value: flat.join(' \u00b7 ') });
+        if (keep(flat, 1)) res.push({ label: (ot ? otName(ot) : t('order_days')) + ': ', value: flat.join(' \u00b7 ') });
     });
     return res;
 }
