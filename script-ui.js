@@ -566,6 +566,10 @@ function closeAllModals() {
     document.body.classList.remove('template-modal-open', 'saved-modal-open', 'settings-modal-open', 'settings-subpage-open', 'service-view-open', 'kappe-view-open', 'kvittering-view-open', 'calculator-modal-open', 'timebok-view-open', 'sjekkliste-view-open', 'docs-modal-open');
     if (typeof _docsCloseViewer === 'function' && document.body.classList.contains('doc-viewer-open')) _docsCloseViewer();
     if (typeof _docsSelExit === 'function') _docsSelExit(true);
+    // Merking i skjemalistene avsluttes ved ALLE sidebytter — også telefonens/nettleserens tilbake (sveip). Før
+    // ble den bare avsluttet av appens tilbakeknapp (navigateBack/_navBack), så sveip tilbake til Hjem lot
+    // merke-linja (Velg alle · Merk som · 👁 ⤓ ⤴) bli stående over verktøylinja (29-11-2026).
+    if (typeof _selectMode !== 'undefined' && _selectMode && typeof toggleSelectMode === 'function') toggleSelectMode();
     // Servicebil-inntak/uttak-modus + picker-overlay må også lukkes —
     // ellers blir picker-overlay synlig over hjem/lagrede når brukeren
     // navigerer vekk fra Servicebil Inntak via toolbar (Hjem etc.).
