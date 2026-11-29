@@ -7876,7 +7876,11 @@ function _renderDagTimerDayRows() {
         clkBtn.className = 'dag-timer-clock-btn';
         clkBtn.setAttribute('aria-label', t('dag_timer_clock_btn'));
         clkBtn.innerHTML = _DT_CLOCK_SVG;
-        clkBtn.addEventListener('click', function (e) {
+        // Hele dagnavnet (navn + ⏱) åpner klokka — stort trykkområde (bruker 29-11-2026). ⏱ står i en fast
+        // kolonne rett før Ord., så ikonene står på linje uansett hvor langt dagnavnet er.
+        label.classList.add('dag-timer-name-btn');
+        label.setAttribute('role', 'button');
+        label.addEventListener('click', function (e) {
             e.preventDefault(); e.stopPropagation();
             var inps = top.querySelectorAll('.dag-timer-modal-input');
             var pick = Array.prototype.find.call(inps, function (x) { return x.parentNode.classList.contains('has-clock'); }) || inps[0];

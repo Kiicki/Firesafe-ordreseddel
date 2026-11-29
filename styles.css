@@ -14783,3 +14783,7 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
 #timebok-clock-popup .tb-clock-tl .tb-clock-hours-box { flex: 1; border: none; box-shadow: none !important; padding: 0; background: none; align-items: baseline; }
 #timebok-clock-popup .tb-clock-tl .tb-clock-hours-box input { font-size: 18px; }
 #timebok-clock-popup .tb-clock-sheet > .spec-popup-buttons { margin-top: 12px; }
+/* ⏱ i fast kolonne (høyre kant av dagnavn-kolonnen), og hele navnet er trykkbart (29-11-2026). */
+#dag-timer-day-rows .dag-timer-name-btn { cursor: pointer; align-self: stretch; margin: -4px 0; padding: 4px 0; border-radius: 8px; -webkit-tap-highlight-color: transparent; }
+#dag-timer-day-rows .dag-timer-name-btn:active { background: rgba(0,0,0,.05); }
+#dag-timer-day-rows .dag-timer-name-btn .dag-timer-clock-btn { margin: 0 0 0 auto; pointer-events: none; }
