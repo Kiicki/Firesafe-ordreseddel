@@ -14533,7 +14533,10 @@ body.doc-viewer-open #action-popup, body.doc-viewer-open #confirm-modal, body.do
 .header-icon-btn.active { color: #E8501A; background: rgba(232, 80, 26, 0.16); }
 .header-add-btn { color: #E8501A; }
 #sjekkliste-header .header-add-btn { margin-left: auto; }
-body.bulk-select-active #saved-new-btn { display: none; }
+/* Under merking: «+» blir usynlig men BEHOLDER plassen, så ☑ står i ro der du trykket (29-11-2026, bruker: «marker
+   knappen skal beholde sin posisjon … vil også forhindre at vi trykker "+" om vi skulle dobbelklikke»). Før: display:none
+   → ☑ hoppet til høyre, rett under fingeren der «+» hadde stått. Samme i Dokumenter (.header-add-btn--held). */
+body.bulk-select-active #saved-new-btn, .header-add-btn--held { visibility: hidden; pointer-events: none; }
 
 /* Rader: samme tekst som Dokumenter (.set-title / .set-desc). */
 #saved-list .saved-item-row1, #service-list .saved-item-row1, #kappe-list .saved-item-row1, #kvittering-list .saved-item-row1,

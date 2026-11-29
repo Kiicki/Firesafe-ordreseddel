@@ -32184,6 +32184,7 @@ function _docsSelExit(silent) {
     _docsSel = null;
     document.body.classList.remove('docs-select-active');
     var m = document.getElementById('docs-modal'); if (m) m.classList.remove('docs-select');
+    var hf = document.getElementById('docs-fab'); if (hf) hf.classList.remove('header-add-btn--held');
     if (!silent) _docsRender(); else _docsSelHeader();
 }
 function docsSelToggle(id, el) {
@@ -32420,8 +32421,9 @@ function _docsRender() {
     }
     // «+» (ny mappe / last opp) — bare admin, og ikke på prosjekt-oversikten (velg prosjekt først).
     if (_docsSel && !_docsSelCanUse()) _docsSelExit(true);   // søk / annen visning → ut av valget
-    var showFab = admin && !(l.tab === 'proj' && !l.projectId) && !_docsSel;
-    if (fab) fab.style.display = showFab ? '' : 'none';
+    var showFab = admin && !(l.tab === 'proj' && !l.projectId);
+    // Under merking holdes plassen (usynlig), så ☑ ikke flytter seg under fingeren (som i Skjemaer).
+    if (fab) { fab.style.display = showFab ? '' : 'none'; fab.classList.toggle('header-add-btn--held', !!_docsSel); }
     var grid = _docsView().view === 'grid';
     var html = '';
     if (searching) {
