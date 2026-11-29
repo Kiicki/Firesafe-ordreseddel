@@ -3377,6 +3377,13 @@ button.tw-row:active { background: #ebebed; }
 div.tw-row { cursor: default; }
 .tw-section-title { margin: 6px 2px -2px; font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--text-2); }
 .tw-proj { margin: 2px 2px -4px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+/* Prosjekt + sum (29-11-2026): summen står rett over timetallene i kortet under (kortets padding 12 + ›-plass 12 + gap 10). */
+.tw-proj { display: flex; align-items: baseline; gap: 10px; padding-right: 32px; }
+.tw-proj-name { flex: 1; min-width: 0; }
+.tw-proj-h { flex-shrink: 0; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+/* «Ført uke»-kortet i skjemaet: hele uka (alle prosjekter) i en grå linje under, bare når det finnes andre prosjekter. */
+.timer-overview-chip .timer-chip-sub { display: block; margin-top: -5px; font-size: 12.5px; color: var(--text-2); padding-right: 22px; }
+.timer-overview-chip .timer-chip-sub[hidden] { display: none; }
 
 .timer-overview-empty {
     padding: 28px 8px;

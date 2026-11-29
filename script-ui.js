@@ -23438,7 +23438,12 @@ function _weekPersonData() {
         saved.sort(function (a, b) { return String(a.nr).localeCompare(String(b.nr), undefined, { numeric: true }); });
         rows = rows.concat(saved);
     }
-    return { uke: uke, rows: rows, total: _phList(total, me) };
+    // Pr. prosjekt (29-11-2026, bruker: «det står ingen steder totale timer for det prosjektet»): sum pr. prosjekt,
+    // og prosjektet i det ÅPNE skjemaet (curProj) for kortet i skjemaet.
+    var curProj = String(((document.getElementById('mobile-prosjektnavn') || {}).value) || '').trim();
+    var projSum = {};
+    rows.forEach(function (r) { var k = String(r.navn || '').trim(); projSum[k] = (projSum[k] || 0) + _phSum(r.persons); });
+    return { uke: uke, rows: rows, total: _phList(total, me), curProj: curProj, projSum: projSum, projCount: Object.keys(projSum).filter(function (k) { return projSum[k] > 0; }).length };
 }
 
 function updateTimerChip() {
@@ -23453,12 +23458,25 @@ function updateTimerChip() {
     }
     // Bare ÉN linje i skjemaet (bruker 27-11-2026: «ført uke er handy, men bare når du faktisk ser
     // etter det»): tittel · antall montører · sum ›. Lista pr. montør står i vinduet (trykk).
+    // Tallet til høyre = DETTE prosjektet (det skjemaet gjelder). Har uka timer på andre prosjekter også, står hele
+    // uka i en grå linje under (29-11-2026, bruker: «det står totale timer for denne uken som kan være flere prosjekter»).
+    var weekSum = _phSum(data.total);
+    var hasProj = !!data.curProj && data.projSum.hasOwnProperty(data.curProj);
+    var projH = hasProj ? data.projSum[data.curProj] : weekSum;
+    var others = hasProj && data.projCount > 1 && Math.abs(weekSum - projH) > 0.001;
     var sumEl = chip.querySelector('.timer-chip-sum');
-    if (sumEl) sumEl.textContent = _fmtHours(_phSum(data.total)) + ' t';
+    if (sumEl) sumEl.textContent = _fmtHours(projH) + ' t';
     var cntEl = chip.querySelector('.timer-chip-count');
-    if (cntEl) {
+    if (cntEl) cntEl.textContent = (hasProj && data.projCount > 1) ? '\u00b7 ' + t('timer_chip_this_proj') : '';
+    var subEl = chip.querySelector('.timer-chip-sub');
+    if (subEl) {
         var n = (data.total || []).length;
-        cntEl.textContent = n > 1 ? '\u00b7 ' + n + ' ' + t('timer_chip_montorer') : '';
+        subEl.textContent = others ? t('timer_chip_all_proj', _fmtHours(weekSum)) + (n > 1 ? ' \u00b7 ' + n + ' ' + t('timer_chip_montorer') : '') : '';
+        subEl.hidden = !others;
+    }
+    if (cntEl && !others && !(hasProj && data.projCount > 1)) {
+        var n2 = (data.total || []).length;
+        cntEl.textContent = n2 > 1 ? '\u00b7 ' + n2 + ' ' + t('timer_chip_montorer') : '';
     }
     if (valEl) { valEl.innerHTML = ''; valEl.hidden = true; }
 }
@@ -23512,11 +23530,15 @@ function openWeekTimerOverview() {
     head.className = 'tw-section-title';
     head.textContent = t('timer_week_orders');
     list.appendChild(head);
+    // Prosjektet du står i først (den åpne raden ligger alltid i det), så resten i nr-rekkefølge.
+    groups.sort(function (a, b) { var ac = a.rows.some(function (r) { return r.current; }), bc = b.rows.some(function (r) { return r.current; }); return ac === bc ? 0 : (ac ? -1 : 1); });
     groups.forEach(function (g) {
-        if (g.navn) {
+        if (g.navn || groups.length > 1) {
+            // Prosjektnavn + SUM for prosjektet (høyrejustert på linje med timene i kortet under).
             var ph = document.createElement('div');
             ph.className = 'tw-proj';
-            ph.textContent = g.navn;
+            var gs = g.rows.reduce(function (a, r) { return a + _phSum(r.persons); }, 0);
+            ph.innerHTML = '<span class="tw-proj-name">' + esc(g.navn || t('no_name')) + '</span><b class="tw-proj-h">' + fh(gs) + '</b>';
             list.appendChild(ph);
         }
         var card = document.createElement('div');
