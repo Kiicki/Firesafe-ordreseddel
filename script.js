@@ -6942,14 +6942,10 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
     // montører står øverst … dette tar bare ekstremt mye plass»). Timene slås sammen for alle montørene
     // (.uker = sum pr. uke på tvers av montører), ÉN linje pr. type. Fordelingen pr. montør finnes
     // fortsatt i appen (Arbeidstid-vinduet, «Ført uke»). Før: én linje pr. (uke, montør, type).
-    // En linje som bare er «Uspesifisert Nt» gjentar totalraden nederst → droppes når skjemaet gjelder
-    // ÉN uke (med flere uker viser den hvordan timene fordeler seg på ukene, og blir stående).
-    var keep = function (parts, nWeeks) {
-        if (!parts.length) return false;
-        if (multiWeek(nWeeks)) return true;
-        var other = t('timer_overview_other') + ' ';
-        return parts.some(function (x) { return x.indexOf(other) !== 0; });
-    };
+    // «Uspesifisert» vises som en hvilken som helst dag (bruker 29-11-2026: «om du viser dager så skal du
+    // også vise uspesifisert … for konsistens»). Prøvd og forkastet samme dag: å droppe en linje som bare var
+    // «Uspesifisert Nt» fordi den gjentok totalraden — da ble «Ma 5t» vist men «Uspesifisert 5t» ikke.
+    var keep = function (parts) { return parts.length > 0; };
     var uker = (timer.uker && typeof timer.uker === 'object')
         ? Object.keys(timer.uker).sort(function(a, b) { return Number(a) - Number(b); })
         : [];
