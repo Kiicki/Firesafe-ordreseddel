@@ -12628,7 +12628,7 @@ html:not(.dev-mode) .dev-only { display: none !important; }
 .tb-clock-tl .tb-clock-hours-box input { font-size: 20px; width: 100%; min-width: 0; }
 .tb-clock-tl > * { min-width: 0; }
 .tb-clock-tl .tb-clock-hours-box { min-width: 0; box-sizing: border-box; }
-.tb-wheels { --wh-h: clamp(180px, calc(100dvh - 330px), 324px);   /* 9 rader maks (var 13): klokka får plass under vinduet den åpnes fra — samme topp, ingen hopp (27-11-2026) */ display: flex; justify-content: space-around; gap: 8px; margin: 0 0 6px; padding-top: 8px; border-top: 1px solid #ececf0; }
+.tb-wheels { --wh-h: var(--wh-full, clamp(180px, calc(100dvh - 330px), 324px));   /* --wh-full: åpnet fra et annet vindu → like høy som det (_popupStackFill) */   /* 9 rader maks (var 13): klokka får plass under vinduet den åpnes fra — samme topp, ingen hopp (27-11-2026) */ display: flex; justify-content: space-around; gap: 8px; margin: 0 0 6px; padding-top: 8px; border-top: 1px solid #ececf0; }
 .tb-wheel-group { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .tb-wheel-cap { font-size: 13px; font-weight: 600; color: #1a1a1a; }
 .tb-wheel-pair { position: relative; display: flex; align-items: center; }

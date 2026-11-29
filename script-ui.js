@@ -6351,6 +6351,7 @@ function _popupStackSync() {
             _popupUnder(el, false);
             // Lukket: fjern «samme topp»-forankringen vi satte (neste åpning starter som vanlig).
             if (el._stackAnchored) { el._stackAnchored = false; if (typeof _clearPopupTopAnchor === 'function') _clearPopupTopAnchor(el.id); }
+            if (el._stackFilled) _popupStackFillReset(el);
             el._stackTop = 0;
             return;
         }
@@ -6420,9 +6421,56 @@ function _popupMemoNow() {
     var sh = best.querySelector(_POPUP_ANCHOR_SHEET);
     if (!sh || sh._kbdStyled) return;
     var r = sh.getBoundingClientRect();
-    if (r.height > 0 && r.width < (window.innerWidth || 1) * 0.95) _popupTopMemo = { el: best, top: r.top };
+    if (r.height > 0 && r.width < (window.innerWidth || 1) * 0.95) _popupTopMemo = { el: best, top: r.top, bottom: r.bottom };
 }
 document.addEventListener('pointerdown', _popupMemoNow, true);
+// ── SAMME STØRRELSE SOM FORELDEREN (29-11-2026) ──
+// Et vindu åpnet fra et annet får samme topp (over). Har det et verktøy som kan bruke mer plass
+// (klokkehjulene, [data-kbd-shrink]) eller en liste med mer innhold enn det som synes, VOKSER det
+// ned til forelderens bunn — ikke et mindre vindu med halve klokka (bruker 29-11-2026: «vi kan ikke
+// engang se hele urklokken så hvorfor kaste bort innhold for at popupen skal være mindre?»).
+// Korte vinduer uten skjult innhold (Legg til montør med få navn) strekkes ikke — ingen tomrom.
+// Bunnen går aldri forbi forelderens bunn eller skjermkanten (16 px).
+function _popupStackFill(bd, parentBottom) {
+    var sh = bd.querySelector(_POPUP_ANCHOR_SHEET);
+    if (!sh || sh._kbdStyled) return;
+    var limit = Math.min(parentBottom, (window.innerHeight || 0) - 16);
+    var extra = Math.floor(limit - sh.getBoundingClientRect().bottom);
+    if (extra < 4) return;
+    bd._stackFilled = true;
+    // 1) Verktøy som kan bli høyere (klokkehjulene): hele ekstraplassen.
+    sh.querySelectorAll('[data-kbd-shrink]').forEach(function (el) {
+        if (extra < 4) return;
+        var probe = el.querySelector('.tb-wheel') || el;
+        var cur = probe.offsetHeight || 0;
+        if (!cur) return;
+        el.style.setProperty('--wh-full', (cur + extra) + 'px');
+        extra = Math.floor(limit - sh.getBoundingClientRect().bottom);
+    });
+    // 2) Lister med skjult innhold: høyere, men aldri mer enn innholdet (ingen tomrom).
+    sh.querySelectorAll('*').forEach(function (el) {
+        if (extra < 4 || el.closest('[data-kbd-shrink]')) return;
+        var cs = getComputedStyle(el);
+        if (!/(auto|scroll)/.test(cs.overflowY)) return;
+        var hidden = el.scrollHeight - el.clientHeight;
+        if (hidden < 4 || el === sh) return;
+        var add = Math.min(extra, hidden);
+        el._fillMaxH = el.style.maxHeight;
+        el.style.setProperty('max-height', (el.clientHeight + add) + 'px');
+        el.style.setProperty('min-height', (el.clientHeight + add) + 'px');
+        el.setAttribute('data-stack-filled', '');
+        extra = Math.floor(limit - sh.getBoundingClientRect().bottom);
+    });
+}
+function _popupStackFillReset(bd) {
+    bd._stackFilled = false;
+    bd.querySelectorAll('[data-kbd-shrink]').forEach(function (el) { el.style.removeProperty('--wh-full'); });
+    bd.querySelectorAll('[data-stack-filled]').forEach(function (el) {
+        el.removeAttribute('data-stack-filled');
+        el.style.removeProperty('min-height');
+        if (el._fillMaxH) el.style.maxHeight = el._fillMaxH; else el.style.removeProperty('max-height');
+    });
+}
 function _popupStackAlign(topEl, isPage) {
     var sheetOf = function (el) { return el && el.querySelector(_POPUP_ANCHOR_SHEET); };
     if (!topEl || isPage(topEl)) { if (!topEl) _popupTopMemo = null; return; }
@@ -6435,12 +6483,13 @@ function _popupStackAlign(topEl, isPage) {
             var c = sheetOf(topEl);
             if (c) { c._preLift = 0; c.style.removeProperty('transform'); }   // ikke løft — samme topp som forrige
             _applyPopupTopAnchor(topEl.id, 0);
+            if (prev.bottom > 0) _popupStackFill(topEl, prev.bottom);
         }
     }
     var sh = sheetOf(topEl);
     if (sh && !sh._kbdStyled) {
         var r = sh.getBoundingClientRect();
-        if (r.height > 0) _popupTopMemo = { el: topEl, top: r.top };
+        if (r.height > 0) _popupTopMemo = { el: topEl, top: r.top, bottom: r.bottom };
     } else if (!prev || prev.el !== topEl) {
         _popupTopMemo = { el: topEl, top: prev && prev.el === topEl ? prev.top : 0 };
     }
