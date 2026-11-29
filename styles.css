@@ -14710,3 +14710,6 @@ html:not(.device-pc) :is(.spec-popup-sheet, .confirm-modal-content, .template-ed
 .dag-timer-display-text .dt-head { display: block; color: #8e8e93; font-weight: 600; overflow-wrap: anywhere; }
 .dag-timer-display-text .dt-head.dt-label-ot { color: #E8501A; }
 .dag-timer-display-text .dt-line + .dt-line { margin-top: 6px; }
+/* Mens du skriver (søk i materialvelgeren): «+ Nytt materiale» skjules så lista får plassen —
+   finner søket ingenting, står «+ Nytt materiale «…»» øverst i treffene (29-11-2026). */
+body.keyboard-open #picker-overlay-foot, body.keyboard-focus #picker-overlay-foot { display: none; }

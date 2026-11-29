@@ -12713,6 +12713,11 @@ document.addEventListener('DOMContentLoaded', function() {
         // flex-start uten marg), og hoppet ned igjen så snart et felt fikk fokus.
         if (!content._kbdStyled) return;
         content._kbdStyled = false;
+        // Ingen glidning når tastaturet lukkes (bruker 29-11-2026: «det ser ut som at siden popper opp
+        // i fra venstre … flikkering … burde være naturlig at bare tastatur animasjon lukkes»). Arket
+        // har CSS-overgang på transform; uten dette animerte translateX(-50%) → 0 og vinduet gled inn
+        // fra venstre. Overgangen slås av til plasseringen er tilbake, og på igjen neste bilde.
+        content.style.setProperty('transition', 'none', 'important');
         content.style.removeProperty('position');
         content.style.removeProperty('left');
         content.style.removeProperty('right');
@@ -12722,7 +12727,8 @@ document.addEventListener('DOMContentLoaded', function() {
         content.style.removeProperty('overflow-y');
         content.style.removeProperty('margin');
         content.style.removeProperty('z-index');
-        content.style.removeProperty('transition');
+        void content.offsetHeight;   // ny plassering tegnes UTEN overgang
+        requestAnimationFrame(function () { if (!content._kbdStyled) content.style.removeProperty('transition'); });
         // `margin` (shorthand) over slettet også forankringens margin-top — sett
         // den tilbake (kan være oppdatert av _applyPopupTopAnchor mens tastaturet var åpent).
         if (content._kbdSavedMarginTop) content.style.marginTop = content._kbdSavedMarginTop;
@@ -13604,19 +13610,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!e.touches || !e.touches.length) return;
         if (!_kbdDismissArmed()) return;
         if (Math.abs(e.touches[0].clientY - _kbdTouchStartY) <= 12) return;
-        // Scroll inni en aktiv popups scrollbare område → behold tastaturet.
-        // Samme regel som tap-til-lukk-handleren (linje ~6911) bruker. Når en
-        // popup eier brukerens oppmerksomhet og hen scroller en intern liste
-        // (dag-timer-list, picker-resultater, iso-card-scroll), er det å
-        // lukke tastaturet en bug — brukeren bruker fortsatt input-feltet i
-        // popupen og trenger bare å bla i lista.
-        var tgt = e.target;
-        if (tgt && tgt.closest
-            && document.querySelector(_POPUP_ACTIVE_SELECTOR)
-            && _isPopupScrollTarget(tgt)) {
-            return;
-        }
-        // Ekte scroll-gest utenfor popup-scroll-context: blur én gang per
+        // ENDRET 29-11-2026: rulling lukker tastaturet OVERALT — også inne i vinduer (iPhone/Android-
+        // standard, «onDrag»). Bruker: «å finne et sted jeg kan trykke uten å trykke på en funksjon er
+        // vanskelig … om vi scroller nedover altså fingeren opp så skal tastatur lukkes». Erstatter
+        // regelen fra 10-2026 om at rulling i et vindu beholdt tastaturet.
+        // Ekte scroll-gest (> 12 px): blur én gang per
         // gest (ikke per frame — derfor lytter koden bevisst ikke på
         // visualViewport.scroll).
         _kbdScrollBlurred = true;
