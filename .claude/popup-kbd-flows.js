@@ -40,6 +40,9 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   await page.locator('#plan-popup-new-chip').click(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#plan-popup', 'Etasjer › Ny etasje'));   // «+ Ny» viser feltet (29-11-2026)
   await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(500);
   await page.locator('#plan-popup-omrade').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#plan-popup', 'Etasje og område › Område'));
+  // Område = flere linjer (29-11-2026): fire linjer med tastaturet oppe — vinduet ruller, OK synlig, ingenting kuttet.
+  await page.keyboard.type('H01,, H20: H31..'); for (const l of ['rom 2.14 mot trapperom og korridor øst', '- h05', 'Kontrollområde KO-3 ved heis']) { await page.keyboard.press('Enter'); await page.keyboard.type(l); } await page.waitForTimeout(700);
+  console.log(W + ' ' + await gap('#plan-popup', 'Område › 4 linjer') + ', felt ' + await page.evaluate(() => { const ta = document.getElementById('plan-popup-omrade'); const r = ta.getBoundingClientRect(); const ok = document.querySelector('#plan-popup .spec-popup-ok').getBoundingClientRect(); return Math.round(r.height) + ' px [' + Math.round(r.top) + '..' + Math.round(r.bottom) + ' / knapper ' + Math.round(ok.top) + ' / vv ' + visualViewport.height + '], ' + (r.bottom <= ok.top + 1 && r.top >= 0 ? 'synlig over knappene' : 'BAK KNAPPENE/UTENFOR') + ', ' + (ta.scrollHeight > ta.clientHeight + 2 ? 'KUTTET' : 'helt'); }));
   await page.evaluate(() => { document.activeElement.blur(); closePlanPicker(); }); await page.waitForTimeout(500);
   // produktvelger
   await page.evaluate(async () => { const dims = []; for (let i = 10; i <= 200; i += 5) dims.push(i + 'mm');

@@ -14721,6 +14721,9 @@ body.bulk-select-active #saved-new-btn { display: none; }
        og en tynn strek over som viser at innholdet fortsetter under. */
     box-shadow: 0 -1px 0 var(--divider, #e5e5ea), 0 24px 0 0 #fff;
 }
+/* Felt som vokser mens man skriver (Område, flere linjer): nettleseren holder skrivemerket synlig —
+   scroll-padding sørger for at det havner OVER den faste knapperaden, ikke bak den (29-11-2026). */
+.popup-kbd-scroll { scroll-padding-bottom: 76px; }
 /* Lister som ellers ville krympet til nesten ingenting når alt står igjen: minst ~4 rader. */
 .popup-kbd .kappe-picker-split { flex: none; height: 228px; }   /* fin høyde settes av _popupKbdSync ([data-kbd-fill]) */
 
@@ -14765,6 +14768,9 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
 #plan-popup .plan-popup-new-chip:active { background: #fff3ee; }
 #plan-popup .plan-popup-new-chip[hidden], #plan-popup .plan-popup-add[hidden] { display: none; }
 .plan-popup-omrade .plan-popup-add-input { flex: none; font-size: 16px; padding: 10px 12px; }
+/* Område = flere linjer (textarea som vokser, som Merknad) — ikke fast 42 px-høyde som «Ny etasje». */
+#plan-popup textarea.plan-popup-add-input { height: auto; min-height: 42px; line-height: 1.4; padding: 10px 12px; resize: none; overflow: hidden; display: block; width: 100%; }
+.mobile-order-plan-field .plan-display-text { white-space: normal; }
 .mobile-order-plan-field .plan-display-text .dt-sep { margin: 0 6px; color: #c4c4c9; }
 .tb-clock-tl--below { margin-top: 10px; }
 

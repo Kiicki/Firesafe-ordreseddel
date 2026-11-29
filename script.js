@@ -5921,7 +5921,7 @@ function _orderPlaceSync(card) {
     var btn = card.querySelector('.mobile-order-plan-field .mobile-plan-btn');
     if (!disp) return;
     var floors = _getCardPlans(card).join(', ');
-    var omr = String(card.getAttribute('data-omrade') || '').trim();
+    var omr = formatOmradeLabel(card.getAttribute('data-omrade'));
     disp.setAttribute('data-plan', floors);
     var txt = disp.querySelector('.plan-display-text');
     if (txt) txt.innerHTML = [floors ? escapeHtml(floors) : '', omr ? '<span class="plan-display-omrade">' + escapeHtml(omr) + '</span>' : ''].filter(Boolean).join('<span class="dt-sep">•</span>');
@@ -5945,6 +5945,8 @@ function openPlanPicker(displayEl) {
         _omrWrap.hidden = !_ordCard;
         var _omrInp = document.getElementById('plan-popup-omrade');
         if (_omrInp) _omrInp.value = _ordCard ? (_ordCard.getAttribute('data-omrade') || '') : '';
+        // Flere linjer (som Beskrivelse/Merknad): feltet vokser med teksten. Måles etter at vinduet vises.
+        if (_omrInp && _ordCard) requestAnimationFrame(function() { autoResizeTextarea(_omrInp); });
     }
     if (_ttl) _ttl.textContent = t(_ordCard ? 'order_plan_omrade' : 'plan_picker_title');
     document.getElementById('plan-popup').classList.add('active');
@@ -6770,6 +6772,28 @@ function formatUkeLabel(text) {
         i++;
     }
     return 'Uke ' + deler.join(', ');
+}
+
+// Område-feltet er fritekst (som Uke) og lagres slik montøren skrev det. Eksport og kortets
+// oppsummering viser det i ÉN fast form: «H01, H20, H31» — komma + mellomrom, samme skille som
+// Uke («Uke 13, 15») og Etasje («U2, 3»). Bruker 29-11-2026: «Skriver folk: H01,, H20: H31.. …
+// så skal eksport fikse det».
+//   Skilletegn: , ; : | linjeskift og punktum — men IKKE punktum mellom sifre («Rom 2.14»).
+//   Mellomrom skiller ikke («202 mot 201» er ett område). Tomme ledd, punktlister («- H01»),
+//   et «Område:» foran og like ledd fjernes. Kode-prefiks med små bokstaver blir store («h01» → «H01»).
+function formatOmradeLabel(text) {
+    var s = String(text == null ? '' : text).replace(/^\s*omr(?:å|aa)de\s*:?\s*/i, '');
+    s = s.replace(/(\d)\.(?=\d)/g, '$1\u0000');            // desimalpunktum beholdes
+    var seen = {};
+    return s.split(/[,;:|.\n\r]+/).map(function(part) {
+        var v = part.replace(/\u0000/g, '.').replace(/^[\s\-\u2013\u2022*\u00b7]+/, '').replace(/[\s\-\u2013]+$/, '').replace(/\s+/g, ' ');
+        v = v.replace(/(^|[\s(])([a-zæøå]{1,3})(?=\d)/g, function(_, pre, l) { return pre + l.toUpperCase(); });
+        return v ? v.charAt(0).toUpperCase() + v.slice(1) : '';
+    }).filter(function(v) {
+        var k = v.toLowerCase();
+        if (!v || seen[k]) return false;
+        seen[k] = true; return true;
+    }).join(', ');
 }
 
 // Arbeidstid-linjene til eksportens beskrivelses-blokk. Returnerer ÉN linje per
@@ -9214,7 +9238,7 @@ function buildDesktopWorkLines() {
             // (Plan · Område · Merknad · Arbeidstid · Overtid). Samme i PDF (_renderOrdreseddelInto).
             var metaItems = [];
             if (order.plan) metaItems.push({ label: 'Plan: ', value: order.plan });
-            if (order.omrade) metaItems.push({ label: 'Område: ', value: order.omrade });
+            if (formatOmradeLabel(order.omrade)) metaItems.push({ label: 'Område: ', value: formatOmradeLabel(order.omrade) });
             if (order.merknad) metaItems.push({ label: 'Merknad: ', value: order.merknad });
             arbMeta.forEach(function (m) { metaItems.push(m); });
             if (metaItems.length) {
@@ -9491,7 +9515,7 @@ function computeWorkRows(orders, minRows, weeks) {
             // Samme som HTML-eksporten: avsnitt → (tom linje) → Plan · Område · Merknad · Arbeidstid-linjene.
             var meta = [];
             if (order.plan) meta.push({ label: 'Plan: ', value: order.plan });
-            if (order.omrade) meta.push({ label: 'Område: ', value: order.omrade });
+            if (formatOmradeLabel(order.omrade)) meta.push({ label: 'Område: ', value: formatOmradeLabel(order.omrade) });
             if (order.merknad) meta.push({ label: 'Merknad: ', value: order.merknad });
             orderArbeidstidMeta(order, weeks).forEach(function(m) { meta.push(m); });
             rows.push({ kind: 'descblock', paragraphs: paragraphs, meta: meta });
