@@ -12677,6 +12677,28 @@ document.addEventListener('DOMContentLoaded', function() {
         return any;
     }
 
+    // Tastaturet lukkes (f.eks. ved rulling): vinduet GLIR fra der det sto over tastaturet til plassen
+    // sin, samtidig med tastaturet — ikke hopp (bruker 29-11-2026: «scroll, tastatur lukkes, ingen
+    // flikker … skal være ganske smooth»). Bruker CSS-egenskapen `translate` (uavhengig av transform,
+    // som forhåndsløftet/arkets egen overgang bruker), så bare den vertikale glidningen animeres.
+    function _popupKbdGlideBack(bd, content) {
+        var from = content._flipFrom;
+        content._flipFrom = null;
+        if (from == null || !bd.classList.contains('active')) return;
+        var d = Math.round(from - content.getBoundingClientRect().top);
+        if (Math.abs(d) < 3) return;
+        content.style.setProperty('translate', '0 ' + d + 'px');
+        requestAnimationFrame(function () {
+            if (content._kbdStyled) { content.style.removeProperty('translate'); return; }
+            content.style.setProperty('transition', 'translate 0.22s ease-out', 'important');
+            content.style.setProperty('translate', '0 0');
+            setTimeout(function () {
+                if (content._kbdStyled) return;
+                content.style.removeProperty('translate');
+                content.style.removeProperty('transition');
+            }, 260);
+        });
+    }
     // Se tastatur-grenen i _popupKbdSync. Høyden ligger i --wh-h.
     // SAMME REGEL SOM LISTENE (Isolasjon o.l.): det som krymper, FYLLER plassen ned til tastaturet,
     // så vinduet slutter mBot over tastaturet — ikke et tomt gap (bruker 28-11-2026: «hvorfor er det
@@ -12718,6 +12740,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // har CSS-overgang på transform; uten dette animerte translateX(-50%) → 0 og vinduet gled inn
         // fra venstre. Overgangen slås av til plasseringen er tilbake, og på igjen neste bilde.
         content.style.setProperty('transition', 'none', 'important');
+        // Husk hvor vinduet sto, så det kan GLI tilbake til plassen sin (se _popupKbdGlideBack).
+        content._flipFrom = content.getBoundingClientRect().top;
         content.style.removeProperty('position');
         content.style.removeProperty('left');
         content.style.removeProperty('right');
@@ -12832,6 +12856,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     // tastaturet er oppe: min-height VINNER over max-height i CSS, så vinduet
                     // ble høyere enn plassen over tastaturet → Avbryt/Velg bak tastaturet.
                     content._kbdSavedMinHeight = content.style.minHeight;
+                    content.style.removeProperty('translate');   // avbryt ev. glidning tilbake
                     content._kbdStyled = true;
                     content._preLiftApplied = false;
                 }
@@ -12899,6 +12924,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 _popupApplyPreLift(content);
                 // Bunnen skal aldri havne utenfor skjermen (se _fitPopupTopAnchor).
                 if (bd.classList.contains('active') && typeof _fitPopupTopAnchor === 'function') _fitPopupTopAnchor(bd);
+                _popupKbdGlideBack(bd, content);
             }
         });
     }
