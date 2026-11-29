@@ -14864,3 +14864,7 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
     .bulk-export-icon { padding: 7px 8px; }
     .bulk-mark-trigger::after { margin-left: 2px; }
 }
+
+/* Merke-linja: telleren står i tittelen («2 valgt») — plass til Vis + Last ned + Del (29-11-2026). */
+.bulk-action-bar .bulk-count { display: none; }
+.bulk-action-bar .bulk-buttons { margin-left: 0; flex: 1; justify-content: flex-end; }

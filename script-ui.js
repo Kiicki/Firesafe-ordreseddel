@@ -656,6 +656,7 @@ function _savedItemActionsHtml(hiddenButtonsHtml, leadingHtml) {
 // Åpne handlings-menyen for en lagret-rad (gjenbruker #action-popup).
 // Ikoner for de ekstra meny-valgene (Eksporter / Merk som).
 var _menuExportIcon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
+var _menuViewIcon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 var _menuShareIcon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
 var _menuMarkIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="12" r="8"/></svg>';
 
@@ -690,6 +691,8 @@ function showSavedItemMenu(savedItem) {
         opts.push({ icon: _menuMarkIcon, label: t('bulk_mark_btn'), onClick: function() { _showSingleStatusMenu(savedItem); } });
     }
     // «Eksporter» — alle faner. Åpner eksport-popup (last ned / del × PDF / PNG).
+    // «Vis» (forhåndsvisning uten å åpne skjemaet) først, så «Last ned» og «Del» hver for seg (29-11-2026).
+    if (form) opts.unshift({ icon: _menuViewIcon, label: t('btn_preview'), onClick: function() { closeActionPopup(); _previewListForms([form], tab); } });
     // «Last ned» og «Del» hver for seg (29-11-2026; før én «Eksport» med PDF/PNG-valg).
     if (form) {
         opts.push({ icon: _menuExportIcon, label: t('btn_download'), onClick: function() { closeActionPopup(); _singleFormExport(form, tab, false); } });
@@ -2391,7 +2394,12 @@ function closePreview() {
     _restoreScrollPositions(window._previewSavedScroll);
     window._previewSavedScroll = null;
 
-    if (window._servicePreviewActive) {
+    if (window._listPreviewActive) {
+        // «Vis» fra lista: ingen skjema-container ble flyttet; vis signer-knappen igjen.
+        window._listPreviewActive = false;
+        var lsb = document.querySelector('.preview-sign-btn');
+        if (lsb) lsb.style.display = '';
+    } else if (window._servicePreviewActive) {
         // Service preview cleanup
         var sc = document.getElementById('service-export-container');
         document.getElementById('service-view').appendChild(sc);
@@ -8843,6 +8851,12 @@ function updateSelectionUI() {
     var count = _selectedSet.size;
     var countEl = document.getElementById('bulk-count');
     if (countEl) countEl.textContent = count + ' ' + t('bulk_count_suffix');
+    // Telleren står i TITTELEN («2 valgt», som på telefonen), ikke i merke-linja — plass til Vis ⤓ ⤴
+    // (29-11-2026). Ingen valgt ennå: «Velg skjemaer».
+    var selTitle = document.getElementById('saved-modal-title');
+    if (selTitle && _selectMode) selTitle.textContent = count ? (count + ' ' + t('bulk_count_suffix')) : t('select_mode_title');
+    var viewBtn = document.getElementById('bulk-view-btn');
+    if (viewBtn) viewBtn.disabled = count === 0;
     ['bulk-download-btn', 'bulk-share-btn'].forEach(function (id) { var b = document.getElementById(id); if (b) b.disabled = count === 0; });
 
     // «Merk som»-menyen gjelder ALLE skjematyper: ordreseddel får 3 statuser,
@@ -25511,6 +25525,40 @@ function _actionMenuHtml(items) {
             '<span class="saved-item-menu-option-icon">' + o.icon + '</span><span>' + escapeHtml(o.label) + '</span></button>';
     }).join('') + '</div>';
 }
+// «Vis» fra lista (29-11-2026, bruker: «da er det lett å sjekke om alt stemmer før jeg sender»): samme
+// forhåndsvisning som «Vis» i skjemaet (PDF.js), uten å åpne skjemaet. Flere valgt = ÉN samlet PDF med alle
+// (samme bygger som «Samlet PDF»), så man blar gjennom alle. Signer-knappen skjules (skjemaet er ikke åpent).
+async function _previewListForms(forms, tab) {
+    if (!forms || !forms.length) return;
+    var loading = document.getElementById('loading');
+    if (loading) loading.classList.add('active');
+    try {
+        var pdf;
+        if (forms.length === 1) pdf = await _buildPdfForTab(forms[0], tab);
+        else {
+            _beginBulkRun();
+            try {
+                pdf = tab === 'kvittering' ? await buildKvitteringPdfDocMulti(forms) : tab === 'service' ? await _bulkBuildServicePDF() : (tab === 'kappe' ? await _bulkBuildKappePDF() : await _bulkBuildOwnPDF());
+            } finally { _endBulkRun(); }
+        }
+        if (!pdf) return;
+        window._listPreviewActive = true;
+        window._servicePreviewActive = false; window._kappePreviewActive = false;
+        var signBtn = document.querySelector('.preview-sign-btn');
+        if (signBtn) signBtn.style.display = 'none';
+        window._previewSavedScroll = _saveScrollPositions();
+        await _showPdfInPreview(pdf);
+    } catch (e) {
+        showNotificationModal(t('export_pdf_error') + (e && e.message ? e.message : e));
+    } finally {
+        if (loading) loading.classList.remove('active');
+    }
+}
+function bulkPreview() {
+    if (!_selectedSet.size) return;
+    _previewListForms(_getSelectedForms(), _selectTab || 'own');
+}
+window.bulkPreview = bulkPreview;
 function bulkAction(kind) {
     var n = _selectedSet.size;
     if (!n) return;
@@ -32175,6 +32223,7 @@ function _docsSelHeader() {
 function _docsSelBar() {
     var n = _docsSelIds().length, files = _docsSelFiles(), admin = !!_acc.admin;
     var c = document.getElementById('docs-bulk-count'); if (c) c.textContent = n + ' ' + t('bulk_count_suffix');
+    var ttl = document.getElementById('docs-title'); if (ttl && _docsSel) ttl.textContent = n ? (n + ' ' + t('bulk_count_suffix')) : t('docs_select_title');   // som Skjemaer
     var items = _docsSelItems(), all = items.length && items.every(function (d) { return _docsSel && _docsSel[d.id]; });
     var a = document.getElementById('docs-bulk-all'); if (a) a.textContent = t(all ? 'btn_deselect_all' : 'btn_select_all');
     var set = function (id, show, on) { var b = document.getElementById(id); if (!b) return; b.style.display = show ? '' : 'none'; b.disabled = !on; };
