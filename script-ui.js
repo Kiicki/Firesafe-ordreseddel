@@ -12952,7 +12952,12 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!hasField && isKeyboardOpeningElement(f) && !f.disabled && !f.readOnly && f.offsetParent !== null) hasField = true;
         });
         if (!hasField) return;
-        var kh = _popupKbdLearnedHeight();
+        // ÉN PLASS FOR VINDUER MED FELT (29-11-2026, bruker: «er det en spesiell grunn til at timebok klokke
+        // popup sitter lavere enn ordreseddel? … sa jeg ikke at det skulle være konsistent»): vinduet står
+        // ALLTID der det skal stå med tastaturet oppe — bunnen 12 px over tastaturet — uansett side og om det
+        // åpnes fra et annet vindu. Da er samme vindu på samme plass overalt, og tastaturet flytter det aldri.
+        // Ukjent tastaturhøyde (ny enhet, DevTools): anslag 42 % av skjermhøyden (typisk Android-tastatur).
+        var kh = _popupKbdLearnedHeight() || Math.round((window.innerHeight || 0) * 0.42);
         if (!kh) return;
         // Mål uten et løft som allerede er satt (kan kalles flere ganger pr. åpning).
         // Plassering UTEN transform (eget løft OG åpne-animasjonen, som ellers ga feil mål midt i
@@ -12964,9 +12969,8 @@ document.addEventListener('DOMContentLoaded', function() {
         content._preLiftH = Math.round(_h);
         content._preLiftT = Math.round(_top);
         var visBottom = (window.innerHeight || 0) - kh - 12;   // 12 = mBot i _popupKbdSync
-        var need = r.bottom - visBottom;
-        if (need <= 0) return;
-        content._preLift = Math.max(0, Math.round(Math.min(need, r.top - 8)));   // 8 = mTop
+        var target = Math.max(8, visBottom - r.height);         // 8 = mTop; høyere vindu → toppen øverst
+        content._preLift = Math.round(r.top - target);          // + = opp, − = ned (stod for høyt)
     }
     function _popupApplyPreLift(content) {
         if (content._kbdStyled) return;
@@ -12982,12 +12986,12 @@ document.addEventListener('DOMContentLoaded', function() {
         // Løftet regnes ut ÉN gang ved åpning, mens vinduet kan være lite. Vokser innholdet
         // etterpå (lista lastes, ny dimensjon/rad), ville det gamle løftet dyttet toppen over
         // skjermkanten (funnet med nettleser-test 27-11-2026). Klem: toppen minst 8 px ned.
-        if (content._preLift > 0 && content._preLiftApplied) {
+        if (content._preLift !== 0 && content._preLiftApplied) {
             var _pp = content.offsetParent;   // plass uten transform/animasjon (se _popupComputePreLift)
             var rt = (_pp ? _pp.getBoundingClientRect().top : 0) + content.offsetTop - content._preLift;
-            if (rt < 8) content._preLift = Math.max(0, Math.round(content._preLift - (8 - rt)));
+            if (rt < 8) content._preLift = Math.round(content._preLift - (8 - rt));
         }
-        if (content._preLift > 0) {
+        if (content._preLift !== 0) {
             content.style.setProperty('transition', 'none');
             content.style.setProperty('transform', 'translateY(' + (-content._preLift) + 'px)');
             content._preLiftApplied = true;
@@ -13092,6 +13096,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 // Lister som skal FYLLE plassen fra feltet ned til knappene ([data-kbd-fill], f.eks.
                 // produktvelgerens kolonner) — samme regel som klokkehjulene: ikke et tomt gap, ikke
                 // presset til nesten ingenting. Resten av vinduet (Plate, tittel) er rulleinnhold.
+                // Får vinduet plass uten å rulle (store skjermer): lista vokser så vinduet slutter 12 px over
+                // tastaturet — ikke et tomrom (samme regel som hjulene).
+                if (!_scroll) content.querySelectorAll('[data-kbd-fill]').forEach(function (fl) {
+                    var extra = Math.floor((vv.offsetTop + mTop + avail) - content.getBoundingClientRect().bottom);
+                    if (extra > 2) fl.style.setProperty('height', (fl.offsetHeight + extra) + 'px', 'important');
+                });
                 if (_scroll) content.querySelectorAll('[data-kbd-fill]').forEach(function (fl) {
                     var cr2 = content.getBoundingClientRect();
                     var bt = content.querySelector(':scope > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons)');
@@ -15131,10 +15141,15 @@ function createTimebokCodeCard(code) {
                 '<button type="button" class="tb-input tb-time-btn empty ' + cls + '" data-value="" data-label="' + escapeHtml(label) + '" onclick="openTimebokClock(this)">' +
                 escapeHtml(t('timebok_pick_time')) + '</button></div>';
         };
-        grid = timeField('tb-c-start', t('timebok_start')) + timeField('tb-c-end', t('timebok_end')) +
-            '<label class="tb-field"><span class="tb-field-label">' + escapeHtml(t('timebok_lunch')) + '</span>' +
-                '<input type="text" class="tb-input tb-c-lunch" inputmode="decimal" pattern="[0-9,.]*" placeholder="0" oninput="_timebokRecalcCard(this)"></label>' +
-            numField(t('timebok_hours_label'));
+        // ÉN RAD (29-11-2026, bruker: «vi har start og slutt men begge vil jo åpne urrklokken … den viser
+        // også lunsj og timer selv om vi har knapper for dette utenfor popup»): kortet VISER start–slutt ·
+        // lunsj · timer, og trykk åpner klokke-vinduet — det ENESTE stedet tiden føres (samme vindu som
+        // Arbeidstid i ordreseddelen). Feltene finnes fortsatt (skjult) — lagring/klokka leser dem.
+        grid = '<div class="tb-clock-data" hidden>' + timeField('tb-c-start', t('timebok_start')) + timeField('tb-c-end', t('timebok_end')) +
+                '<input type="text" class="tb-input tb-c-lunch" tabindex="-1">' +
+                '<input type="text" class="tb-input tb-c-val" tabindex="-1"></div>' +
+            '<button type="button" class="tb-input tb-clock-sum" onclick="openTimebokClock(this)"><span class="tb-clock-sum-text"></span>' +
+                '<span class="fakturaadresse-chevron" aria-hidden="true">›</span></button>';
     } else {
         var lbl = kind === 'kr' ? t('timebok_amount_kr') : kind === 'km' ? t('timebok_km') : kind === 'count' ? t('timebok_count') : t('timebok_hours_label');
         grid = numField(lbl);
@@ -15150,6 +15165,7 @@ function createTimebokCodeCard(code) {
         // default må fjernes»). Gjelder alle koder, likt med Arbeidstid i ordreseddelen.
         var lunch = code.lunch != null ? code.lunch : null;
         card.querySelector('.tb-c-lunch').value = lunch != null ? formatLocaleNum(lunch, 2) : '';
+        _tbClockSumSync(card);
     }
     return card;
 }
@@ -15216,6 +15232,21 @@ function _tbSetTimeVal(btn, v) {
     btn.classList.toggle('empty', !v);
 }
 function _tbTimeVal(btn) { return (btn && btn.getAttribute('data-value')) || ''; }
+// Raden på klokke-kortet: «07:00 – 15:00 · lunsj 0,5 t · 7,5 t», bare timer («7,5 t»), eller «+ Velg tid».
+function _tbClockSumSync(card) {
+    var el = card && card.querySelector('.tb-clock-sum');
+    if (!el) return;
+    var st = _tbTimeVal(card.querySelector('.tb-c-start')), en = _tbTimeVal(card.querySelector('.tb-c-end'));
+    var l = parseLocaleNum(card.querySelector('.tb-c-lunch').value);
+    var v = String(card.querySelector('.tb-c-val').value || '').trim();
+    var parts = [];
+    if (st && en) parts.push('<b>' + escapeHtml(st) + ' – ' + escapeHtml(en) + '</b>');
+    if (st && en && !isNaN(l) && l > 0) parts.push(escapeHtml(t('timebok_lunch').toLowerCase()) + ' ' + escapeHtml(formatLocaleNum(l, 2)) + ' t');
+    if (v && parseLocaleNum(v) > 0) parts.push('<b>' + escapeHtml(v) + ' t</b>');
+    var txt = el.querySelector('.tb-clock-sum-text');
+    txt.innerHTML = parts.length ? parts.join('<span class="dt-sep">•</span>') : '+ ' + escapeHtml(t('tb_pick_time_full'));
+    el.classList.toggle('empty', !parts.length);
+}
 // Timer = slutt − start − lunsj når start+slutt er satt; kan overstyres ved å skrive
 // timer direkte (gjelder til start/slutt/lunsj endres igjen).
 function _timebokRecalcCard(el) {
@@ -15443,11 +15474,13 @@ function openTimebokClock(btn) {
             if (timeSet) { _tbSetTimeVal(startBtn, st); _tbSetTimeVal(endBtn, en); }
             lunchEl.value = lunch ? formatLocaleNum(lunch, 2) : '';
             valEl.value = hours;
+            _tbClockSumSync(card);
             touched();
         },
         onClear: function () {   // Fjern: tømmer tid og timer på kortet
             _tbSetTimeVal(startBtn, ''); _tbSetTimeVal(endBtn, '');
             valEl.value = '';
+            _tbClockSumSync(card);
             touched();
         }
     });

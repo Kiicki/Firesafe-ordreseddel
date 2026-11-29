@@ -21,15 +21,12 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   await page.evaluate(async () => { closeTemplateModal(); await new Promise(r => setTimeout(r, 800)); const m = document.getElementById('montor'); if (m) m.value = 'Igor'; cachedPlanOptions = ['U2','U1','1','2','3','4','5','6']; });
   await page.evaluate(() => document.querySelector('.mobile-arbeidstid-btn').click()); await page.waitForTimeout(600);
   // klokke
-  await page.locator('#dag-timer-modal .dag-timer-name-btn').first().click(); await page.waitForTimeout(600);   // ⏱ (29-11-2026: feltet åpner tastaturet)
+  await page.locator('#dag-timer-modal .dag-timer-modal-input').first().click(); await page.waitForTimeout(600);   // ⏱ (29-11-2026: feltet åpner tastaturet)
   // Klokke (iPhone-stil, 29-11-2026): hjul øverst, Lunsj + Timer under — tastatur i Lunsj og Timer.
   await page.locator('#tb-clock-lunch').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#timebok-clock-popup', 'Klokke › Lunsj') + ', hjul ' + await page.evaluate(() => Math.round(document.getElementById('tb-wh-start-h').offsetHeight / 36)) + ' rader');
   await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(500);
   await page.locator('#tb-clock-hours').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#timebok-clock-popup', 'Klokke › Timer'));
   await page.keyboard.press('Enter'); await page.waitForTimeout(500); await page.evaluate(() => closeTimebokClock()); await page.waitForTimeout(500);
-  // timer skrevet rett i feltet (29-11-2026)
-  await page.locator('#dag-timer-day-rows .dag-timer-modal-input').nth(3).focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#dag-timer-modal', 'Arbeidstid › Timer-felt'));
-  await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(500);
   // montør
   await page.locator('#dag-timer-modal .dag-timer-person-add-link, #dag-timer-modal .dag-timer-person-add').first().click(); await page.waitForTimeout(600);
   await page.locator('#person-popup-new').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#person-popup', 'Legg til montør › Annen'));

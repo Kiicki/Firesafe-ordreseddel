@@ -7838,16 +7838,11 @@ function _flushDagTimerInputs() {
 // Tre felt pr. dag: Ord. · 50% · 100% (overtid — brukerens valg). Kolonneoverskrift
 // øverst; enheten «t» står i totalraden, ikke i hvert felt (plass til tre felt).
 var _DAG_TIMER_COLS = [{ ot: '', label: 'Ord.' }, { ot: '50', label: '50%' }, { ot: '100', label: '100%' }];
-// OPPSETT (29-11-2026, siste runde): Mandag | Ord. | 50% | 100% — hele oversikten med en gang
-// (bruker: «da har vi den oversikten med engang»). Timene skrives RETT I FELTET (det vanligste, ett
-// trykk). ⏱ ved dagen åpner klokka (iPhone-stil: 5 rader hjul øverst, Lunsj + Timer under, fanene
-// Ord. · 50% · 100% for samme dag). Prøvd og forlatt samme dag: faner + Klokke·Lunsj·Timer-kolonner.
-var _DT_CLOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
-function _dtRowClockMark(rowTop) {
-    if (!rowTop) return;
-    var cb = rowTop.querySelector('.dag-timer-clock-btn');
-    if (cb) cb.classList.toggle('has-clock', !!rowTop.querySelector('.dag-timer-input-wrap.has-clock'));
-}
+// OPPSETT (29-11-2026, endelig): Mandag | Ord. | 50% | 100% — hele oversikten med en gang. ÉTT SYSTEM
+// med Timebok (bruker: «om vi skal gjøre timebok på den måten at vi kan kun fylle verdien med klokke
+// popupen så må vi gjøre det samme for ordreseddel … klokkesymbolet må fjernes»): trykk på et felt åpner
+// klokke-vinduet for den dagen og typen (hjul Start/Slutt øverst, Lunsj + Timer under, Timer valgt).
+// Feltet viser bare resultatet. Felt med klokkeslett får en liten oransje strek.
 function _renderDagTimerDayRows() {
     var wrap = document.getElementById('dag-timer-day-rows');
     if (!wrap) return;
@@ -7867,38 +7862,21 @@ function _renderDagTimerDayRows() {
         top.className = 'dag-timer-modal-row-top';
         var label = document.createElement('span');
         label.className = 'dag-timer-modal-name';
-        var nm = document.createElement('span');
-        nm.className = 'dag-timer-modal-name-text';
-        nm.textContent = dag === '_generelt' ? 'Annet' : dagNameMap[dag];
-        label.appendChild(nm);
-        var clkBtn = document.createElement('button');
-        clkBtn.type = 'button';
-        clkBtn.className = 'dag-timer-clock-btn';
-        clkBtn.setAttribute('aria-label', t('dag_timer_clock_btn'));
-        clkBtn.innerHTML = _DT_CLOCK_SVG;
-        // Hele dagnavnet (navn + ⏱) åpner klokka — stort trykkområde (bruker 29-11-2026). ⏱ står i en fast
-        // kolonne rett før Ord., så ikonene står på linje uansett hvor langt dagnavnet er.
-        label.classList.add('dag-timer-name-btn');
-        label.setAttribute('role', 'button');
-        label.addEventListener('click', function (e) {
-            e.preventDefault(); e.stopPropagation();
-            var inps = top.querySelectorAll('.dag-timer-modal-input');
-            var pick = Array.prototype.find.call(inps, function (x) { return x.parentNode.classList.contains('has-clock'); }) || inps[0];
-            if (pick) openDtClock(pick);
-        });
-        label.appendChild(clkBtn);
+        label.textContent = dag === '_generelt' ? 'Annet' : dagNameMap[dag];
         top.appendChild(label);
         _DAG_TIMER_COLS.forEach(function (c) {
             var key = timerKey(dag, c.ot);
             var inp = document.createElement('input');
             inp.type = 'text';
             inp.className = 'dag-timer-modal-input';
-            inp.inputMode = 'decimal';
-            inp.autocomplete = 'off';
+            // Trykk åpner klokke-vinduet (ikke tastaturet i tabellen) — samme som Timebok.
+            inp.readOnly = true;
+            inp.inputMode = 'none';
+            inp.tabIndex = -1;
             inp.placeholder = '0';
             inp.dataset.dag = key;
             inp.value = bucket[key] || '';
-            inp.addEventListener('input', _updateDagTimerTotal);
+            inp.addEventListener('click', function () { openDtClock(inp); });
             if (dag === '_generelt' && !c.ot) inp.id = 'dag-timer-generelt-input';
             var w = document.createElement('div');
             var clk = bucket._klokke && bucket._klokke[key];
@@ -7909,7 +7887,6 @@ function _renderDagTimerDayRows() {
         });
         row.appendChild(top);
         wrap.appendChild(row);
-        _dtRowClockMark(top);
     });
 }
 
@@ -7940,17 +7917,13 @@ function openDtClock(inp) {
             w.classList.toggle('has-clock', !!(hours && clock));
             w.title = hours && clock ? clock.start + '–' + clock.end : '';
         }
-        _dtRowClockMark(rowEl);
         _updateDagTimerTotal();
     };
-    // Fanene Ord. · 50% · 100% øverst: bytt type for SAMME dag uten å gå tilbake (bruker 26-11-2026).
+    // Ingen Ord./50%/100%-faner i vinduet (bruker 29-11-2026: «nå har vi det teknisk sett på 2 steder …
+    // forvirrende») — typen velges med feltet i tabellen; tittelen sier hvilket felt («Mandag · 50%»).
+    var col = _DAG_TIMER_COLS.filter(function (c) { return c.ot === ot; })[0];
     openTimeRange({
-        title: dayName,
-        tabs: _DAG_TIMER_COLS.map(function (c) { return { label: c.label, active: c.ot === ot }; }),
-        onTab: function (i) {
-            var next = rowEl && rowEl.querySelector('.dag-timer-modal-input[data-dag="' + timerKey(day, _DAG_TIMER_COLS[i].ot) + '"]');
-            if (next) openDtClock(next); else closeTimebokClock();
-        },
+        title: dayName + ' \u00b7 ' + (col ? col.label : ''),
         start: clk ? clk.start : '', end: clk ? clk.end : '',
         lunch: clk ? clk.lunch : '',   // ingen standard-lunsj (bruker 26-11-2026)
         hours: inp.value || '',

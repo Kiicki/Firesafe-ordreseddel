@@ -12570,7 +12570,11 @@ html:not(.dev-mode) .dev-only { display: none !important; }
 .dag-timer-modal-total-value .dag-timer-col--ot { color: #E8501A; }
 /* Arbeidstid-felt: timene skrives rett i feltet (29-11-2026). ⏱ på dagraden åpner klokka som
    hjelpemiddel. Felt med lagret start/slutt får en liten oransje strek nederst. */
-.dag-timer-input-wrap--col { position: relative; cursor: text; }
+.dag-timer-input-wrap--col { position: relative; cursor: pointer; }
+.dag-timer-input-wrap--col .dag-timer-modal-input { cursor: pointer; caret-color: transparent; }
+.dag-timer-input-wrap--col.has-clock::after {
+    content: ''; position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 2px; background: #E8501A; opacity: 0.55;
+}
 #dag-timer-day-rows .dag-timer-modal-name { display: flex; align-items: center; gap: 4px; }
 .dag-timer-modal-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* ⏱ ved dagnavnet åpner klokka (hjelpemiddel); oransje når dagen har klokkeslett. */
@@ -14791,3 +14795,17 @@ body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-
    stedet for at lista rullet → Fredag–Annet ble kuttet bort og kunne ikke nås (29-11-2026). Delene i lista
    krymper aldri; det er lista som ruller. */
 #dag-timer-modal-list > * { flex-shrink: 0; }
+/* Timebok klokke-kort: ÉN rad (start–slutt · lunsj · timer), trykk = klokke-vinduet (29-11-2026). */
+.tb-card-clock .tb-clock-data[hidden] { display: none; }
+.tb-card-clock .tb-clock-sum {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
+    text-align: left; cursor: pointer; font: inherit; font-size: 15px; color: #1c1c1e;
+}
+.tb-card-clock .tb-clock-sum-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.tb-card-clock .tb-clock-sum-text b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tb-card-clock .tb-clock-sum-text .dt-sep { margin: 0 7px; color: #c4c4c9; }
+.tb-card-clock .tb-clock-sum .fakturaadresse-chevron { flex-shrink: 0; color: #c4c4c9; font-size: 18px; }
+.tb-card-clock .tb-clock-sum.empty .tb-clock-sum-text { color: #E8501A; font-weight: 500; text-align: center; }
+.tb-card-clock .tb-clock-sum.empty .fakturaadresse-chevron { display: none; }
+.tb-card-clock .tb-clock-sum { justify-content: flex-start; }
+.tb-card-clock .tb-clock-sum:not(.empty) .tb-clock-sum-text { text-align: left; }
