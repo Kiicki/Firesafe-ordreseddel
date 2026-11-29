@@ -9199,6 +9199,120 @@ async function doSharePDF() {
 // eneste rasterne (små). All annen tekst/grafikk er ekte vektor.
 // ============================================================================
 
+// Bilder i PDF-ene KOMPRIMERES (29-11-2026, bruker: «mine pdf filer tar rundt 2.7 MB»): jsPDF la logoen inn
+// ukomprimert (1440×490 RGB + alfa = 2,8 MB av 2,84 MB pr. ordreseddel; tekst/linjer er ~12 kB). 'FAST' = deflate
+// (tapsfri, skarp). Samme bilde får samme alias → legges inn ÉN gang i en samlet PDF med mange sider.
+function _pdfAddImage(doc, args) {
+    var a = Array.prototype.slice.call(args);
+    if (a.length < 7) { while (a.length < 6) a.push(undefined); a.push(typeof a[0] === 'string' ? 'img' + _pdfHash(a[0]) : undefined); }
+    if (a.length < 8) a.push('FAST');
+    return doc.addImage.apply(doc, a);
+}
+function _pdfHash(str) {
+    var h = 0, step = Math.max(1, Math.floor(str.length / 4000));
+    for (var i = 0; i < str.length; i += step) h = (h * 31 + str.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36) + '_' + str.length;
+}
+
+// ── SVG SOM VEKTOR I PDF (29-11-2026, bruker: «det er viktig at PDFen er skarp. det er viktig at signatur er skarpt»)
+// Logoen (firesafe-logo, bokstavene er kurver) og signaturen (generateSVG: kurver med strek) tegnes som EKTE
+// vektor med jsPDF sine bane-operatorer — skarpe ved enhver zoom og utskrift, og bare noen få kB. Før ble de gjort
+// om til bilder (1440×490 / 1200×400 px). Bilde-reserven (_pdfRasterize) brukes bare hvis SVG-en ikke kan leses
+// (f.eks. en gammel signatur lagret som PNG).
+// src: <svg>-element, SVG-tekst eller data-URL (base64 / utf-8). Returnerer viewBox { w, h } eller null.
+function _pdfSvgParse(src) {
+    try {
+        var txt = src;
+        if (src && src.nodeType === 1) txt = new XMLSerializer().serializeToString(src);
+        else if (typeof src === 'string' && src.indexOf('data:image/svg+xml') === 0) {
+            var body = src.slice(src.indexOf(',') + 1);
+            txt = /;base64,/.test(src.slice(0, src.indexOf(',') + 1)) ? decodeURIComponent(escape(atob(body))) : decodeURIComponent(body);
+        }
+        if (typeof txt !== 'string' || txt.indexOf('<svg') === -1) return null;
+        var svg = new DOMParser().parseFromString(txt, 'image/svg+xml').documentElement;
+        if (!svg || svg.nodeName.toLowerCase() !== 'svg') return null;
+        var vb = String(svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+        if (vb.length !== 4 || !(vb[2] > 0) || !(vb[3] > 0)) {
+            var w = parseFloat(svg.getAttribute('width')), h = parseFloat(svg.getAttribute('height'));
+            if (!(w > 0) || !(h > 0)) return null;
+            vb = [0, 0, w, h];
+        }
+        var shapes = Array.prototype.slice.call(svg.querySelectorAll('path, polygon, polyline'));
+        if (!shapes.length) return null;
+        return { svg: svg, vb: vb, shapes: shapes, w: vb[2], h: vb[3] };
+    } catch (e) { return null; }
+}
+function _pdfDrawSvg(doc, src, x, y, w, h) {
+    var P = (src && src.vb) ? src : _pdfSvgParse(src);
+    if (!P) return false;
+    var vb = P.vb, sc = Math.min(w / vb[2], h / vb[3]);
+    var ox = x + (w - vb[2] * sc) / 2 - vb[0] * sc, oy = y + (h - vb[3] * sc) / 2 - vb[1] * sc;
+    var X = function (v) { return ox + v * sc; }, Y = function (v) { return oy + v * sc; };
+    P.shapes.forEach(function (el) {
+        var fill = el.getAttribute('fill'), stroke = el.getAttribute('stroke');
+        var doFill = fill !== 'none', doStroke = !!stroke && stroke !== 'none';
+        var drew = false;
+        if (el.nodeName.toLowerCase() === 'path') {
+            var tk = String(el.getAttribute('d') || '').match(/[MmLlHhVvQqCcZzSsTt]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) || [];
+            var i = 0, cmd = '', cx = 0, cy = 0, sx = 0, sy = 0, lcx = null, lcy = null, lq = null;
+            var num = function () { return parseFloat(tk[i++]); };
+            while (i < tk.length) {
+                if (/[A-Za-z]/.test(tk[i])) cmd = tk[i++];
+                var rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), bx = rel ? cx : 0, by = rel ? cy : 0;
+                if (C === 'Z') { doc.close(); cx = sx; cy = sy; lcx = lq = null; continue; }
+                if (C === 'M') { cx = bx + num(); cy = by + num(); sx = cx; sy = cy; doc.moveTo(X(cx), Y(cy)); drew = true; cmd = rel ? 'l' : 'L'; lcx = lq = null; }
+                else if (C === 'L') { cx = bx + num(); cy = by + num(); doc.lineTo(X(cx), Y(cy)); lcx = lq = null; }
+                else if (C === 'H') { cx = (rel ? cx : 0) + num(); doc.lineTo(X(cx), Y(cy)); lcx = lq = null; }
+                else if (C === 'V') { cy = (rel ? cy : 0) + num(); doc.lineTo(X(cx), Y(cy)); lcx = lq = null; }
+                else if (C === 'C' || C === 'S') {
+                    var x1, y1;
+                    if (C === 'C') { x1 = bx + num(); y1 = by + num(); }
+                    else { x1 = lcx != null ? 2 * cx - lcx : cx; y1 = lcx != null ? 2 * cy - lcy : cy; }
+                    var x2 = bx + num(), y2 = by + num(), ex = bx + num(), ey = by + num();
+                    doc.curveTo(X(x1), Y(y1), X(x2), Y(y2), X(ex), Y(ey));
+                    lcx = x2; lcy = y2; lq = null; cx = ex; cy = ey;
+                } else if (C === 'Q' || C === 'T') {
+                    var qx, qy;
+                    if (C === 'Q') { qx = bx + num(); qy = by + num(); }
+                    else { qx = lq ? 2 * cx - lq[0] : cx; qy = lq ? 2 * cy - lq[1] : cy; }
+                    var ex2 = bx + num(), ey2 = by + num();
+                    // kvadratisk → kubisk (PDF har bare kubiske kurver)
+                    doc.curveTo(X(cx + 2 / 3 * (qx - cx)), Y(cy + 2 / 3 * (qy - cy)), X(ex2 + 2 / 3 * (qx - ex2)), Y(ey2 + 2 / 3 * (qy - ey2)), X(ex2), Y(ey2));
+                    lq = [qx, qy]; lcx = null; cx = ex2; cy = ey2;
+                } else { i++; }   // ukjent (A = bue brukes ikke i appens SVG-er)
+            }
+        } else {
+            var pts = String(el.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
+            for (var k = 0; k + 1 < pts.length; k += 2) { if (k === 0) doc.moveTo(X(pts[0]), Y(pts[1])); else doc.lineTo(X(pts[k]), Y(pts[k + 1])); }
+            if (el.nodeName.toLowerCase() === 'polygon') doc.close();
+            drew = pts.length >= 4;
+        }
+        if (!drew) return;
+        if (doStroke) {
+            doc.setDrawColor(0, 0, 0);
+            doc.setLineWidth((parseFloat(el.getAttribute('stroke-width')) || 1) * sc);
+            doc.setLineCap(el.getAttribute('stroke-linecap') === 'round' ? 'round' : 'butt');
+            doc.setLineJoin(el.getAttribute('stroke-linejoin') === 'round' ? 'round' : 'miter');
+            doc.stroke();
+            doc.setLineCap('butt'); doc.setLineJoin('miter');
+        } else if (doFill) {
+            doc.setFillColor(0, 0, 0);
+            if (el.getAttribute('fill-rule') === 'evenodd') doc.fillEvenOdd(); else doc.fill();
+        } else doc.discardPath();
+    });
+    return true;
+}
+// Firesafe-logoen som parset SVG (fra appens egen <svg class="firesafe-logo">) — samme logo overalt.
+// Offisiell Firesafe-logo (firesafe-logo.svg): høyde/bredde.
+var FS_LOGO_RATIO = 42.157 / 156;
+var _pdfLogoVec = null;
+function _pdfGetLogoVec() {
+    if (_pdfLogoVec) return _pdfLogoVec;
+    var el = document.querySelector('#form-container .firesafe-logo') || document.querySelector('.firesafe-logo');
+    _pdfLogoVec = el ? _pdfSvgParse(el) : null;
+    return _pdfLogoVec;
+}
+
 // Rasteriser en bilde-URL (SVG data-URL e.l.) til en PNG data-URL på gitt
 // pikseloppløsning (høy for skarphet). Resolver null ved feil.
 function _pdfRasterize(srcUrl, pxW, pxH) {
@@ -9235,7 +9349,7 @@ function _pdfLogoSvgUrl() {
 var _pdfLogoCache = null;
 async function _pdfGetLogo() {
     if (_pdfLogoCache !== null) return _pdfLogoCache;
-    _pdfLogoCache = await _pdfRasterize(_pdfLogoSvgUrl(), 1440, 490);  // viewBox 250×85 (~800 dpi)
+    _pdfLogoCache = await _pdfRasterize(_pdfLogoSvgUrl(), 720, 195);  // reserve (vektor brukes normalt); viewBox 156×42,157
     return _pdfLogoCache;
 }
 
@@ -9265,13 +9379,17 @@ async function _renderOrdreseddelInto(doc, data) {
     var DRAW = false;          // PASS 1 = false (kun måling), PASS 2 = true (tegning)
     function setFont(style, size) { doc.setFont('helvetica', style); doc.setFontSize(size); }
     function text() { if (DRAW) doc.text.apply(doc, arguments); }
-    function image() { if (DRAW) doc.addImage.apply(doc, arguments); }
+    function image() { if (DRAW) _pdfAddImage(doc, arguments); }
     function line(x1, y1, x2, y2) { if (!DRAW) return; doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.4); doc.line(x1, y1, x2, y2); }
     function rect(x, ry, w, h) { if (!DRAW) return; doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.4); doc.rect(x, ry, w, h); }
     function fillRect(x, ry, w, h, col) { if (!DRAW) return; doc.setFillColor(col[0], col[1], col[2]); doc.rect(x, ry, w, h, 'F'); }
 
-    var logo = await _pdfGetLogo();
-    var sigImg = await _pdfGetSignature(data);
+    // Logo og signatur som VEKTOR (se _pdfDrawSvg); bilde bare som reserve.
+    var logoVec = _pdfGetLogoVec();
+    var logo = logoVec ? null : await _pdfGetLogo();
+    var sigRaw = (data && data.kundensUnderskrift) || '';
+    var sigVec = sigRaw ? _pdfSvgParse(sigRaw) : null;
+    var sigImg = (!sigVec && sigRaw) ? await _pdfGetSignature(data) : null;
 
     var y, frameTop, footerLineY;
 
@@ -9282,9 +9400,12 @@ async function _renderOrdreseddelInto(doc, data) {
         frameTop = top;
 
         // Logo (venstre) — litt lenger ned (top + 8).
-        if (logo) {
-            var lw = 46, lh = lw * 85 / 250;
-            image(logo, 'PNG', L + 4, top + 8, lw, lh);
+        if (logoVec || logo) {
+            // Offisiell logo (156×42,157, tett rundt figuren). Samme bokstavhøyde som den gamle (250×85 med luft
+            // rundt) → samme bredde, og flyttet ned like mye som luften over bokstavene var (lw × 11/250).
+            var lw = 46, lh = lw * FS_LOGO_RATIO, ly = top + 8 + lw * 11 / 250;
+            if (logoVec) { if (DRAW) _pdfDrawSvg(doc, logoVec, L + 4, ly, lw, lh); }
+            else image(logo, 'PNG', L + 4, ly, lw, lh);
         }
 
         // Ordreseddel nr + firma-info (høyre).
@@ -9524,10 +9645,15 @@ async function _renderOrdreseddelInto(doc, data) {
         y += 4;
         var sigY = y;
         var cellW = W / 3;
-        function sigCell(x, w, label, value, simg) {
+        function sigCell(x, w, label, value, simg, svec) {
             var underlineY = sigY + 12;
             line(x + 4, underlineY, x + w - 4, underlineY);
-            if (simg) {
+            if (svec) {
+                // Signaturen som vektor: samme boks som bildet hadde (maks 36 × 12 mm), proporsjonene beholdes.
+                var bw = Math.min(w - 10, 36), bh = bw * 200 / 600;
+                var r = Math.min(bw / svec.w, bh / svec.h), dw = svec.w * r, dh = svec.h * r;
+                if (DRAW) _pdfDrawSvg(doc, svec, x + (w - dw) / 2, underlineY - dh, dw, dh);
+            } else if (simg) {
                 var iw = Math.min(w - 10, 36), ih = iw * 200 / 600;
                 image(simg, 'PNG', x + (w - iw) / 2, underlineY - ih, iw, ih);
             } else if (value) {
@@ -9542,7 +9668,7 @@ async function _renderOrdreseddelInto(doc, data) {
         }
         sigCell(L, cellW, 'Sted', data.sted, null);
         sigCell(L + cellW, cellW, 'Dato', _todayDateNo(), null);
-        sigCell(L + 2 * cellW, cellW, 'Kundens underskrift', '', sigImg);
+        sigCell(L + 2 * cellW, cellW, 'Kundens underskrift', '', sigImg, sigVec);
         // Litt mer luft mellom signatur-etikettene (Sted/Dato/…) og Original/Kopi.
         y = sigY + 22;
 
@@ -9779,15 +9905,19 @@ async function _renderKappeInto(doc, measureOnly) {
     var y = M + 2;
     function setF(b, s) { doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(s); }
     function text() { if (DRAW) doc.text.apply(doc, arguments); }
-    function image() { if (DRAW) doc.addImage.apply(doc, arguments); }
+    function image() { if (DRAW) _pdfAddImage(doc, arguments); }
 
     // Topp: SAMME oppsett som HTML-/bilde-eksporten (.ke-header/.ke-info-grid):
     // logo venstre · tittel MIDTSTILT · meta høyre, strek under, og to innrammede
     // info-bokser (tittel m/ understrek, etikett venstre + verdi høyre i fet,
     // prikket skille mellom radene, like høye bokser).
     function hline(x1, y1, x2, w) { if (DRAW) { doc.setDrawColor(0, 0, 0); doc.setLineWidth(w); doc.line(x1, y1, x2, y1); } }
-    var logo = await _pdfRasterizeSvgEl(cont.querySelector('.ke-header svg'), 1440, 490);
-    if (logo) { var lw = 40, lh = lw * 85 / 250; image(logo, 'PNG', L, y, lw, lh); }
+    var keLogo = cont.querySelector('.ke-header svg');
+    var keVec = keLogo ? _pdfSvgParse(keLogo) : null;   // vektor (skarp, få kB); bilde bare som reserve
+    var logo = keVec ? null : await _pdfRasterizeSvgEl(keLogo, 720, 245);
+    var keY = y + 40 * 11 / 250;   // samme plassering av bokstavene som den gamle logoen (se ordreseddelen)
+    if (keVec) { if (DRAW) _pdfDrawSvg(doc, keVec, L, keY, 40, 40 * FS_LOGO_RATIO); }
+    else if (logo) { var lw = 40, lh = lw * FS_LOGO_RATIO; image(logo, 'PNG', L, keY, lw, lh); }
     setF(true, 16); doc.setTextColor(0, 0, 0);
     text('KAPPESKJEMA', PW / 2, y + 9, { align: 'center' });
     setF(false, 8);
@@ -24802,10 +24932,7 @@ function buildKappeExportTable() {
 
     var headerHtml =
         '<div class="ke-header">' +
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 85" class="firesafe-logo firesafe-logo--sm" preserveAspectRatio="xMidYMid meet">' +
-                '<path d="M2.67 37L2.67 11.23L22.36 11.23L22.36 16.77L10.67 16.77L10.67 21.27L20.65 21.27L20.65 26.47L10.67 26.47L10.67 37L2.67 37M26.96 37L26.96 11.23L34.95 11.23L34.95 37L26.96 37M48.76 37L40.76 37L40.76 11.23L54.04 11.23Q57.73 11.23 59.68 11.86Q61.63 12.50 62.82 14.21Q64.02 15.92 64.02 18.38Q64.02 20.53 63.11 22.08Q62.19 23.64 60.59 24.61Q59.57 25.22 57.80 25.63Q59.22 26.10 59.87 26.58Q60.31 26.89 61.15 27.93Q61.98 28.97 62.26 29.53L66.11 37L57.11 37L52.86 29.13Q52.05 27.60 51.42 27.14Q50.55 26.54 49.46 26.54L48.76 26.54L48.76 37M48.76 16.43L48.76 21.67L52.12 21.67Q52.66 21.67 54.23 21.32Q55.02 21.16 55.52 20.51Q56.02 19.86 56.02 19.02Q56.02 17.77 55.23 17.10Q54.44 16.43 52.26 16.43L48.76 16.43M68.64 37L68.64 11.23L89.98 11.23L89.98 16.73L76.62 16.73L76.62 20.83L89.02 20.83L89.02 26.08L76.62 26.08L76.62 31.16L90.37 31.16L90.37 37L68.64 37M93.27 28.47L100.85 28Q101.09 29.85 101.85 30.81Q103.08 32.38 105.36 32.38Q107.07 32.38 107.99 31.58Q108.91 30.78 108.91 29.72Q108.91 28.72 108.04 27.93Q107.16 27.14 103.96 26.44Q98.72 25.26 96.49 23.31Q94.24 21.36 94.24 18.33Q94.24 16.35 95.39 14.58Q96.54 12.81 98.85 11.80Q101.16 10.79 105.19 10.79Q110.13 10.79 112.72 12.63Q115.31 14.46 115.80 18.47L108.30 18.91Q108 17.17 107.04 16.38Q106.08 15.59 104.40 15.59Q103.01 15.59 102.30 16.18Q101.60 16.77 101.60 17.61Q101.60 18.23 102.18 18.72Q102.74 19.23 104.85 19.67Q110.07 20.79 112.33 21.94Q114.59 23.10 115.62 24.80Q116.65 26.51 116.65 28.62Q116.65 31.09 115.28 33.19Q113.91 35.28 111.45 36.36Q108.98 37.44 105.24 37.44Q98.67 37.44 96.13 34.91Q93.60 32.38 93.27 28.47M137.78 37L136.51 32.75L127.44 32.75L126.19 37L118.05 37L127.74 11.23L136.42 11.23L146.11 37L137.78 37M129.16 27.17L134.84 27.17L131.99 17.91L129.16 27.17M148.69 37L148.69 11.23L168.38 11.23L168.38 16.77L156.69 16.77L156.69 21.27L166.68 21.27L166.68 26.47L156.69 26.47L156.69 37L148.69 37M172.65 37L172.65 11.23L193.99 11.23L193.99 16.73L180.63 16.73L180.63 20.83L193.03 20.83L193.03 26.08L180.63 26.08L180.63 31.16L194.38 31.16L194.38 37" fill="currentColor"/>' +
-                '<polygon points="192,76 199,76 235,11 228,11" fill="currentColor"/>' +
-            '</svg>' +
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 42.157" class="firesafe-logo firesafe-logo--sm" preserveAspectRatio="xMidYMid meet" fill="currentColor"><path fill-rule="evenodd" d="M0 0L0 16.687 5.588 16.687 5.588 10.817 11.607 10.817 11.607 6.794 5.588 6.794 5.588 4.213 13.146 4.213 13.146 0z"/><path fill-rule="evenodd" d="M17.528 16.687L22.787 16.687 22.787 0 17.528 0z"/><path fill-rule="evenodd" d="M28.045 16.687V0h8.111c2.555 0 4.346.38 5.452 1.112 1.106.733 1.633 1.981 1.633 3.69 0 1.032-.21 1.873-.659 2.524-.447.678-1.132 1.194-2.054 1.601.948.19 1.633.57 2.054 1.167.422.57.659 1.41.685 2.55l.08 2.334v.054c.026.678.184 1.004.473 1.031v.624h-5.504c-.105-.407-.184-.76-.237-1.058-.053-.298-.079-.543-.079-.705v-1.656c0-.868-.184-1.465-.527-1.818-.342-.352-.948-.515-1.79-.515h-2.24v5.752h-5.398zm5.399-9.497h2.475c.87 0 1.475-.108 1.791-.352.343-.244.5-.624.5-1.194 0-.597-.157-1.004-.5-1.221-.342-.244-.974-.353-1.949-.353h-2.317v3.12z"/><path fill-rule="evenodd" d="M48.202 16.687L48.202 0 61.879 0 61.879 3.995 53.7 3.995 53.7 6.224 60.631 6.224 60.631 10.056 53.7 10.056 53.7 12.638 62.225 12.638 62.225 16.687z"/><path fill-rule="evenodd" d="M64.854 11.262h5.199c.155.566.414.977.776 1.234.388.257.931.386 1.681.386.621 0 1.113-.103 1.475-.309.362-.205.543-.488.543-.848 0-.566-.75-1.029-2.25-1.389-.31-.077-.544-.128-.699-.154-1.241-.308-2.198-.566-2.949-.823-.724-.257-1.267-.488-1.577-.694-.647-.437-1.113-.951-1.449-1.568-.31-.618-.491-1.312-.491-2.083 0-1.569.62-2.803 1.862-3.677C68.217.437 69.924 0 72.122 0c2.147 0 3.828.437 5.07 1.286 1.242.848 1.914 2.082 2.07 3.676h-5.07c-.078-.462-.31-.822-.647-1.028-.362-.231-.854-.334-1.5-.334-.57 0-1.01.077-1.268.257-.284.18-.414.463-.414.823 0 .514.725.951 2.199 1.311.13.026.233.051.285.077.206.052.543.129.957.232 1.94.462 3.207.874 3.802 1.26.75.462 1.267 1.002 1.63 1.594.336.591.517 1.285.517 2.108 0 1.748-.647 3.085-1.94 4.011-1.293.926-3.13 1.414-5.535 1.414-2.2 0-3.958-.463-5.251-1.414-1.294-1.003-2.018-2.314-2.173-4.011z"/><path fill-rule="evenodd" d="M81.506 16.687L87.498 0h5.543l5.993 16.687h-5.412l-.633-2.198h-5.412l-.66 2.198h-5.411zm7.022-5.698h3.431l-1.69-5.78-1.741 5.78z"/><path fill-rule="evenodd" d="M101.663 16.687L101.663 0 114.809 0 114.809 4.213 107.251 4.213 107.251 6.794 113.271 6.794 113.271 10.817 107.251 10.817 107.251 16.687z"/><path fill-rule="evenodd" d="M119.191 16.687L119.191 0 132.868 0 132.868 3.995 124.688 3.995 124.688 6.224 131.62 6.224 131.62 10.056 124.688 10.056 124.688 12.638 133.213 12.638 133.213 16.687z"/><path fill-rule="evenodd" d="M132.224 42.157L128.831 42.157 152.581 0 156 0z"/></svg>' +
             '<div class="ke-title">KAPPESKJEMA</div>' +
             '<div class="ke-meta">' +
                 '<div><strong>Dato:</strong> ' + escapeHtml(data.dato || '') + '</div>' +
@@ -28261,8 +28388,10 @@ async function _kvAddPdfPages(doc, data) {
     var PW = 210, PH = 297, M = 12, W = PW - 2 * M;
     doc.addPage([PW, PH], 'p');
     var y = M;
-    var logo = await _pdfGetLogo();
-    if (logo) doc.addImage(logo, 'PNG', M, y, 36, 36 * 85 / 250);
+    var logo = _pdfGetLogoVec() ? null : await _pdfGetLogo();   // vektor brukes når den finnes
+    var kvLy = y + 36 * 11 / 250;
+    if (_pdfGetLogoVec()) _pdfDrawSvg(doc, _pdfGetLogoVec(), M, kvLy, 36, 36 * FS_LOGO_RATIO);
+    else if (logo) _pdfAddImage(doc, [logo, 'PNG', M, kvLy, 36, 36 * FS_LOGO_RATIO]);
     doc.setTextColor(0, 0, 0);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
     doc.text('KVITTERING', PW - M, y + 7, { align: 'right' });

@@ -305,17 +305,24 @@ body:has(#template-editor-overlay.active) .toolbar button {
     padding: 26px 15px 10px 25px;
 }
 
-/* Firesafe SVG-logo brukt over hele appen */
+/* Firesafe SVG-logo brukt over hele appen — den OFFISIELLE fra firesafe.no (29-11-2026, firesafe-logo.svg).
+   Den gamle logoen (250×85) hadde luft rundt figuren; den offisielle (156×42,157) er tett. --lh = høyden den gamle
+   hadde, så bokstavene blir like store som før (×0,772) og luften over/under beholdes som padding → ingenting
+   rundt logoen flytter seg. */
 .firesafe-logo {
     display: block;
     width: auto;
     flex-shrink: 0;
+    --lh: 56px;
+    box-sizing: content-box;
+    height: calc(var(--lh) * 0.772);
+    padding: calc(var(--lh) * 0.129) 0 calc(var(--lh) * 0.099);
 }
-.firesafe-logo--xs { height: 38px; }
-.firesafe-logo--sm { height: 50px; }
-.firesafe-logo--md { height: 56px; }
-.firesafe-logo--lg { height: 60px; }
-.firesafe-logo--xl { height: 80px; }
+.firesafe-logo--xs { --lh: 38px; }
+.firesafe-logo--sm { --lh: 50px; }
+.firesafe-logo--md { --lh: 56px; }
+.firesafe-logo--lg { --lh: 60px; }
+.firesafe-logo--xl { --lh: 80px; }
 
 .header-right {
     flex: 1;
@@ -1707,7 +1714,7 @@ body.kbd-editing .toolbar:not(.toolbar--inflow) {
 }
 
 #template-modal .mobile-form-header .firesafe-logo {
-    height: 38px;
+    --lh: 38px;
     margin: 0 auto 0;
 }
 
