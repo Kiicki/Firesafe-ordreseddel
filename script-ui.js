@@ -929,6 +929,7 @@ function _toggleSavedItemDetails(item) {
     var willExpand = details.hasAttribute('hidden');
     if (willExpand) details.removeAttribute('hidden'); else details.setAttribute('hidden', '');
     item.classList.toggle('expanded', willExpand);
+    _listExpandUpdate(item.closest('.modal-body'));
 }
 
 // ── LISTEGRUPPER: Lagret | Sendt (27-11-2026) ─────────────────────────────────
@@ -1027,6 +1028,49 @@ function _listCountsFetch(listId, loadedDrafts, loadedSent) {
     if (typeof _pendingFirestoreOps !== 'undefined' && _pendingFirestoreOps && _pendingFirestoreOps.then) _pendingFirestoreOps.then(run, run);
     else run();
 }
+// «Åpne alle / Lukk alle» i skjemalistene (30-11-2026, bruker: «vi kan nå bare ekspandere 1 og 1 … jeg ønsker en knapp
+// for å ekspandere og kollapse alle»). SAMME knapp og stil som i skjemaene («Bestillinger … Lukk alle»,
+// .collapse-all-btn): høyre, rett over radene. Gjelder bare radene som VISES (valgt fane). Teksten følger
+// tilstanden: noe åpent → «Lukk alle», ellers «Åpne alle». Deaktivert når færre enn 2 rader kan åpnes.
+// Brukes av alle skjemalistene (Ordreseddel, Kappeskjema, Kvittering via _listGroupStatus; Servicebil direkte).
+function _listExpandables(listEl) {
+    return Array.prototype.filter.call(listEl.querySelectorAll('.saved-item'), function (el) {
+        return el.offsetParent !== null && el.querySelector('.saved-item-details');
+    });
+}
+function _listExpandUpdate(listEl) {
+    var btn = listEl && listEl.querySelector(':scope > .list-expand-row .collapse-all-btn');
+    if (!btn) return;
+    var items = _listExpandables(listEl);
+    var anyOpen = items.some(function (el) { return !el.querySelector('.saved-item-details').hasAttribute('hidden'); });
+    btn.disabled = items.length < 2;
+    var key = anyOpen ? 'collapse_all' : 'expand_all';
+    if (btn.getAttribute('data-i18n') !== key) { btn.setAttribute('data-i18n', key); btn.textContent = t(key); }
+}
+function _listExpandAll(btn) {
+    var listEl = btn && btn.closest('.modal-body');
+    if (!listEl) return;
+    var items = _listExpandables(listEl);
+    var open = !items.some(function (el) { return !el.querySelector('.saved-item-details').hasAttribute('hidden'); });
+    items.forEach(function (el) {
+        var d = el.querySelector('.saved-item-details');
+        if (open) d.removeAttribute('hidden'); else d.setAttribute('hidden', '');
+        el.classList.toggle('expanded', open);
+    });
+    _listExpandUpdate(listEl);
+}
+window._listExpandAll = _listExpandAll;
+function _listAddExpandRow(listEl) {
+    if (!listEl || listEl.querySelector(':scope > .list-expand-row')) return;
+    if (!listEl.querySelector('.saved-item .saved-item-details')) return;   // ingenting å åpne i denne lista
+    var row = document.createElement('div');
+    row.className = 'collapse-all-row collapse-all-row--standalone list-expand-row';
+    row.innerHTML = '<button type="button" class="collapse-all-btn" data-i18n="expand_all" onclick="_listExpandAll(this)">' + escapeHtml(t('expand_all')) + '</button>';
+    var seg = listEl.querySelector(':scope > .list-status-seg');
+    if (seg) seg.insertAdjacentElement('afterend', row); else listEl.insertBefore(row, listEl.firstChild);
+    _listExpandUpdate(listEl);
+}
+
 function _listGroupStatus(listEl, hasMore) {
     if (!listEl) return;
     var items = Array.prototype.filter.call(listEl.children, function (el) { return el.classList.contains('saved-item'); });
@@ -1068,6 +1112,7 @@ function _listGroupStatus(listEl, hasMore) {
     mk('lagret', drafts);
     mk('sendt', sent);
     listEl.setAttribute('data-list-tab', searching ? 'alle' : tab);
+    _listAddExpandRow(listEl);
 }
 function _listSetTab(btn, tab) {
     var listEl = btn && btn.closest('.modal-body');
@@ -1075,6 +1120,7 @@ function _listSetTab(btn, tab) {
     _listTabSave(listEl.id, tab);
     listEl.setAttribute('data-list-tab', tab);
     listEl.querySelectorAll(':scope > .list-status-seg .tb-seg-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
+    _listExpandUpdate(listEl);
     // Valg i fler-valg gjelder bare det som vises — fjern markeringer på det som nå skjules.
     if (typeof _selectMode !== 'undefined' && _selectMode && typeof _selectedSet !== 'undefined') {
         listEl.querySelectorAll(tab === 'alle' ? '.list-group-none' : '.list-group:not([data-group="' + tab + '"]) .saved-item.selected').forEach(function (el) {
@@ -11063,6 +11109,7 @@ function renderServiceFormsList(forms) {
     listEl.querySelectorAll('.saved-item').forEach(function(el, i) {
         el._formData = window.loadedServiceForms[i];
     });
+    _listAddExpandRow(listEl);   // «Åpne alle / Lukk alle» som de andre skjemalistene
 
     if (_selectMode) {
         listEl.querySelectorAll('.saved-item').forEach(function(el) {

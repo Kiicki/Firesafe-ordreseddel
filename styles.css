@@ -14905,3 +14905,7 @@ body.preview-active .bulk-action-bar { display: none !important; }
    beholder 44 px trykkflate, men går inn i radens luft (negativ marg) i stedet for å gjøre raden høyere.
    Gjelder alle lister med .saved-item (Ordreseddel, Kappeskjema, Servicebil, Kvittering). */
 .saved-item .saved-item-action-btn { margin-top: -5px; margin-bottom: -5px; }
+
+/* Skjemalistene: «Åpne alle / Lukk alle» rett over radene, høyre (30-11-2026). Skjult under merking (radene åpnes ikke da). */
+.list-expand-row { margin: -2px 2px 6px; }
+#saved-modal.select-mode .list-expand-row { visibility: hidden; }
