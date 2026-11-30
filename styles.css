@@ -14909,3 +14909,9 @@ body.preview-active .bulk-action-bar { display: none !important; }
 /* Skjemalistene: «Åpne alle / Lukk alle» rett over radene, høyre (30-11-2026). Skjult under merking (radene åpnes ikke da). */
 .list-expand-row { margin: -2px 2px 6px; }
 #saved-modal.select-mode .list-expand-row { visibility: hidden; }
+
+/* Meny-ikonet: liten oransje prikk = ny versjon klar (30-11-2026). Øverst til VENSTRE for ikonet, så den aldri
+   dekker tallet for «Til godkjenning» (.menu-pending-dot står til høyre). Tas i bruk når du går til Hjem. */
+.btn-settings { position: relative; }
+.menu-upd-dot { position: absolute; top: 5px; left: calc(50% - 15px); width: 8px; height: 8px; border-radius: 50%; background: #E8501A; box-shadow: 0 0 0 2px var(--card-bg, #fff); }
+.menu-upd-dot[hidden] { display: none; }

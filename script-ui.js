@@ -179,6 +179,10 @@ async function _appOpenFile(blob, name, mime) {
 //     spørsmålet vises BARE rett etter oppstart når appen står på Hjem og ingen har trykket noe
 //     ennå; ellers bare «Ny app-versjon klar — trykk her» i Meny-raden. Oppdater → Filer.install
 //     (Androids installasjonsboks; data/innlogging beholdes). APK før versjon 2 har ikke Filer.install.
+//   • NYTT 30-11-2026 (bruker: «… hente seneste oppdatering uten å måtte gå til innstillinger»): når du kommer til
+//     HJEM tas en ny versjon i bruk med en gang (Hjem har ingen felt → ingenting kan gå tapt), og Meny-ikonet får en
+//     liten oransje prikk så snart en ny versjon er klar (_updOnHome, _updRenderVersion). Valgt i stedet for
+//     dra-ned-for-å-oppdatere (som fortsatt er AV): ingenting å huske, og ingen fare midt i et skjema.
 // Sjekkes ved oppstart, når appen hentes fram fra bakgrunnen og hvert 15. min mens den er åpen.
 var _appUpdChecked = 0, _appUpdAsked = 0, _appUpdPending = null;
 // → true = ny APK funnet (og spurt hvis brukeren selv ba om det / trygt ved oppstart)
@@ -295,6 +299,22 @@ async function _updOnResume() {
     // Stille omlasting bare når ingen holder på med noe. Ellers: bare markering i Meny (ingen popup).
     if (newer && away >= _UPD_AUTO_AWAY && !_updTouched && _updSafeToAuto()) location.reload();
 }
+// Hjem vises → ny versjon tas i bruk med en gang (Hjem har ingen felt, så ingenting kan gå tapt). Er det over et
+// minutt siden forrige sjekk, sjekkes det først (liten henting av index.html). Bare når Hjem fortsatt er åpent,
+// uten popup og uten fokus i et felt (_updSafeToAuto) — ellers venter det til neste gang du kommer til Hjem.
+var _updHomeBusy = false;
+async function _updOnHome() {
+    if (_updHomeBusy) return;
+    _updHomeBusy = true;
+    try {
+        var newer = _updReady || (Date.now() - _updLast > 60 * 1000 ? await _updCheck() : false);
+        if (!newer) return;
+        setTimeout(function () {
+            var v = document.querySelector('.view.active');
+            if (v && v.id === 'template-modal' && _updSafeToAuto()) location.reload();
+        }, 300);
+    } finally { _updHomeBusy = false; }
+}
 // Meny › «Se etter oppdatering» (brukeren ber selv om det → her kan det spørres/oppdateres).
 async function updCheckNow() {
     if (_IN_APP && _appUpdPending) { _appAskUpdate(_appUpdPending); return; }
@@ -326,6 +346,8 @@ function _updRenderVersion() {
     var ready = _appUpdPending ? 'upd_app_ready' : (_updReady ? 'upd_ready' : '');
     el.textContent = ready ? t(ready) : t('upd_version').replace('{0}', n) + (_updAppVer ? ' · app ' + _updAppVer : '');
     el.classList.toggle('upd-ready', !!ready);
+    var dot = document.getElementById('menu-upd-dot');   // oransje prikk på Meny-ikonet: ny versjon klar
+    if (dot) dot.hidden = !ready;
 }
 var _updAppVer = '';
 document.addEventListener('DOMContentLoaded', function () {
@@ -551,6 +573,8 @@ function showView(viewId) {
         });
         target.classList.add('active');
         _svScheduleScrollReset(target, current ? current.id : null);
+        // Til Hjem fra et annet sted → ta i bruk ny versjon hvis den finnes (OPPDATERINGER, _updOnHome).
+        if (viewId === 'template-modal' && current && typeof _updOnHome === 'function') _updOnHome();
     }
     _navNote();
     // Toolbar-state (i body vs. inni modal-body) håndteres av
