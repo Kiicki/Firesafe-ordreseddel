@@ -874,7 +874,9 @@ function _buildSavedItemHtml(item, index) {
         var ppl = (o.timer && Array.isArray(o.timer.personer) && o.timer.personer.length)
             ? timerPersonNames(o.timer)   // lag → hver person
             : (hasHours && _montor ? [_montor] : []);
-        if (d || plans.length || ppl.length) _orders.push({ d: d, plans: plans, ppl: ppl });
+        // Område (rom/kontrollområde) i samme ryddede form som eksporten (formatOmradeLabel) — 30-11-2026.
+        var omr = (typeof formatOmradeLabel === 'function') ? formatOmradeLabel(o.omrade) : String(o.omrade || '').trim();
+        if (d || plans.length || omr || ppl.length) _orders.push({ d: d, plans: plans, omr: omr, ppl: ppl });
     });
     var expandBtn = _orders.length
         ? '<button class="saved-item-action-btn saved-item-expand-btn" title="' + t('show_description') + '" aria-label="' + t('show_description') + '">' + _CHEV_SVG + '</button>'
@@ -893,7 +895,9 @@ function _buildSavedItemHtml(item, index) {
                   var num = _multiDesc ? '<span class="saved-item-order-num">' + (i + 1) + '</span>' : '';
                   // Etasje og personer med hvert sitt lille ikon (ikke «Etasje …»-tekst + prikk).
                   var pl = _planTxt(o.plans);   // «Etasje 6, 7» / «Generelt» — ordet beholdes (bare tall kunne vært rom)
-                  var meta = (pl ? '<span class="sio-meta-it">' + _SIO_ICON_PIN + escapeHtml(pl) + '</span>' : '') +
+                  // Etasje og område hører sammen (samme felt på kortet, «Etasje og område») → samme 📍: «Etasje 6 · 6.333 møterom».
+                  var where = [pl, o.omr].filter(Boolean).join(' \u00b7 ');
+                  var meta = (where ? '<span class="sio-meta-it">' + _SIO_ICON_PIN + escapeHtml(where) + '</span>' : '') +
                       (o.ppl.length ? '<span class="sio-meta-it">' + _SIO_ICON_USER + escapeHtml(o.ppl.join(', ')) + '</span>' : '');
                   return '<div class="saved-item-order">' + num + '<span class="saved-item-order-body">' +
                       (o.d ? '<span class="saved-item-order-text">' + escapeHtml(o.d) + '</span>' : '') +
