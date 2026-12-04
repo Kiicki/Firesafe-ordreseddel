@@ -1893,9 +1893,17 @@ body.kbd-editing .toolbar:not(.toolbar--inflow) {
    beskrivelse»): radens flex-gap (12 px) kom i tillegg som rad-mellomrom når panelet bryter til ny linje
    → ~30 px. Nå: ingen rad-gap, 8 px over streken og 8 px under. */
 .saved-item:has(> .saved-item-details) { row-gap: 0; }
-.saved-item-details { margin-top: 4px; padding-top: 0; }   /* + knappenes ekstra høyde ≈ 8 px synlig luft over streken */
-.saved-item-order { padding: 8px 0 2px; background: none; border: none; border-radius: 0; gap: 8px; }
-.saved-item-order + .saved-item-order { margin-top: 0; border-top: 1px solid var(--divider); }
+/* ÉN BLOKK pr. skjema når det er åpent (bruker 04-12-2026, «synest du dette er oversiktlig?»): streken
+   mellom raden og beskrivelsen var lik streken MELLOM skjemaene → alt åpent så ut som én lang stripe.
+   Nå: ingen strek over beskrivelsen (den hører til raden over), og bare skillet mellom skjemaene går
+   helt ut. Flere bestillinger i samme skjema skilles med en INNRYKKET strek (starter etter nummeret).
+   Litt mer luft under et åpent skjema. Gjelder alle skjemalistene (samme .saved-item-details). */
+.saved-item-details { margin-top: 0; padding-top: 0; border-top: none; }
+.saved-item.expanded:has(> .saved-item-details:not([hidden])) { padding-bottom: 14px; }
+.saved-item-order { padding: 6px 0 2px; background: none; border: none; border-radius: 0; gap: 8px; }
+.saved-item-order + .saved-item-order { margin-top: 6px; padding-top: 0; border-top: none; }
+.saved-item-order + .saved-item-order > .saved-item-order-num { margin-top: 9px; }
+.saved-item-order + .saved-item-order > .saved-item-order-body { border-top: 1px solid var(--divider); padding-top: 8px; }
 .saved-item-order-num { width: 18px; height: 18px; font-size: 10.5px; margin-top: 1px; }
 .saved-item-order-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .saved-item-order-text { display: block; font-size: 13.5px; color: var(--text); }
@@ -1908,6 +1916,7 @@ body.kbd-editing .toolbar:not(.toolbar--inflow) {
     padding: 9px 11px;
 }
 .saved-item-desc-entry + .saved-item-desc-entry { margin-top: 6px; }
+.saved-item-details > .saved-item-desc-entry:first-child { margin-top: 8px; }   /* luft under raden nå som streken er borte */
 .saved-item-desc-proj { font-weight: 600; color: #333; font-size: 12px; margin-bottom: 4px; }
 .saved-item-desc-mat {
     display: flex; justify-content: space-between; gap: 12px;
