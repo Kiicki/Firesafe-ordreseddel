@@ -12397,6 +12397,12 @@ body.settings-modal-open:not(.settings-subpage-open) #settings-modal .modal-body
     color: #8a8a90; padding: 0 4px 7px;
 }
 .set-card { overflow: hidden; }
+/* Et kort KRYMPER ALDRI under innholdet sitt (04-12-2026, bruker: «jeg kan ikke scrolle her. jeg kan ikke se
+   bunnen. vi kan ikke ha denne feilen noen steder!» — Admin › Materialer › Festemidler › Lengder). overflow:hidden
+   (for de runde hjørnene) gjør min-height:auto = 0 i en flex-kolonne → kortet ble presset mindre enn lista, bunnen
+   (og «Legg til») kuttet bort, og rulleområdet rundt trodde alt fikk plass. Nå vokser kortet, og området rundt
+   ruller. Gjelder alle kort i alle vinduer/sider. Test: .claude/clip-audit.js (0 funn). */
+.set-card, .set-profile { flex-shrink: 0; }
 
 /* ═══ Innstillinger → undersider i kort-stil (.settings-page.set-sub) ═══
    Samme uttrykk som hovedmenyen: grå side, små grå titler, hvite kort. Faner øverst

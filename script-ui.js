@@ -12336,9 +12336,75 @@ document.addEventListener('DOMContentLoaded', function() {
         // dyttet minstehøyden knappen og slutten av lista BAK tastaturet (28-11-2026).
         var after = 0, sib = host.nextElementSibling;
         while (sib) { if (sib.offsetParent !== null && !sib.classList.contains('toolbar')) after += sib.offsetHeight; sib = sib.nextElementSibling; }
-        var par = host.parentElement, parPad = par ? (parseFloat(getComputedStyle(par).paddingBottom) || 0) : 0;
-        var available = Math.max(0, getVisibleViewportHeight() - rect.top - after - parPad);
-        if (available) host.style.minHeight = available + 'px';
+        // ERSTATTET 04-12-2026: minstehøyden dyttet verktøylinja bare NED TIL tastaturet (synlig rett over det
+        // når siden var kort), og luften fra _applyKbdSpacer spiste den opp. Plasseringen eies nå av
+        // _kbdToolbarPush (måling, gjelder alle sider). rect/after beholdes ikke.
+        void rect; void after;
+        host.style.minHeight = '';
+    }
+
+    // ── VERKTØYLINJA MENS DU SKRIVER — ÉN REGEL (04-12-2026) ─────────────────────────────────────────────
+    // Bruker: «tastatur er åpent men toolbar er synlig. det er ikke slik vi har det … hvorfor finnes det ikke
+    // en general regel? det virker som at hver side vi har har en egen regel». Før: skjemaene skjøv
+    // verktøylinja under SKJERMEN (min-height 100dvh), Meny/lister/Hjem bare ned TIL tastaturet → synlig over
+    // tastaturet på korte sider, og tastaturets ekstra luft kunne spise opp skyvet. Nå, for ALLE sider:
+    // verktøylinja ligger sist i det som ruller, og toppen dens er aldri over tastaturets overkant (rull helt
+    // ned for å se den). Måles fra faktisk plassering (dokument eller eget rulleområde) — uavhengig av
+    // padding/flex/min-height. Måles på nytt når innholdet endrer høyde (fane, ny rad, lengre tekst).
+    // Test: .claude/toolbar-kbd-audit.js (alle sider, Meny-sider og faner).
+    var _kbdTbRO = null, _kbdTbRaf = 0, _kbdTbWatched = null;
+    function _kbdToolbarScroller(toolbar) {
+        var el = toolbar.parentElement;
+        while (el && el !== document.body && el !== document.documentElement) {
+            var oy = getComputedStyle(el).overflowY;
+            if (oy === 'auto' || oy === 'scroll') return el;
+            el = el.parentElement;
+        }
+        return null;   // dokumentet ruller
+    }
+    function _kbdToolbarUnwatch() {
+        if (_kbdTbRO) { _kbdTbRO.disconnect(); _kbdTbRO = null; }
+        _kbdTbWatched = null;
+    }
+    function _kbdToolbarPush(toolbar, typing) {
+        if (!toolbar) return;
+        var stat = typing && getComputedStyle(toolbar).position !== 'fixed' && toolbar.offsetParent !== null;
+        if (!stat) { toolbar.style.removeProperty('margin-top'); _kbdToolbarUnwatch(); return; }
+        toolbar.style.setProperty('margin-top', '0px', 'important');
+        var tb = toolbar.getBoundingClientRect();
+        var visBottom = getVisibleViewportHeight();
+        var sc = _kbdToolbarScroller(toolbar), need;
+        if (sc) {
+            var sr = sc.getBoundingClientRect();
+            var top = tb.top - sr.top + sc.scrollTop;                 // verktøylinjas topp i rulleområdets innhold
+            need = Math.min(visBottom, sr.bottom) - sr.top - top;     // synlig høyde av rulleområdet − den
+        } else {
+            need = (visBottom - (window.visualViewport ? window.visualViewport.offsetTop : 0)) - (tb.top + (window.scrollY || 0));
+        }
+        if (need > 0) toolbar.style.setProperty('margin-top', Math.ceil(need) + 'px', 'important');
+        // Mål på nytt når innholdet over verktøylinja endrer høyde (fane, ny rad, lengre tekst). Observeren lages
+        // ÉN gang pr. beholder (en ny observer melder seg straks → ville gitt en evig målesløyfe).
+        var par = toolbar.parentElement;
+        if (typeof ResizeObserver !== 'function' || _kbdTbWatched === par) return;
+        _kbdToolbarUnwatch();
+        _kbdTbWatched = par;
+        _kbdTbRO = new ResizeObserver(function () {
+            cancelAnimationFrame(_kbdTbRaf);
+            _kbdTbRaf = requestAnimationFrame(function () {
+                var foc = (typeof isKeyboardOpeningElement === 'function') && isKeyboardOpeningElement(document.activeElement);
+                if (toolbar.parentElement !== par) { _kbdToolbarUnwatch(); return; }
+                _kbdToolbarMeasureOnly(toolbar, foc);
+            });
+        });
+        Array.prototype.forEach.call(par.children, function (c) { if (c !== toolbar) _kbdTbRO.observe(c); });
+    }
+    // Samme måling uten å røre observeren (kalles fra observeren selv).
+    function _kbdToolbarMeasureOnly(toolbar, typing) {
+        var w = _kbdTbWatched, ro = _kbdTbRO;
+        _kbdTbWatched = toolbar.parentElement;   // hindrer at _kbdToolbarPush lager ny observer
+        _kbdToolbarPush(toolbar, typing);
+        if (!typing) return;
+        _kbdTbWatched = w; _kbdTbRO = ro;
     }
 
 
@@ -12572,7 +12638,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     document.body.appendChild(toolbar);
                 }
             }
+            // ÉN regel for alle sider: mens du skriver, står verktøylinja aldri synlig over tastaturet.
+            _kbdToolbarPush(toolbar, kbdActive && _kbdFieldFocused);
         }
+        if (typeof _kbdSpacerRecheck === 'function') _kbdSpacerRecheck();
 
         // --- Fullscreen-overlays (picker etc.): krymp til synlig viewport ---
         // Disse er position:fixed med height:100%/100dvh og strekker seg
@@ -13192,6 +13261,20 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         // !important slår CSS-regler som body.kbd-editing { padding-bottom: 0 }.
         scroller.style.setProperty('padding-bottom', paddingPx + 'px', 'important');
+    }
+    // Luften under et RULLEOMRÅDE (ikke dokumentet) skal bare finnes så lenge området faktisk går bak tastaturet.
+    // Den ble besluttet ved fokus — FØR siden ble krympet til plassen over tastaturet — og ble aldri fjernet
+    // (04-12-2026: 383 px tom luft i Meny › Materialer). Kalles fra applyKeyboardLayout etter hver plassering.
+    function _kbdSpacerRecheck() {
+        var kt = (typeof _getKeyboardTop === 'function') ? _getKeyboardTop() : null;
+        _kbdSpacedScrollers.forEach(function (scroller) {
+            if (scroller === document.scrollingElement || scroller === document.documentElement || scroller === document.body) return;
+            if (kt !== null && scroller.getBoundingClientRect().bottom > kt + 1) return;   // går fortsatt bak tastaturet
+            var orig = _kbdSpacerOriginal.get(scroller);
+            if (orig) scroller.style.paddingBottom = orig; else scroller.style.removeProperty('padding-bottom');
+            _kbdSpacerOriginal.delete(scroller);
+            _kbdSpacedScrollers.delete(scroller);
+        });
     }
     function _resetAllKbdSpacers() {
         _kbdSpacedScrollers.forEach(function(scroller) {
