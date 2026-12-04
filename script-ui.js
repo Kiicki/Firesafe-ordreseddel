@@ -1057,9 +1057,18 @@ function _listCountsFetch(listId, loadedDrafts, loadedSent) {
 // .collapse-all-btn): høyre, rett over radene. Gjelder bare radene som VISES (valgt fane). Teksten følger
 // tilstanden: noe åpent → «Lukk alle», ellers «Åpne alle». Deaktivert når færre enn 2 rader kan åpnes.
 // Brukes av alle skjemalistene (Ordreseddel, Kappeskjema, Kvittering via _listGroupStatus; Servicebil direkte).
+// Hvilke rader som vises avgjøres av FANEN (data-list-tab), ikke av offsetParent: lista bygges ofte
+// mens den er skjult (Lagre i skjemaet tegner lista i bakgrunnen) → alt så «usynlig» ut og knappen
+// ble stående deaktivert (bruker 04-12-2026).
 function _listExpandables(listEl) {
+    var tab = listEl.getAttribute('data-list-tab');
     return Array.prototype.filter.call(listEl.querySelectorAll('.saved-item'), function (el) {
-        return el.offsetParent !== null && el.querySelector('.saved-item-details');
+        if (!el.querySelector('.saved-item-details')) return false;
+        if (tab === 'lagret' || tab === 'sendt') {
+            var g = el.closest('.list-group');
+            if (g && g.getAttribute('data-group') !== tab) return false;
+        }
+        return true;
     });
 }
 function _listExpandUpdate(listEl) {
