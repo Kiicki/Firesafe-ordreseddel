@@ -864,6 +864,27 @@ function _normalizeKappeDimension(value) {
     // «8,0 X 110 mm» / «8,0×110» → «8,0x110» (skruer: diameter × lengde). Komma beholdes (norsk).
     return text.replace(/\s*mm$/i, '').replace(/\s*[x×X]\s*/g, 'x').trim();
 }
+// FLERE dimensjoner i ett felt (bruker 04-12-2026: «si at jeg skal legge til 10 dimensjoner. jeg må skrive 1 dimensjon,
+// trykke legg til og repetere»). Skilletegn: mellomrom, linjeskift, semikolon — og komma, UNNTATT i en dimensjon med x
+// (8,0x110 = desimalkomma). «22 27 32», «22, 27, 32», «22,27,32» (talltastaturet har ikke mellomrom) og
+// «8,0x110 8,0x140» gir hver sine. «8,0 x 110 mm» holdes samlet. Dubletter fjernes; punktum blir norsk komma.
+function _splitKappeDimensions(value) {
+    var text = String(value || '').replace(/\s*[x×X]\s*/g, 'x').replace(/(\d)\s*mm\b/gi, '$1');
+    var out = [];
+    text.split(/[\s;]+/).forEach(function (tok) {
+        (/x/.test(tok) ? [tok] : tok.split(',')).forEach(function (part) {
+            var d = _normalizeKappeDimension(part.replace(/^,+|,+$/g, '')).replace(/(\d)\.(\d)/g, '$1,$2');
+            if (d && !/^mm$/i.test(d) && !out.some(function (x) { return x.toLowerCase() === d.toLowerCase(); })) out.push(d);
+        });
+    });
+    return out;
+}
+// «Legg til»-knappen viser hvor mange som legges til når feltet har flere («Legg til 4»).
+function _dimsAddBtnCount(inp, btn) {
+    if (!inp || !btn) return;
+    var n = _splitKappeDimensions(inp.value).length;
+    btn.textContent = n > 1 ? t('kappe_dims_add_n', n) : t('btn_add');
+}
 // Sortering av dimensjoner på ALLE tallene (8,0x110 før 8,0x140; 42 før 52). Felles for alle lister.
 function _kappeDimCompare(a, b) {
     var na = String(a).replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || [];
@@ -912,6 +933,8 @@ function _normalizeKappeCatalogProduct(product) {
     // dimensjon 8,0x110»). Fri tekst (8,0x110, 42). Mangler feltet, brukes den felles lista (eldre katalog)
     // — se getKappeDimsForFastener.
     if (type === 'festemiddel' && Array.isArray(product.dims)) out.dims = _dedupeKappeDimensions(product.dims);
+    // Festemiddel: GRUPPEN produktet hører til (04-12-2026) — dimensjonene ligger på gruppen (getKappeFastGroups).
+    if (type === 'festemiddel' && product.group) out.group = String(product.group).trim();
     return out;
 }
 function _normalizeProductPlates(list) {
@@ -970,7 +993,7 @@ function _kappeSplitDims(cat) {
     var fd = (cat.dimsSplit && Array.isArray(cat.fastenerDimensions)) ? cat.fastenerDimensions : dims.slice();
     return { dims: dims, fd: fd };
 }
-function _buildKappeCatalog(products, dimensions, plates, fastenerDimensions) {
+function _buildKappeCatalog(products, dimensions, plates, fastenerDimensions, fastGroups) {
     var seenProducts = {};
     var normalizedProducts = [];
     (products || []).forEach(function(product) {
@@ -1016,13 +1039,37 @@ function _buildKappeCatalog(products, dimensions, plates, fastenerDimensions) {
             return true;
         });
     }
-    return {
+    var out = {
         products: normalizedProducts,
         dimensions: _dedupeKappeDimensions(dimensions),
         fastenerDimensions: _dedupeKappeDimensions(Array.isArray(fastenerDimensions) ? fastenerDimensions : (dimensions || []).slice()),
         dimsSplit: true,
         plates: normalizedPlates
     };
+    if (Array.isArray(fastGroups)) out.fastGroups = _normalizeKappeFastGroups(fastGroups);
+    return out;
+}
+// ── FESTEMIDDEL-GRUPPER (04-12-2026) ─────────────────────────────────────────────────────────────────
+// Bruker: «for hvert produkt jeg legger til så må jeg lage en liste av dimensjoner. dette er ikke bra …
+// alternativt er at vi gjør det i grupper … Brannskruer blir en kategori, stift, generelt». Hver GRUPPE har
+// én dimensjonsliste; hvert festemiddel tilhører én gruppe (product.group) og viser gruppens dimensjoner.
+// «Generelt» finnes alltid (første) og er standard for nye produkter — alt i Generelt = alle dimensjoner for
+// alle produkter, uten ekstra admin-arbeid. Fri tekst (42, 8,0x110). Kataloger uten fastGroups er eldre
+// (se getKappeDimsForFastener) — admin-appen gjør overgangen én gang (_kappeFastGroupsMigrate).
+var KAPPE_FAST_GENERAL = 'Generelt';
+function _normalizeKappeFastGroups(list) {
+    var seen = {}, out = [];
+    (list || []).forEach(function (g) {
+        var name = String((g && g.name) || '').trim();
+        if (!name || seen[name.toLowerCase()]) return;
+        seen[name.toLowerCase()] = true;
+        out.push({ name: name, dims: _dedupeKappeDimensions((g && g.dims) || []) });
+    });
+    var gi = out.findIndex(function (g) { return g.name.toLowerCase() === KAPPE_FAST_GENERAL.toLowerCase(); });
+    var gen = gi === -1 ? { name: KAPPE_FAST_GENERAL, dims: [] } : out.splice(gi, 1)[0];
+    gen.name = KAPPE_FAST_GENERAL;
+    out.sort(function (a, b) { return _cmpText(a.name, b.name); });
+    return [gen].concat(out);
 }
 
 function _readLegacyKappeProductsRaw() {
@@ -1122,7 +1169,7 @@ function getKappeCatalog() {
         if (typeof _matMineKappe === 'function') _matMineKappe().forEach(function (p) {
             if (!prods.some(function (x) { return String(x.name || '').toLowerCase() === p.name.toLowerCase(); })) prods.push(p);
         });
-        return _buildKappeCatalog(prods, sp.dims.concat(extra), shared.plates || [], sp.fd.concat(extraF || extra));
+        return _buildKappeCatalog(prods, sp.dims.concat(extra), shared.plates || [], sp.fd.concat(extraF || extra), shared.fastGroups);
     }
     try {
         var raw = localStorage.getItem(KAPPE_CATALOG_KEY);
@@ -1135,7 +1182,7 @@ function getKappeCatalog() {
                 if (typeof _matMineKappe === 'function') _matMineKappe().forEach(function (p) {
                     if (!ownProds.some(function (x) { return String(x.name || '').toLowerCase() === p.name.toLowerCase(); })) ownProds.push(p);
                 });
-                return _buildKappeCatalog(ownProds, spOwn.dims, parsed.plates || [], spOwn.fd);
+                return _buildKappeCatalog(ownProds, spOwn.dims, parsed.plates || [], spOwn.fd, parsed.fastGroups);
             }
         }
     } catch (e) {}
@@ -1214,8 +1261,32 @@ function getKappeFastenerDimensions() {
 // ellers den felles lista (eldre katalog — admin-appen kopierer den inn på produktene, _kappeFastDimsMigrate).
 function getKappeDimsForFastener(name) {
     var p = getKappeCatalogProduct(name);
+    var groups = getKappeFastGroups();
+    if (groups) {
+        // Gruppens dimensjoner + ev. egne (montørens eget produkt, «Annen» — venter på admin).
+        var g = _kappeFastGroupByName(getKappeFastGroupOf(name)) || groups[0];
+        var out = g.dims.slice();
+        ((p && Array.isArray(p.dims)) ? p.dims : []).forEach(function (d) { if (!out.some(function (x) { return String(x).toLowerCase() === String(d).toLowerCase(); })) out.push(d); });
+        _sortKappeMaterialSizes(out);
+        return out;
+    }
     if (p && p.type === 'festemiddel' && Array.isArray(p.dims)) return p.dims.slice();
     return getKappeFastenerDimensions().slice();
+}
+// Gruppene (Generelt først), eller null i en eldre katalog uten grupper.
+function getKappeFastGroups() {
+    var g = getKappeCatalog().fastGroups;
+    return Array.isArray(g) ? g : null;
+}
+function _kappeFastGroupByName(name) {
+    var lc = String(name || '').trim().toLowerCase();
+    return (getKappeFastGroups() || []).filter(function (g) { return g.name.toLowerCase() === lc; })[0] || null;
+}
+// Gruppen et festemiddel hører til (ukjent / slettet gruppe → Generelt).
+function getKappeFastGroupOf(name) {
+    var p = getKappeCatalogProduct(name);
+    var g = p && p.group ? _kappeFastGroupByName(p.group) : null;
+    return g ? g.name : KAPPE_FAST_GENERAL;
 }
 
 function _migrateOldKappeProducts(oldProducts) {

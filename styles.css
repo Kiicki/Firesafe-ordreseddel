@@ -5858,7 +5858,8 @@ body.settings-subpage-open #settings-header .modal-close-btn {
    basisregelen reserverer til den absolutt-plasserte pilen, og pilen ville lagt
    seg oppå etiketten. Samme grunn i .settings-add-material-row lenger ned. */
 #settings-new-material-type-btn,
-#settings-new-kappe-type-btn {
+#settings-new-kappe-type-btn,
+#settings-new-kappe-group-btn {
     width: 100%;
     padding: 6px 22px 6px 10px;
     font-size: 14px;
@@ -14970,7 +14971,7 @@ body.preview-active .bulk-action-bar { display: none !important; }
     display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; box-sizing: border-box;
     border: 1px solid var(--control-border, #dcdce0); border-radius: 999px; background: #fff; cursor: pointer;
 }
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row:last-child { border-bottom: 1px solid var(--control-border, #dcdce0); }
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row:last-child { border-bottom-width: 1px; border-bottom-style: solid; }   /* fargen fra knappen selv (valgt/legg til = oransje) */
 #kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row .kappe-product-picker-name {
     flex: none; font-size: 14px; font-weight: 400; color: #333; white-space: nowrap; overflow: visible;
 }
@@ -14992,3 +14993,72 @@ body.preview-active .bulk-action-bar { display: none !important; }
 #kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-plate-section { padding: 12px 0 0; background: transparent; border: none; }
 #kappe-product-picker-overlay .kappe-picker-inline #product-dimension-picker-plate-section .kappe-plate-chips { flex-wrap: wrap; overflow: visible; }
 #kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-selected:not(.kappe-product-picker-row-active) { border-left-color: transparent; border-bottom-color: #f0f0f0; }   /* bare produktradene (>), ikke knappene i blokken */
+/* VALGT ≠ ÅPEN (04-12-2026, bruker: «Nå viser conlit og fireprotect rød header … litt forvirrende»).
+   Bare det VALGTE er oransje (designstandard 4a): valgt produkt = rund oransje hake til høyre + lys oransje
+   rad (som valglistene, .pick-row/.pick-check). Åpent produkt = grå flate (--inset-bg) på raden og blokken
+   under + felles sammenlegg-pil ⌃. Navnet er alltid vanlig mørk tekst. Overstyrer reglene over. */
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row,
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-selected,
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active {
+    background: transparent; border-left-color: transparent; align-items: center; flex-wrap: nowrap; gap: 8px;
+}
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row .kappe-product-picker-name,
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-selected .kappe-product-picker-name,
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active .kappe-product-picker-name {
+    color: var(--text, #1c1c1e); font-weight: 500;
+}
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-picker-row--chosen { background: #fff7f3; }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active { background: var(--inset-bg, #f5f5f7); }
+#kappe-product-picker-overlay .kappe-picker-inline { background: var(--inset-bg, #f5f5f7); border-left: none; padding-left: 16px; padding-right: 16px; }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row .picker-mat-type { flex-shrink: 0; }
+.kappe-picker-row-end { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-shrink: 0; }
+.kappe-picker-check {
+    width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; background: #E8501A;
+    display: flex; align-items: center; justify-content: center;
+}
+.kappe-picker-check::after { content: ''; width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active .ui-chev { transform: rotate(180deg); color: #E8501A; }   /* åpen = ⌃ (SAMMENLEGG-PIL) */
+/* Åpent, ikke valgt produkt: standardplaten grå (ingenting oransje før du velger en tykkelse) */
+.kappe-picker-inline--unchosen .kappe-plate-chip.active { border-color: #c9c9cf; background: #ececf0; color: #333; font-weight: 400; }
+/* Festemiddel-grupper (04-12-2026): gruppevalg som knapper i produktvinduet / godkjenningen; antall produkter grått. */
+.kappe-prod-group-chips { flex-wrap: wrap !important; overflow: visible !important; margin-top: 6px; }
+.kappe-group-n { font-size: 12px; font-weight: 400; color: var(--text-2, #8a8a90); margin-left: 4px; }
+.set-foot + .set-section-title { margin-top: 18px; }
+
+/* ═══ ADMIN › MATERIALER — ÉN RAD-STIL I ALLE TRE FANENE (04-12-2026) ═══
+   Bruker: «hvorfor bruker festemidler en annen stil enn materialer?» — Materialer hadde 14/500 med 12 px
+   innrykk, Isolasjon/Festemidler 14/400 med 20 px og legg-til-felt inne i lista. Nå: samme rad som de andre
+   admin-listene (.adm-user: navn 15/500, grå undertekst), søppelkassa på samme sted, og «Nytt …» som eget
+   kort under lista (.settings-add-material-row) i alle fanene. */
+#settings-page-materials .settings-material-header { padding-left: 14px; min-height: 48px; }
+#settings-page-materials .settings-material-name-display { font-size: 15px; font-weight: 500; color: #1a1a1a; }
+/* Festemiddel-rad (navn · gruppe · søppelkasse): lange produktnavn brytes, kuttes aldri (CLAUDE.md 8c). */
+.mat-fast-row .settings-material-name-display { white-space: normal; overflow-wrap: anywhere; padding: 6px 0; }
+.mat-fast-row { display: block; }
+.mat-fast-row .settings-material-header { gap: 8px; }
+/* Gruppenavnet vises helt (navnet brytes i stedet); bare et svært langt gruppenavn får «…» ved halv bredde. */
+.mat-fast-row .settings-material-type-btn { flex-shrink: 0; max-width: 50%; }
+.mat-adm-list .adm-user { padding: 9px 4px 9px 14px; min-height: 48px; }
+.mat-adm-list .adm-user .adm-name { color: #1a1a1a; }
+.mat-adm-list .adm-sub { color: #8a8a90; }
+.mat-adm-list .sj-set-empty { padding: 14px; }
+
+/* ═══ DIMENSJONS-REDIGERER (gruppe-vinduet + godkjenning, _deRender) — 04-12-2026 ═══
+   Bruker: «hvorfor ekspanderer ikke feltet når jeg taster inn en del tall? hvorfor føles det så smalt ut generelt?
+   hvorfor er ikke "legg til" knappen aligned?» Før: én 48 px høy rad pr. dimensjon, et enlinjes felt med ekstra
+   innrykk (set-add-row sin padding + labelens input-regel) og en knapp som sluttet før lista.
+   Nå: dimensjonene som brikker (slik de vises i velgeren) i ett grått felt, et felt som VOKSER med teksten (maks 5
+   linjer), og felt + «Legg til» står kant i kant med boksen over. */
+.de-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; padding: 8px; background: var(--inset-bg, #f5f5f7); border-radius: 10px; min-height: 48px; box-sizing: border-box; align-items: center; }
+.de-chip { display: inline-flex; align-items: center; height: 32px; padding: 0 0 0 9px; background: #fff; border: 1px solid var(--control-border, #e4e4e9); border-radius: 8px; font-size: 14px; font-weight: 500; color: #1a1a1a; }
+.de-chip-x { width: 24px; height: 30px; border: none; background: none; color: #e74c3c; font-size: 18px; line-height: 1; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; }
+.de-chip-x:active { opacity: 0.6; }
+.de-empty { font-size: 13px; color: #8a8a90; padding: 0 4px; }
+.de-add { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+.settings-default-label .de-input { flex: 1; min-width: 0; display: block; margin: 0; width: auto; min-height: 40px; padding: 9px 10px; font-size: 16px; line-height: 20px; font-family: inherit; color: #1a1a1a; border: 1px solid var(--field-border, #dcdce1); border-radius: 8px; box-sizing: border-box; resize: none; background: #fff; outline: none; }
+.settings-default-label .de-input:focus { border-color: #E8501A; }
+.de-add .de-add-btn { flex-shrink: 0; height: 40px; margin: 0; padding: 0 12px; min-width: 92px; border-radius: 8px; font-size: 14px; font-weight: 500; }
+/* Plate-redigereren (samme vinduer): felt og knapp kant i kant med lista, like høye — samme feil som over. */
+.settings-default-label .pe-add { padding: 0; margin-top: 8px; gap: 8px; align-items: center; }
+.settings-default-label .pe-add input { margin-top: 0; height: 40px; flex: 1; min-width: 0; width: auto; font-size: 16px; border-radius: 8px; }
+.settings-default-label .pe-add .settings-add-btn { height: 40px; align-self: auto; padding: 0 16px; font-weight: 500; }
