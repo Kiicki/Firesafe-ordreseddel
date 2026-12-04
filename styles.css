@@ -14938,3 +14938,57 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .btn-settings { position: relative; }
 .menu-upd-dot { position: absolute; top: 5px; left: calc(50% - 15px); width: 8px; height: 8px; border-radius: 50%; background: #E8501A; box-shadow: 0 0 0 2px var(--card-bg, #fff); }
 .menu-upd-dot[hidden] { display: none; }
+
+/* ═══ PRODUKTVELGER — ÉN KOLONNE (04-12-2026) ═══════════════════════════════════════════════════════════
+   Bruker: «ulempen er når lange produktnavn blir brukt … om dimensjon skulle være 200x5mm eller noe som er
+   typisk for skruer» (Simpson Strong-Tie Lettbetongskrue 8,0x110). Før: to smale kolonner (navn | mm).
+   Nå: produktene i full bredde (navnet brytes), og RETT UNDER det aktive produktet en blokk
+   (#kappe-picker-inline, script-ui.js) med dimensjonene som knapper, «Annen»-feltet og — for isolasjon —
+   plate-knappene. Blokken har samme lyse oransje flate + venstrekant som produktraden → leses som én ting.
+   Gjelder Isolasjon og Festemidler (samme velger) i ordreseddel, kappeskjema og materialvelgeren. ═══ */
+#kappe-product-picker-overlay .kappe-picker-qrow .kappe-picker-q-prod { flex: 1 1 100%; border-right: none; }
+#kappe-product-picker-overlay .kappe-picker-brands { flex: 1 1 100%; border-right: none; }
+#kappe-product-picker-overlay .kappe-picker-split > .kappe-picker-inline { display: none; }   /* parkert */
+#kappe-product-picker-overlay .kappe-picker-brands .kappe-product-picker-row { padding-right: 12px; flex-wrap: wrap; }
+#kappe-product-picker-overlay .kappe-picker-brands .kappe-product-picker-row .kappe-product-picker-name {
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.3;
+}
+.kappe-picker-row-sub { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--text-2, #8a8a90); }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active { border-bottom-color: transparent; }
+/* Blokken under det aktive produktet */
+.kappe-picker-inline {
+    padding: 2px 12px 14px 13px;
+    background: #fff5f0;
+    border-left: 3px solid #E8501A;
+    border-bottom: 1px solid #f0f0f0;
+}
+/* Dimensjonene som knapper (brytes til flere linjer — «8,0x110» får plass) */
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions {
+    display: flex; flex-wrap: wrap; gap: 8px; flex: none; overflow: visible; min-width: 0;
+}
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row {
+    display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; box-sizing: border-box;
+    border: 1px solid var(--control-border, #dcdce0); border-radius: 999px; background: #fff; cursor: pointer;
+}
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row:last-child { border-bottom: 1px solid var(--control-border, #dcdce0); }
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row .kappe-product-picker-name {
+    flex: none; font-size: 14px; font-weight: 400; color: #333; white-space: nowrap; overflow: visible;
+}
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row.kappe-product-picker-row-selected {
+    border-color: #E8501A; background: #fff1ea;
+}
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row.kappe-product-picker-row-selected .kappe-product-picker-name { color: #c2410c; font-weight: 600; }
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row::after { content: none !important; }
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-picker-add-dim { min-height: 36px; color: #E8501A; border-color: #E8501A; }
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-picker-add-dim .kappe-product-picker-name,
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-picker-add-dim { font-size: 14px; font-weight: 500; }
+/* Stk/eske + antall pr. dimensjon (eldre festemiddel-modus): egen hel linje */
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-picker-fast-row { flex-basis: 100%; border-radius: var(--control-radius, 6px); }
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-product-picker-empty { flex-basis: 100%; padding: 4px 0; font-size: 13px; color: var(--text-2, #8a8a90); }
+/* «Annen»-feltet under knappene */
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-q-dim { padding: 10px 0 0; flex: none; }
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-q-dim input { background: #fff; }
+/* Plate (isolasjon) inni blokken */
+#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-plate-section { padding: 12px 0 0; background: transparent; border: none; }
+#kappe-product-picker-overlay .kappe-picker-inline #product-dimension-picker-plate-section .kappe-plate-chips { flex-wrap: wrap; overflow: visible; }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-selected:not(.kappe-product-picker-row-active) { border-left-color: transparent; border-bottom-color: #f0f0f0; }   /* bare produktradene (>), ikke knappene i blokken */

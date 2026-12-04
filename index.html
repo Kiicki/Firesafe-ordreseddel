@@ -48,7 +48,7 @@
     })();
     </script>
     <link rel="preload" href="fonts/roboto-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="styles.css?v=1359">
+    <link rel="stylesheet" href="styles.css?v=1362">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" defer></script>
     <!-- PDF.js: brukes til å vise («Vis») den ekte tekst-PDF-en i appen -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" defer></script>
@@ -754,6 +754,9 @@
                      bruker 15-11-2026). Feltene for ny plate står alltid under (som på Plater-siden). -->
                 <div class="settings-default-label" id="mat-review-plate-row"><span data-i18n="kappe_prod_plates">Plater (mm)</span>
                     <div id="mat-review-pe"></div></div>
+                <!-- Festemiddel: dimensjonene montøren la inn (04-12-2026). -->
+                <div class="settings-default-label" id="mat-review-dims-row" hidden><span data-i18n="kappe_prod_dims">Dimensjoner</span>
+                    <div id="mat-review-de"></div></div>
             </div>
             <div class="template-editor-buttons">
                 <button class="template-editor-save-btn" onclick="approveMaterialSuggestion()" data-i18n="proj_approve_btn">Godkjenn</button>
@@ -795,13 +798,16 @@
     <div class="confirm-modal" id="kappe-prod-popup" onclick="closeKappeProductEditor()">
         <div class="template-editor-content" onclick="event.stopPropagation()">
             <div class="template-editor-header">
-                <span data-i18n="kappe_product_type_isolasjon">Isolasjon</span>
+                <span id="kappe-prod-title">Isolasjon</span>
                 <button class="template-editor-close" onclick="closeKappeProductEditor()">&times;</button>
             </div>
             <div class="template-editor-body">
                 <label class="settings-default-label"><span data-i18n="mat_review_name">Navn</span><input type="text" id="kappe-prod-name" autocapitalize="sentences"></label>
-                <div class="settings-default-label"><span data-i18n="kappe_prod_plates">Plater (mm)</span><div id="kappe-prod-pe"></div></div>
-                <div class="set-foot" data-i18n="kappe_prod_plates_hint">Standard er valgt når produktet velges. De andre kan velges med ett trykk.</div>
+                <div class="settings-default-label" id="kappe-prod-plates-wrap"><span data-i18n="kappe_prod_plates">Plater (mm)</span><div id="kappe-prod-pe"></div></div>
+                <div class="set-foot" id="kappe-prod-plates-hint" data-i18n="kappe_prod_plates_hint">Standard er valgt når produktet velges. De andre kan velges med ett trykk.</div>
+                <!-- Festemiddel: produktets EGNE dimensjoner (04-12-2026) — f.eks. 42 eller 8,0x110. -->
+                <div class="settings-default-label" id="kappe-prod-dims-wrap" hidden><span data-i18n="kappe_prod_dims">Dimensjoner</span><div id="kappe-prod-de"></div></div>
+                <div class="set-foot" id="kappe-prod-dims-hint" data-i18n="kappe_prod_dims_hint" hidden>F.eks. 42 (mm) eller 8,0x110 (diameter × lengde). Vises som knapper når produktet velges.</div>
             </div>
             <div class="template-editor-buttons">
                 <button class="template-editor-save-btn" onclick="saveKappeProductEditor()" data-i18n="toolbar_save">Lagre</button>
@@ -1256,7 +1262,7 @@
                                 <button type="button" class="settings-add-btn" onclick="addKappeProductFromSettings('festemiddel')" data-i18n="btn_add">Legg til</button>
                             </div>
                         </div>
-                        <div class="set-section"><div class="set-card adm-list" id="kappe-dims-row-fast"></div></div>
+                        <!-- Lengder: ligger nå på hvert festemiddel (trykk på produktet) — ingen felles liste (04-12-2026). -->
                     </div>
                 </div>
 
@@ -1760,7 +1766,7 @@
                  «Bruk 45mm» = gjelder bare denne linjen (ikke lagt i lista, ikke sendt som forslag). -->
             <div class="kappe-picker-qrow" data-kbd-top>
                 <div class="kappe-picker-q kappe-picker-q-prod"><input type="search" id="kappe-picker-prod-q" autocomplete="off" autocapitalize="sentences" data-i18n-placeholder="kappe_q_prod_ph" placeholder="Søk / nytt" oninput="_kappePickerProdQ(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_kappePickerProdEnter();}"></div>
-                <div class="kappe-picker-q kappe-picker-q-dim"><input type="text" id="kappe-picker-dim-q" autocomplete="off" inputmode="decimal" data-i18n-placeholder="kappe_q_dim_ph" placeholder="mm" oninput="_kappePickerDimQ(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_kappePickerDimEnter();}"></div>
+                <div class="kappe-picker-q kappe-picker-q-dim"><input type="text" id="kappe-picker-dim-q" autocomplete="off" inputmode="decimal" placeholder="Annen (mm)" oninput="_kappePickerDimQ(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_kappePickerDimEnter();}"></div>
             </div>
             <div class="kappe-picker-split" data-kbd-fill>
                 <div class="kappe-picker-brands" id="kappe-picker-brands-list"></div>
@@ -2919,9 +2925,9 @@
     </div>
     <script>(function () { try { var n = window._sugBadgeEarly; if (!n) return; var d = document.getElementById('menu-pending-dot'); d.textContent = n; d.hidden = false; } catch (e) {} })();</script>
 
-    <script src="lang.js?v=574"></script>
-    <script src="script.js?v=684"></script>
-    <script src="script-ui.js?v=1624"></script>
+    <script src="lang.js?v=576"></script>
+    <script src="script.js?v=685"></script>
+    <script src="script-ui.js?v=1628"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('service-worker.js');

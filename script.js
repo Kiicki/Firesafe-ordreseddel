@@ -861,8 +861,24 @@ _migrateMinInfo();
 function _normalizeKappeDimension(value) {
     var text = String(value || '').trim();
     if (!text) return '';
-    return text.replace(/\s*mm$/i, '');
+    // «8,0 X 110 mm» / «8,0×110» → «8,0x110» (skruer: diameter × lengde). Komma beholdes (norsk).
+    return text.replace(/\s*mm$/i, '').replace(/\s*[x×X]\s*/g, 'x').trim();
 }
+// Sortering av dimensjoner på ALLE tallene (8,0x110 før 8,0x140; 42 før 52). Felles for alle lister.
+function _kappeDimCompare(a, b) {
+    var na = String(a).replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || [];
+    var nb = String(b).replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || [];
+    if (!na.length || !nb.length) return na.length ? -1 : nb.length ? 1 : _cmpText(String(a), String(b));
+    for (var i = 0; i < Math.max(na.length, nb.length); i++) {
+        if (na[i] == null) return -1;
+        if (nb[i] == null) return 1;
+        var d = parseFloat(na[i]) - parseFloat(nb[i]);
+        if (d) return d;
+    }
+    return _cmpText(String(a), String(b));
+}
+// Ren talldimensjon (42, 8,5) → vises med «mm»; alt annet (8,0x110) vises som skrevet.
+function _kappeDimIsNumber(d) { return /^\d+(?:[.,]\d+)?$/.test(String(d || '').trim()); }
 
 function _normalizeKappeCatalogProduct(product) {
     if (!product) return null;
@@ -892,6 +908,10 @@ function _normalizeKappeCatalogProduct(product) {
     // når produktet velges). Mangler feltet (eldre katalog), fylles det fra plate-registeret i
     // _buildKappeCatalog.
     if (type === 'isolasjon' && Array.isArray(product.plates)) out.plates = _normalizeProductPlates(product.plates);
+    // Festemiddel: produktets EGNE dimensjoner (04-12-2026, bruker: «Simpson Strong-Tie Lettbetongskrue …
+    // dimensjon 8,0x110»). Fri tekst (8,0x110, 42). Mangler feltet, brukes den felles lista (eldre katalog)
+    // — se getKappeDimsForFastener.
+    if (type === 'festemiddel' && Array.isArray(product.dims)) out.dims = _dedupeKappeDimensions(product.dims);
     return out;
 }
 function _normalizeProductPlates(list) {
@@ -1186,8 +1206,16 @@ function getKappeDimensions() {
 }
 
 // Festemiddel-lengder — egen liste (Admin › Materialer › Festemidler), se _kappeSplitDims.
+// Fra 04-12-2026 er dette bare RESERVEN for festemidler uten egen liste (getKappeDimsForFastener).
 function getKappeFastenerDimensions() {
     return getKappeCatalog().fastenerDimensions || [];
+}
+// Dimensjonene til ETT festemiddel: produktets egne (Admin › Materialer › Festemidler › produktet),
+// ellers den felles lista (eldre katalog — admin-appen kopierer den inn på produktene, _kappeFastDimsMigrate).
+function getKappeDimsForFastener(name) {
+    var p = getKappeCatalogProduct(name);
+    if (p && p.type === 'festemiddel' && Array.isArray(p.dims)) return p.dims.slice();
+    return getKappeFastenerDimensions().slice();
 }
 
 function _migrateOldKappeProducts(oldProducts) {
@@ -1257,16 +1285,12 @@ function getKappeStiftSizes() {
 function _formatKappeMaterialSize(value) {
     var text = String(value || '').trim();
     if (!text) return '';
-    return /mm$/i.test(text) ? text.replace(/\s*mm$/i, 'mm') : text + 'mm';
+    if (/mm$/i.test(text)) return text.replace(/\s*mm$/i, 'mm');
+    return _kappeDimIsNumber(text) ? text + 'mm' : text;   // «8,0x110» får ikke «mm» bak
 }
 
 function _sortKappeMaterialSizes(values) {
-    values.sort(function(a, b) {
-        var na = parseFloat(String(a).replace(',', '.'));
-        var nb = parseFloat(String(b).replace(',', '.'));
-        if (!isNaN(na) && !isNaN(nb)) return na - nb;
-        return _cmpText(String(a), String(b));
-    });
+    values.sort(_kappeDimCompare);
 }
 
 function _getUniqueKappeMaterialSizes(values) {
@@ -5463,8 +5487,9 @@ function openMaterialKappePicker(callback, prefill) {
         getDimensionsForProduct: function(product) {
             // Festemiddel-produkter (Stift, Brannskruer, ...) bruker lengdene, isolasjon tykkelsene.
             // Leses live, så «+ Ny dimensjon» i velgeren vises med en gang.
+            // Festemidler: produktets EGNE dimensjoner (04-12-2026, getKappeDimsForFastener).
             return product && product.type === 'festemiddel'
-                ? _getUniqueKappeMaterialSizes(getKappeFastenerDimensions())
+                ? _getUniqueKappeMaterialSizes(getKappeDimsForFastener(product.name))
                 : getKappeDimensions();
         },
         showPlate: false,
