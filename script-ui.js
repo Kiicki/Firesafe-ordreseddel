@@ -1582,8 +1582,10 @@ function closeModal() {
     // Reset to own tab
     switchHentTab('own');
     sessionStorage.removeItem('firesafe_hent_tab');
-    // Clear URL hash
-    history.replaceState(null, '', window.location.pathname);
+    // IKKE skriv om adressen her (04-12-2026). Før: history.replaceState(…, pathname) gjorde steget du kom fra
+    // (lista, eller ordreseddelen før et bytte fra «Ført uke») om til Hjem → telefonens tilbake fra en
+    // ordreseddel gikk til Hjem i stedet for lista (appens egen pil brukte stabelen og virket). Begge som
+    // kaller closeModal (loadFormDirect, duplicateFormDirect) setter #skjema rett etterpå.
 }
 
 function switchHentTab(tab) {
@@ -1874,7 +1876,12 @@ var _navSeqCur = (history.state && typeof history.state._navSeq === 'number') ? 
     var push = history.pushState.bind(history), repl = history.replaceState.bind(history);
     history.pushState = function (state, title, url) {
         _navSeqCur += 1;
-        return push(Object.assign({}, state || {}, { _navSeq: _navSeqCur }), title, url);
+        var st = Object.assign({}, state || {}, { _navSeq: _navSeqCur });
+        // Vindus-merket (se «TILBAKE LUKKER VINDUET ØVERST») følger ALDRI med når andre legger til et steg
+        // med history.state som utgangspunkt — da ville det nye steget sett ut som et vindus-steg.
+        if (!st.__popPush) delete st._popupLayer;
+        delete st.__popPush;
+        return push(st, title, url);
     };
     history.replaceState = function (state, title, url) {
         return repl(Object.assign({}, state || {}, { _navSeq: _navSeqCur }), title, url);
@@ -2086,6 +2093,7 @@ var _NAV_FORM_VIEW = { skjema: 'view-form', service: 'service-view', kappe: 'kap
 // ikke — åpne skjemaet fra stabelen her. (Lytteren øverst har allerede satt _navDir = 'back'.)
 window.addEventListener('popstate', function () {
     if (_navDir !== 'back') return;
+    if (_popHistOn || _popHistIgnore) return;   // tilbake lukket et vindu (se «TILBAKE LUKKER VINDUET ØVERST»)
     var k = window.location.hash.slice(1), top = _navStack[_navStack.length - 1];
     if (k !== _navLoc || !top || top === k || _navBase(top) !== k) return;
     var go = _navOpenFn(top);
@@ -6431,7 +6439,70 @@ function _popupStackSync() {
     };
     open.forEach(function (o) { _popupUnder(o.el, !!top && o !== top && above(top, o) && !isPage(o.el)); });
     _popupStackAlign(top ? top.el : null, isPage);
+    _popupHistorySync(open.length ? open.reduce(function (t, o) { return !t || above(o, t) ? o : t; }, null).el : null);
 }
+
+// ── TILBAKE LUKKER VINDUET ØVERST — gjelder ALLE vinduer (04-12-2026) ───────────────────────────────────
+// Bruker: «sveiper jeg tilbake ender jeg på ordresedler. hvorfor? … hva har vi tidligere sagt om sveip
+// tilbake?» — Tilbake = forrige sted du var (CLAUDE.md). Et åpent vindu er det siste stedet: tilbake (appens
+// sveip/telefonens tilbake) LUKKER det øverste vinduet — som å trykke på den mørke kanten — og siden bak blir
+// stående. Før: siden bak byttet (Materialer → Meny) mens vinduet ble stående åpent over den → så ut som
+// ingenting skjedde, og neste sveip gikk videre til Ordresedler.
+// Slik: når første vindu åpnes, legges ett steg i nettleser-historikken (samme adresse). Tilbake fjerner
+// steget → popstate → vi lukker det øverste vinduet (klikk på bakgrunnen = vinduets egen «trykk utenfor»,
+// med samme ulagret-varsel o.l.). Er det fortsatt et vindu åpent (forelderen kommer tilbake), legges et nytt
+// steg. Lukkes vinduet med en knapp, fjernes steget igjen (stille). Gjelder alle .spec-popup-backdrop,
+// .confirm-modal, .fakturaadresse-popup-backdrop og .picker-overlay (helskjermsvinduene) — ny popup med en
+// av disse strukturene er dekket uten ekstra kode.
+var _popHistOn = false, _popHistIgnore = false, _popHistStaleT = null;
+function _popupHistorySync(topEl) {
+    var any = !!topEl;
+    if (any && !_popHistOn) {
+        _popHistOn = true;
+        clearTimeout(_popHistStaleT);
+        // Står vi allerede på et vindus-steg (tilbake fra en side som ble åpnet FRA vinduet, og vinduet
+        // åpnes igjen — _NAV_REOPEN), brukes det steget; ellers et nytt.
+        if (!(history.state && history.state._popupLayer)) history.pushState(Object.assign({}, history.state || {}, { _popupLayer: true, __popPush: true }), '', location.href);
+    } else if (!any && _popHistOn) {
+        _popHistOn = false;
+        // Lukket med knapp/trykk utenfor: fjern steget — men bare hvis vi fortsatt står på det (har vinduet
+        // åpnet en annen side, ligger det nye steget øverst og skal ikke røres).
+        // Litt senere: en knapp som lukker vinduet og så åpner en side (rett etter), skal få legge sitt steg først.
+        setTimeout(function () {
+            if (!_popHistOn && history.state && history.state._popupLayer) { _popHistIgnore = true; history.back(); }
+        }, 50);
+    }
+}
+function _popupCloseTop(el) {
+    // Vinduets egen «trykk utenfor» (onclick med event.target===this). Helskjermsvinduene og vinduer uten
+    // slik handler: bruk lukk-knappen i vinduet.
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+}
+window.addEventListener('popstate', function () {
+    if (_popHistIgnore) { _popHistIgnore = false; _navDir = 'fwd'; return; }
+    if (_popHistOn) {
+        _navDir = 'fwd';           // samme adresse — ikke et side-bytte
+        _popHistOn = false;
+        var all = Array.prototype.slice.call(document.querySelectorAll(_POPUP_STACK_SEL)).filter(function (el) {
+            if (!el.classList.contains('active')) return false;
+            var c = getComputedStyle(el); return c.display !== 'none' && c.visibility !== 'hidden' && el.getClientRects().length > 0;
+        });
+        var top = null, tz = -1;
+        all.forEach(function (el) { var z = parseInt(getComputedStyle(el).zIndex, 10) || 0; if (z >= tz) { tz = z; top = el; } });
+        if (top) _popupCloseTop(top);
+        // Fortsatt et vindu åpent (forelderen kom tilbake / vinduet lukkes ikke ved trykk utenfor) → nytt steg.
+        setTimeout(_popupStackSync, 0);
+        return;
+    }
+    // Landet på et gammelt vindus-steg uten åpent vindu (vinduet åpnet en side, og vi gikk tilbake hit).
+    // Åpnes vinduet igjen (_NAV_REOPEN), brukes steget; ellers hoppes det over så tilbake aldri er «død».
+    if (history.state && history.state._popupLayer) {
+        clearTimeout(_popHistStaleT);
+        _popHistStaleT = setTimeout(function () {
+            if (!_popHistOn && history.state && history.state._popupLayer) { _popHistIgnore = true; history.back(); }
+        }, 600);
+    }
+});
 // ── SAMME TOPP når et vindu åpner et nytt vindu (bruker 27-11-2026: «jeg hater popuper som
 // hopper opp og ned når en ny popup åpnes» — Arbeidstid → klokka åpnet med en annen topp).
 // Vi husker toppen til vinduet som vises. Blir et NYTT vindu øverst mens det forrige fortsatt er

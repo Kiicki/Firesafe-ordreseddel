@@ -14735,13 +14735,21 @@ body.bulk-select-active #saved-new-btn, .header-add-btn--held { visibility: hidd
    hver side, maks 400 px (telefon 354 → 322 px). Overstyrer alle enkeltvinduers bredde — ny popup
    trenger ingen egen bredde. Sammen med «samme topp» i _popupStackSync (script-ui.js) står et vindu
    som åpner et nytt vindu dermed helt i ro: samme bredde, samme topp. ═══ */
-:root { --popup-w: 400px; }
+:root { --popup-w: 400px; --popup-gap-y: clamp(16px, 8vh, 64px); }
 .confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content {
     width: calc(100% - 32px) !important;
     max-width: var(--popup-w) !important;
     box-sizing: border-box;
     margin-left: 0 !important;
     margin-right: 0 !important;
+}
+/* ═══ POPUP-HØYDE: ÉN høyde-grense for ALLE vinduer (04-12-2026, bruker: «se hvor bred denne popupen er.
+   jeg kan ikke trykke på siden engang for å lukke den» — Lengder med 14 rader fylte hele skjermen). Før:
+   skjermen − 16 px over og under → ingen mørk kant å trykke på. Nå: alltid en mørk kant over og under
+   (8 % av skjermhøyden, 16–64 px: 354×790 → 63 px, 320×568 → 45 px); lange lister ruller INNI vinduet.
+   Med tastaturet oppe setter _popupKbdSync sin egen piksel-grense (inline) — den gjelder da. ═══ */
+.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content {
+    max-height: calc(100% - 2 * var(--popup-gap-y)) !important;
 }
 
 /* ═══ MENS DU SKRIVER (28-11-2026, endret 29-11-2026): ÉN regel for alle vinduer med tastatur ═══
