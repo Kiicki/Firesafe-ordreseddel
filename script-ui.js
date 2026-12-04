@@ -1436,6 +1436,7 @@ function setFormReadOnly(readOnly) {
 function loadFormDirect(formData) {
     if (!formData) return;
     setFormData(formData);
+    _ownOrigSet(formData);   // lagring treffer DENNE ordreseddelen selv om nr. endres (script.js)
 
     // Signering-dato: alltid dagens for draft (system-styrt, ikke editerbart),
     // bevares historisk kun for sendte skjema.
@@ -1488,6 +1489,7 @@ async function duplicateFormDirect(form) {
     if (!form) return;
 
     setFormData(form);
+    _ownOrigSet(null);   // kopien er en NY ordreseddel — ikke originalen
     // Tøm ordrenummer og sett nytt
     document.getElementById('ordreseddel-nr').value = '';
     document.getElementById('mobile-ordreseddel-nr').value = '';
@@ -2708,22 +2710,30 @@ function markCurrentFormAsSent() {
         var archiveCollection = 'archive';
 
         // localStorage: legg til i archived, IKKE fjern fra saved (sikkerhetskopi)
+        // Den ÅPNEDE ordreseddelen (id), ikke «den med samme nr.» — se _ownResolve i script.js.
         var saved = safeParseJSON(STORAGE_KEY, []);
-        var existingIndex = saved.findIndex(function(item) { return item.ordreseddelNr === data.ordreseddelNr; });
-        if (existingIndex !== -1) {
-            data.id = saved[existingIndex].id;
-        } else {
-            data.id = _newFormId();
-        }
         var archived = safeParseJSON(ARCHIVE_KEY, []);
-        var archivedExisting = archived.findIndex(function(item) { return item.ordreseddelNr === data.ordreseddelNr; });
-        if (archivedExisting !== -1) {
-            archived[archivedExisting] = data;
+        var own = _ownResolve(data.ordreseddelNr, saved, archived);
+        if (own.taken) {
+            if (!_ownOfferSwap(data.ordreseddelNr, own, markCurrentFormAsSent)) showNotificationModal(t('order_nr_taken', data.ordreseddelNr));
+            return;
+        }
+        if (own.orig && own.orig.id) data.id = own.orig.id;
+        else if (own.sIdx !== -1) data.id = saved[own.sIdx].id;
+        else data.id = _newFormId();
+        if (own.sIdx !== -1 && own.renamed) {   // sikkerhetskopien får samme nr., ellers står det gamle nr. igjen i lista
+            saved[own.sIdx] = Object.assign({}, saved[own.sIdx], { ordreseddelNr: data.ordreseddelNr });
+            safeSetItem(STORAGE_KEY, JSON.stringify(saved));
+        }
+        if (own.aIdx !== -1) {
+            archived[own.aIdx] = data;
         } else {
             archived.unshift(data);
         }
         safeSetItem(ARCHIVE_KEY, JSON.stringify(archived));
         addToOrderNumberIndex(data.ordreseddelNr);
+        if (own.renamed && !_ownNrUsedByOther(own.orig.nr, data.id)) removeFromOrderNumberIndex(own.orig.nr);
+        _ownOrigSet(data);
 
         // Update UI state
         sessionStorage.setItem('firesafe_current_sent', '1');
@@ -8827,6 +8837,7 @@ function clearForm() {
     sessionStorage.removeItem('firesafe_current');
     sessionStorage.removeItem('firesafe_current_sent');
     sessionStorage.removeItem('firesafe_current_status');
+    _ownOrigSet(null);   // nytt skjema — ingen åpnet ordreseddel
     document.getElementById('sent-banner').style.display = 'none';
     _updateFormStatusButtons();
     lastSavedData = null;
@@ -11841,6 +11852,14 @@ document.addEventListener('DOMContentLoaded', function() {
         try {
             const data = JSON.parse(current);
             setFormData(data);
+            // Økt fra før «åpnet ordreseddel = id» (04-12-2026): finn den lagrede med samme nr. én gang.
+            // Et nytt, ulagret skjema har et ledig nr. og treffer ingenting.
+            if (!_ownOrigGet() && data && data.ordreseddelNr) {
+                var _nr0 = String(data.ordreseddelNr).trim();
+                var _f0 = safeParseJSON(STORAGE_KEY, []).concat(safeParseJSON(ARCHIVE_KEY, []))
+                    .find(function (f) { return f && String(f.ordreseddelNr || '').trim() === _nr0; });
+                if (_f0) _ownOrigSet(_f0);
+            }
         } catch (e) {}
     }
     // Tøm kundens underskrift ved oppstart (session-spesifikk — må signeres på nytt).

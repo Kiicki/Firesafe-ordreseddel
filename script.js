@@ -10041,6 +10041,96 @@ function _clearSentStateAfterSave() {
     }
 }
 
+// ── ÅPNET ORDRESEDDEL = id, ikke nr ─────────────────────────────────────────────
+// Bruker 04-12-2026: endret nr. 397437 → 397438 og lagret; lagringen fant ordreseddelen
+// MED nr. 397438 og skrev over den (begge fikk samme beskrivelse). Nå huskes HVILKEN
+// ordreseddel som er åpen (id + nr da den ble åpnet), så:
+//  • nytt nr. på en åpnet ordreseddel = samme ordreseddel får nytt nr. (det gamle blir ledig)
+//  • nr. som en ANNEN ordreseddel har (lagret, sendt eller i nummerregisteret) = stopp med melding,
+//    aldri overskriving. Gjelder også et nytt skjema med et nr. som er i bruk.
+// Settes i loadFormDirect, tømmes for nytt skjema (clearForm) og duplikat (duplicateFormDirect).
+var OWN_ORIG_KEY = 'firesafe_current_orig';
+function _ownOrigSet(f) {
+    try {
+        if (f && (f.id || f.ordreseddelNr)) sessionStorage.setItem(OWN_ORIG_KEY, JSON.stringify({ id: f.id || '', nr: String(f.ordreseddelNr || '').trim() }));
+        else sessionStorage.removeItem(OWN_ORIG_KEY);
+    } catch (e) {}
+}
+function _ownOrigGet() { try { return JSON.parse(sessionStorage.getItem(OWN_ORIG_KEY) || 'null'); } catch (e) { return null; } }
+function _ownIsOrig(item, orig) {
+    if (!orig || !item) return false;
+    if (orig.id) return item.id === orig.id;
+    return String(item.ordreseddelNr || '').trim() === orig.nr;
+}
+// → { orig, sIdx, aIdx (den åpnede i lagret/sendt, -1 = ikke funnet), taken (nr. brukt av en annen), renamed }
+function _ownResolve(nr, saved, archived) {
+    var orig = _ownOrigGet();
+    nr = String(nr || '').trim();
+    var sIdx = orig ? saved.findIndex(function (f) { return _ownIsOrig(f, orig); }) : -1;
+    var aIdx = orig ? archived.findIndex(function (f) { return _ownIsOrig(f, orig); }) : -1;
+    var renamed = !!(orig && orig.nr && orig.nr !== nr);
+    var taken = saved.concat(archived).some(function (f) {
+        return f && String(f.ordreseddelNr || '').trim() === nr && !_ownIsOrig(f, orig);
+    });
+    // Nummer brukt av en ordreseddel som ikke ligger i den lokale cachen (bare de 50 nyeste der).
+    if (!taken && (!orig || renamed) && typeof getUsedOrderNumbers === 'function' && getUsedOrderNumbers().has(nr)) taken = true;
+    return { orig: orig, sIdx: sIdx, aIdx: aIdx, taken: taken, renamed: renamed };
+}
+// Har en ANNEN ordreseddel (enn id) dette nr.? Brukes før et gammelt nr. frigis i nummerregisteret.
+function _ownNrUsedByOther(nr, id) {
+    nr = String(nr || '').trim();
+    return safeParseJSON(STORAGE_KEY, []).concat(safeParseJSON(ARCHIVE_KEY, [])).some(function (f) {
+        return f && f.id !== id && String(f.ordreseddelNr || '').trim() === nr;
+    });
+}
+// BYTT NUMMER (bruker 04-12-2026: ordreseddel 1 = 123, ordreseddel 2 = 321, og de skulle bytte).
+// Nr. som en annen ordreseddel har → spør «Bytte nummer?». Ja = den andre får nr. til den åpnede
+// (bare nummeret endres, alt annet blir), så lagres den åpnede med nr. den ba om (retry).
+// Bare mulig når den åpnede HAR et nr. å gi bort (lagret ordreseddel) og den andre finnes lokalt;
+// ellers vanlig melding. Sendt ordreseddel: meldingen sier at kunden kan ha den med gammelt nr.
+function _ownOfferSwap(nr, own, retry) {
+    nr = String(nr || '').trim();
+    if (!own.orig || !own.orig.nr || own.orig.nr === nr) return false;
+    var find = function (list) {
+        return list.find(function (f) { return f && f.id && !_ownIsOrig(f, own.orig) && String(f.ordreseddelNr || '').trim() === nr; });
+    };
+    var archived = safeParseJSON(ARCHIVE_KEY, []);
+    var other = find(archived), sent = !!other;
+    if (!other) other = find(safeParseJSON(STORAGE_KEY, []));
+    if (!other) return false;
+    var what = String(((other.orders || [])[0] || {}).description || '').replace(/\s+/g, ' ').trim();
+    if (what.length > 40) what = what.slice(0, 38).trim() + '…';
+    if (!what) what = [other.prosjektnr, other.prosjektnavn].filter(Boolean).join(' ');
+    var msg = t('order_nr_swap_q', nr, what, own.orig.nr) + (sent ? ' ' + t('order_nr_swap_sent', nr) : '');
+    showConfirmModal(msg, function () {
+        _ownSwapApply(other.id, own.orig.nr, nr);
+        retry();
+    }, t('order_nr_swap_btn'), '#E8501A');
+    return true;
+}
+// Gi ordreseddelen med id nytt nr. — alle lokale kopier (sendt + sikkerhetskopien i Lagret) + Firebase.
+// savedAt beholdes: bare nummeret er endret, plassen/datoen i lista skal ikke endres.
+function _ownSwapApply(id, newNr, oldNr) {
+    var inArchive = false, doc = null;
+    [[ARCHIVE_KEY, true], [STORAGE_KEY, false]].forEach(function (src) {
+        var list = safeParseJSON(src[0], []), changed = false;
+        list.forEach(function (f, i) {
+            if (f && f.id === id) {
+                list[i] = Object.assign({}, f, { ordreseddelNr: String(newNr) });
+                changed = true;
+                if (!doc) { doc = list[i]; inArchive = src[1]; }
+            }
+        });
+        if (changed) safeSetItem(src[0], JSON.stringify(list));
+    });
+    if (!doc) return;
+    addToOrderNumberIndex(newNr);
+    // Den andres gamle nr. frigis her — den åpnede tar det i lagringen rett etterpå (ellers «brukt» igjen).
+    if (oldNr) removeFromOrderNumberIndex(oldNr);
+    enqueueUserDocSet(inArchive ? 'archive' : 'forms', id, doc, 'Bytt nummer');
+    loadedForms = [];
+}
+
 async function saveForm() {
     if (!validateRequiredFields()) return;
 
@@ -10070,8 +10160,21 @@ async function saveForm() {
         const saved = safeParseJSON(STORAGE_KEY, []);
         const archived = safeParseJSON(ARCHIVE_KEY, []);
 
-        // Sjekk sendte for duplikater
-        var archivedIdx = archived.findIndex(function(item) { return item.ordreseddelNr === data.ordreseddelNr; });
+        // Hvilken ordreseddel er åpen, og har en ANNEN allerede dette nummeret? (se _ownResolve)
+        var _own = _ownResolve(data.ordreseddelNr, saved, archived);
+        if (_own.taken) {
+            if (!_ownOfferSwap(data.ordreseddelNr, _own, saveForm)) showNotificationModal(t('order_nr_taken', data.ordreseddelNr));
+            return;
+        }
+        if (_own.orig && _own.orig.id) data.id = _own.orig.id;
+        var _afterSave = function () {
+            // Gammelt nr. blir ledig (som ved sletting) — med mindre den andre fikk det i et bytte.
+            if (_own.renamed && !_ownNrUsedByOther(_own.orig.nr, data.id)) removeFromOrderNumberIndex(_own.orig.nr);
+            _ownOrigSet(data);
+        };
+
+        // Sendt-versjonen av den åpnede ordreseddelen
+        var archivedIdx = _own.aIdx;
         if (archivedIdx !== -1) {
             if (sessionStorage.getItem('firesafe_current_sent') === '1') {
                 // Bevar ID fra arkivert skjema slik at det oppdateres, ikke dupliseres
@@ -10083,9 +10186,7 @@ async function saveForm() {
             }
         }
 
-        const existingIndex = saved.findIndex(item =>
-            item.ordreseddelNr === data.ordreseddelNr
-        );
+        const existingIndex = _own.sIdx;   // den åpnede ordreseddelen i Lagret (ikke «den med samme nr.»)
 
         if (existingIndex !== -1) {
             var isSent = sessionStorage.getItem('firesafe_current_sent') === '1';
@@ -10095,7 +10196,7 @@ async function saveForm() {
                 // Fjern fra arkiv først (hvis sendt skjema)
                 if (archivedIdx !== -1) {
                     var freshArchived = safeParseJSON(ARCHIVE_KEY, []);
-                    var idx = freshArchived.findIndex(function(item) { return item.ordreseddelNr === data.ordreseddelNr; });
+                    var idx = freshArchived.findIndex(function(item) { return _ownIsOrig(item, _own.orig); });
                     if (idx !== -1) {
                         freshArchived.splice(idx, 1);
                         safeSetItem(ARCHIVE_KEY, JSON.stringify(freshArchived));
@@ -10110,6 +10211,7 @@ async function saveForm() {
                 var wasSent = isSent;
                 _clearSentStateAfterSave();
                 _lastLocalSaveTs = Date.now();
+                _afterSave();
                 showNotificationModal(t(wasSent ? 'update_success' : 'save_success'), true);
                 // Navigér til lagrede-listen uansett, slik at sendt → utkast-flyten ender
                 // på samme sted som vanlig lagring (i stedet for å bli stående på skjemaet).
@@ -10137,7 +10239,7 @@ async function saveForm() {
             // Fjern fra arkiv først (hvis sendt skjema)
             if (archivedIdx !== -1) {
                 var freshArchived2 = safeParseJSON(ARCHIVE_KEY, []);
-                var idx2 = freshArchived2.findIndex(function(item) { return item.ordreseddelNr === data.ordreseddelNr; });
+                var idx2 = freshArchived2.findIndex(function(item) { return _ownIsOrig(item, _own.orig); });
                 if (idx2 !== -1) {
                     freshArchived2.splice(idx2, 1);
                     safeSetItem(ARCHIVE_KEY, JSON.stringify(freshArchived2));
@@ -10153,6 +10255,7 @@ async function saveForm() {
             var wasSent2 = sessionStorage.getItem('firesafe_current_sent') === '1';
             _clearSentStateAfterSave();
             _lastLocalSaveTs = Date.now();
+            _afterSave();
             showNotificationModal(t('save_success'), true);
             if (!wasSent2) showSavedForms();
 

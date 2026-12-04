@@ -446,6 +446,10 @@ const TRANSLATIONS = {
         update_success: 'Skjema oppdatert!',
         save_error: 'Feil ved lagring: ',
         duplicate_in_sent: 'Ordreseddel nr. {0} finnes allerede i sendte.',
+        order_nr_taken: 'Nr. {0} er allerede brukt av en annen ordreseddel. Velg et annet nummer.',
+        order_nr_swap_q: 'Nr. {0} brukes av en annen ordreseddel («{1}»). Bytte nummer? Den får nr. {2}.',
+        order_nr_swap_sent: 'Den er sendt, så kunden kan ha den som nr. {0}.',
+        order_nr_swap_btn: 'Bytt nummer',
         btn_save: 'Lagre',
         btn_update: 'Oppdater',
 
@@ -1948,6 +1952,10 @@ const TRANSLATIONS = {
         update_success: 'Form updated!',
         save_error: 'Error saving: ',
         duplicate_in_sent: 'Order no. {0} already exists in sent.',
+        order_nr_taken: 'No. {0} is already used by another order form. Choose a different number.',
+        order_nr_swap_q: 'No. {0} is used by another order form («{1}»). Swap numbers? It gets no. {2}.',
+        order_nr_swap_sent: 'It has been sent, so the customer may have it as no. {0}.',
+        order_nr_swap_btn: 'Swap numbers',
         btn_save: 'Save',
         btn_update: 'Update',
 
