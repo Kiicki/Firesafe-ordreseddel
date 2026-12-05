@@ -14877,14 +14877,18 @@ html.popup-sheets :is(#action-popup, #profile-info-modal) > .confirm-modal-conte
 /* Lister som ellers ville krympet til nesten ingenting når alt står igjen: minst ~4 rader. */
 .popup-kbd .kappe-picker-split { flex: none; height: 228px; }   /* fin høyde settes av _popupKbdSync ([data-kbd-fill]) */
 
-/* Materialvelgeren: «+ Nytt materiale» = SISTE RAD I LISTA (rulleinnhold), festet nederst (sticky)
-   så den alltid synes når tastaturet er lukket; mens man skriver er den vanlig siste rad (29-11-2026). */
+/* Materialvelgeren: «+ Nytt materiale» = SISTE RAD I LISTA (rulleinnhold), festet nederst (sticky) når lista
+   er lengre enn skjermen, så den alltid synes når tastaturet er lukket; mens man skriver er den vanlig siste rad (29-11-2026). */
 #picker-overlay-list { display: flex; flex-direction: column; }
 #picker-overlay-list > * { flex-shrink: 0; }
 #picker-overlay-list { padding-bottom: 0; }
-#picker-overlay-list > #picker-overlay-foot { position: sticky; bottom: 0; z-index: 2; margin-top: auto; }
+/* Kort liste: rett under siste rad (ingen gap — 06-12-2026, bruker: «stort gap mellom nytt materiale og siste
+   produkt» da den ble skjøvet helt ned med margin-top:auto). Lang liste: sticky = står synlig nederst mens man ruller. */
+#picker-overlay-list > #picker-overlay-foot { position: sticky; bottom: 0; z-index: 2; }
 body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-foot { position: static; margin-top: 8px; }
-.picker-overlay-foot { flex-shrink: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--page-bg, #f2f2f5); border-top: 1px solid var(--divider, #e5e5ea); }
+/* Hvit som lista: står den rett under siste rad (kort liste), ser den ut som en siste rad — ikke et grått bånd
+   midt på siden. Festet nederst over rulleinnhold skiller streken over den fra radene. */
+.picker-overlay-foot { flex-shrink: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--divider, #e5e5ea); }
 .picker-newmat-btn { width: 100%; min-height: 44px; }
 .picker-newmat-suggest { display: block; width: calc(100% - 32px); margin: 12px 16px 0; padding: 12px 14px; border: 1px solid #E8501A; border-radius: 10px; background: #fff3ee; color: #E8501A; font: inherit; font-size: 15px; font-weight: 500; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 #picker-newmat-body .picker-add-material-wrap, #picker-newmat-body .picker-add-material { margin: 0; padding: 0; background: none; border: none; box-shadow: none; }
