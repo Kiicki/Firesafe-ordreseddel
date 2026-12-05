@@ -48,7 +48,7 @@
     })();
     </script>
     <link rel="preload" href="fonts/roboto-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="styles.css?v=1375">
+    <link rel="stylesheet" href="styles.css?v=1390">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" defer></script>
     <!-- PDF.js: brukes til å vise («Vis») den ekte tekst-PDF-en i appen -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" defer></script>
@@ -1492,7 +1492,7 @@
                 <div class="mobile-section">
                     <div class="mobile-section-title" data-i18n="kappe_section_products">Kappeliste</div>
                     <div id="kappe-lines"></div>
-                    <button type="button" class="mobile-add-line-btn" onclick="addKappeLine()" data-i18n="kappe_add_product">+ Legg til gruppe</button>
+                    <button type="button" class="mobile-add-line-btn" onclick="addKappeLine()" data-i18n="kappe_add_product">+ Gruppe</button>
                 </div>
                 <div class="mobile-section">
                     <div class="mobile-section-title mobile-section-title--label" data-i18n="kappe_section_fasteners">Festemidler</div>
@@ -1799,13 +1799,18 @@
             <!-- Skriv rett i kolonnen (bruker 15-11-2026): lista er hurtigvalg/forslag. Produkt: filtrer, eller
                  «+ navn» = nytt produkt (husket; montør → forslag til admin). Størrelse: filtrer, eller
                  «Bruk 45mm» = gjelder bare denne linjen (ikke lagt i lista, ikke sendt som forslag). -->
-            <div class="kappe-picker-qrow" data-kbd-top>
-                <div class="kappe-picker-q kappe-picker-q-prod"><input type="search" id="kappe-picker-prod-q" autocomplete="off" autocapitalize="sentences" data-i18n-placeholder="kappe_q_prod_ph" placeholder="Søk / nytt" oninput="_kappePickerProdQ(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_kappePickerProdEnter();}"></div>
-                <div class="kappe-picker-q kappe-picker-q-dim"><input type="text" id="kappe-picker-dim-q" autocomplete="off" inputmode="decimal" placeholder="Annen (mm)" oninput="_kappePickerDimQ(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_kappePickerDimEnter();}"></div>
-            </div>
-            <div class="kappe-picker-split" data-kbd-fill>
-                <div class="kappe-picker-brands" id="kappe-picker-brands-list"></div>
-                <div class="kappe-picker-dimensions" id="kappe-product-picker-list"></div>
+            <!-- TO KOLONNER (05-12-2026): ingen søkefelt (bruker: «jeg tror ikke vi trenger noe søkefunksjon … om vi skal
+                 legge til isolasjon så kan vi gjøre det på samme måte som vi gjør med dimensjon»). Hver kolonne har sitt
+                 «Annen»-felt øverst: produkt → «+ navn» (nytt produkt, montør → forslag), størrelse → «Bruk/Legg til». -->
+            <div class="kappe-picker-split" data-kbd-fill data-kbd-top>
+                <div class="kappe-picker-col1" id="kappe-picker-col1">
+                    <div class="kappe-picker-q kappe-picker-q-prod"><input type="text" id="kappe-picker-prod-q" autocomplete="off" autocapitalize="sentences" data-i18n-placeholder="kappe_q_prod_ph" placeholder="Annen" oninput="_kappePickerProdQ(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_kappePickerProdEnter();}"></div>
+                    <div class="kappe-picker-brands" id="kappe-picker-brands-list"></div>
+                </div>
+                <div class="kappe-picker-col2" id="kappe-picker-inline">
+                    <div class="kappe-picker-q kappe-picker-q-dim"><input type="text" id="kappe-picker-dim-q" autocomplete="off" inputmode="decimal" placeholder="Annen (mm)" oninput="_kappePickerDimQ(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_kappePickerDimEnter();}"></div>
+                    <div class="kappe-picker-dimensions" id="kappe-product-picker-list"></div>
+                </div>
             </div>
             <!-- Plate (mm) UNDER kolonnene: produkt → tykkelse → plate (platene hører til produktet).
                  Bare knapper (produktets plater + «Annen»); feltene vises først ved «Annen» (bruker 15-11-2026). -->
@@ -1837,7 +1842,7 @@
                      materialvelgeren), akkurat som kappeskjemaets egen Festemidler-seksjon. -->
                 <div class="iso-card-section-head" data-i18n="kappe_section_products">Kappeliste</div>
                 <div id="iso-card-blocks"></div>
-                <button type="button" class="kappe-add-kapp-btn iso-add-group-btn" id="iso-card-add-group" onclick="_isoCardAddGroupTop()">+ <span data-i18n="iso_add_group">Legg til gruppe</span></button>
+                <button type="button" class="kappe-add-kapp-btn iso-add-group-btn" id="iso-card-add-group" onclick="_isoCardAddGroupTop()">+ <span data-i18n="iso_add_group">Gruppe</span></button>
                 <div class="iso-card-fast-section" hidden>
                     <div class="iso-card-section-head" data-i18n="kappe_section_fasteners">Festemidler</div>
                     <div id="iso-card-fastener-empty" class="spec-multi-empty"></div>
@@ -1865,32 +1870,33 @@
     <div class="spec-popup-backdrop iso-card-backdrop" id="spec-multi-popup" onclick="if(event.target===this)closeSpecMultiPopup()">
         <div class="spec-popup-sheet">
             <div class="spec-popup-header" id="spec-multi-title"></div>
-            <!-- Tre SELVSTENDIGE seksjoner, ikke tre radgrupper i én tabell.
-                 Mål, løpemeter og esker er ulike posttyper med ulikt antall felt;
-                 presset inn i ett felles rutenett ga tomme celler og et oppsett som
-                 leste som tre halve skjemaer. Hver seksjon har derfor egen tittel,
-                 egne kolonner og sin EGEN «+ Legg til» rett under radene — knappen
-                 står ved det den lager. Seksjonene vises alltid (også tomme), så
-                 popupen selv forteller hvilke posttyper produktet har; det erstatter
-                 den gamle hint-teksten. #spec-multi-meter-section skjules for
-                 kabelhylse og fast-størrelse-produkter (se openSpecMultiPopup).
-                 REKKEFØLGEN Mål → Esker → Løpemeter er valgt etter feltantall:
-                 3-4 → 2 → 1 gir en synkende trapp på høyre kant. Motsatt (Løpemeter
-                 før Esker) ga 3 → 1 → 2, altså en sikksakk som leste som rot.
-                 Bonus: den skjulbare Løpemeter-seksjonen ligger da SIST, så den
-                 etterlater ikke et hull midt i popupen når den er av. -->
+            <!-- ALT SYNLIG, BARE DET SOM ER I BRUK (05-12-2026). Knappene «+ Esker»/«+ Løpemeter»/«+ Mål» flyttes inn i
+                 knapperaden til den SISTE delen som vises, ved siden av «+ Rad» — én rad, som [+ Rad][+ Plate][+ Seksjon]
+                 i Isolasjon (_specMultiSync). .spm-foot er bare oppbevaring. Bruker: alle tre delene på en gang = «veldig mye
+                 støy»; fanene som ble prøvd samme dag skjulte det som var registrert («må navigere mellom tabsene»).
+                 Mål står med én rad; Esker / Løpemeter vises når de har rader, ellers bare som knapp nederst.
+                 Overskriften står når mer enn Mål vises (kabelhylse-esker har samme felt som Mål). Løpemeter finnes
+                 ikke for kabelhylse og fast størrelse (openSpecMultiPopup). Samme regel som Isolasjon-gruppen. -->
             <div id="spec-multi-scroll">
-                <div class="spm-section" id="spec-multi-maal-section">
-                    <div class="spm-section-head"><div class="spm-section-title">Mål</div><button type="button" class="kappe-add-kapp-btn spm-add-btn" id="spec-multi-add" onclick="_specMultiAddRow()">+ Legg til</button></div>
+                <div class="spm-section" id="spec-multi-maal-section" data-sec="maal">
+                    <div class="spm-section-title">Mål</div>
                     <div id="spec-multi-rows"></div>
+                    <div class="kappe-add-row-buttons spm-add-line"><button type="button" class="kappe-add-kapp-btn spm-add-btn spm-add-row" id="spec-multi-add" onpointerdown="event.preventDefault()" onclick="_specMultiAddRow()">+ <span data-i18n="iso_btn_add">Rad</span></button></div>
                 </div>
-                <div class="spm-section" id="spec-multi-eske-section">
-                    <div class="spm-section-head"><div class="spm-section-title">Esker</div><button type="button" class="kappe-add-kapp-btn spm-add-btn" id="spec-multi-add-eske" onclick="_specMultiAddEskeRow()">+ Legg til</button></div>
+                <div class="spm-section" id="spec-multi-eske-section" data-sec="eske">
+                    <div class="spm-section-title">Esker</div>
                     <div id="spec-multi-eske-rows"></div>
+                    <div class="kappe-add-row-buttons spm-add-line"><button type="button" class="kappe-add-kapp-btn spm-add-btn spm-add-row spm-add-eske-row" id="spec-multi-add-eske" onpointerdown="event.preventDefault()" onclick="_specMultiAddEskeRow()">+ <span data-i18n="iso_btn_add">Rad</span></button></div>
                 </div>
-                <div class="spm-section" id="spec-multi-meter-section">
-                    <div class="spm-section-head"><div class="spm-section-title">Løpemeter</div><button type="button" class="kappe-add-kapp-btn spm-add-btn" id="spec-multi-add-meter" onclick="_specMultiAddMeterRow()">+ Legg til</button></div>
+                <div class="spm-section" id="spec-multi-meter-section" data-sec="meter">
+                    <div class="spm-section-title">Løpemeter</div>
                     <div id="spec-multi-meter-rows"></div>
+                    <div class="kappe-add-row-buttons spm-add-line"><button type="button" class="kappe-add-kapp-btn spm-add-btn spm-add-row" id="spec-multi-add-meter" onpointerdown="event.preventDefault()" onclick="_specMultiAddMeterRow()">+ <span data-i18n="iso_btn_add">Rad</span></button></div>
+                </div>
+                <div class="kappe-add-row-buttons spm-foot">
+                    <button type="button" class="kappe-add-kapp-btn spm-add-btn" data-sec="maal" onpointerdown="event.preventDefault()" onclick="_specMultiAddSection('maal')">+ Mål</button>
+                    <button type="button" class="kappe-add-kapp-btn spm-add-btn" data-sec="eske" onpointerdown="event.preventDefault()" onclick="_specMultiAddSection('eske')">+ Esker</button>
+                    <button type="button" class="kappe-add-kapp-btn spm-add-btn" data-sec="meter" onpointerdown="event.preventDefault()" onclick="_specMultiAddSection('meter')">+ Løpemeter</button>
                 </div>
             </div>
             <!-- (Stjerne-forklaringen er fjernet 16-11-2026 — bruker: hjelpetekster «tar bare plass»; stjernene sier det.) -->
@@ -2960,9 +2966,9 @@
     </div>
     <script>(function () { try { var n = window._sugBadgeEarly; if (!n) return; var d = document.getElementById('menu-pending-dot'); d.textContent = n; d.hidden = false; } catch (e) {} })();</script>
 
-    <script src="lang.js?v=585"></script>
+    <script src="lang.js?v=594"></script>
     <script src="script.js?v=690"></script>
-    <script src="script-ui.js?v=1644"></script>
+    <script src="script-ui.js?v=1659"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('service-worker.js');

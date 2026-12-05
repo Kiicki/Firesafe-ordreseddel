@@ -674,9 +674,14 @@ body:has(.spec-popup-backdrop.active:not([class*="--hidden"])),
 body:has(.fakturaadresse-popup-backdrop.active:not([class*="--hidden"])) {
     overflow: hidden;
 }
-body:has(.confirm-modal.active:not([class*="--hidden"])) :is(#view-form, #service-view, #kappe-view, #kvittering-view, #sjekkliste-view).view.active,
-body:has(.spec-popup-backdrop.active:not([class*="--hidden"])) :is(#view-form, #service-view, #kappe-view, #kvittering-view, #sjekkliste-view).view.active,
-body:has(.fakturaadresse-popup-backdrop.active:not([class*="--hidden"])) :is(#view-form, #service-view, #kappe-view, #kvittering-view, #sjekkliste-view).view.active {
+/* Bare når skjemaet SELV er rulleflaten (telefon/nettbrett uten tastatur). På PC (html.device-pc) og mens man
+   skriver (body.kbd-editing / body.keyboard-focus) ligger skjemaet i dokumentflyten og det er dokumentet som
+   ruller — der låser body-regelen over. Fikk skjemaet overflow:hidden der, ble DET rulleflaten for den klebende
+   headeren (#form-header), og headeren forsvant ut av skjermen når et vindu ble åpnet (05-12-2026, bruker:
+   «noe spesiell grunn at header er synlig i første popup men ikke i andre?»). */
+html:not(.device-pc) body:not(.kbd-editing):not(.keyboard-focus):has(.confirm-modal.active:not([class*="--hidden"])) :is(#view-form, #service-view, #kappe-view, #kvittering-view, #sjekkliste-view).view.active,
+html:not(.device-pc) body:not(.kbd-editing):not(.keyboard-focus):has(.spec-popup-backdrop.active:not([class*="--hidden"])) :is(#view-form, #service-view, #kappe-view, #kvittering-view, #sjekkliste-view).view.active,
+html:not(.device-pc) body:not(.kbd-editing):not(.keyboard-focus):has(.fakturaadresse-popup-backdrop.active:not([class*="--hidden"])) :is(#view-form, #service-view, #kappe-view, #kvittering-view, #sjekkliste-view).view.active {
     overflow: hidden !important;
 }
 
@@ -11066,6 +11071,7 @@ body.iso-group-dragging * { cursor: grabbing !important; -webkit-user-select: no
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 }
+
 /* Deaktivert «Fjern seksjon» (kun én seksjon): grå, ikke trykkbar. */
 .iso-section-remove:disabled { color: #c7c7cc; cursor: default; }
 .iso-group-card--no-product .iso-add-section-btn { display: none; }
@@ -14218,11 +14224,24 @@ button, input, select, textarea { font-family: inherit; }
 #spec-multi-popup .spm-section-head .spm-add-btn {
     width: auto; height: 30px; padding: 0 10px; margin: 0; font-size: 13px; align-self: center; flex-shrink: 0;
 }
-#spec-multi-popup .spm-section + .spm-section { margin-top: 14px; }
+#spec-multi-popup .spm-section + .spm-section { margin-top: 0; }
 #spec-multi-popup #spec-multi-scroll .spm-eske-simple .kappe-quad-row { grid-template-columns: minmax(0, 1fr); }   /* rull-eske: bare Antall */
 /* Spec-vinduet: tynn skillestrek mellom seksjonene (som tilleggskodene i Timebok og rør-gruppene
    i Sjekkliste) — bare luft gjorde det uklart hvor en seksjon slutter (bruker 16-11-2026). */
-#spec-multi-popup .spm-section + .spm-section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider); }
+/* ALT SYNLIG, BARE DET SOM ER I BRUK (05-12-2026; fanene ble prøvd og forkastet samme dag): delene med
+   rader vises, med strek mellom; resten er knapper nederst («+ Esker», «+ Løpemeter»). Overskriften står når
+   mer enn Mål vises. Samme regel som Isolasjon-gruppen (Hele plater). */
+#spec-multi-popup .spm-section { display: none; }
+#spec-multi-popup .spm-section.spm-shown { display: flex; }
+#spec-multi-popup .spm-section.spm-shown ~ .spm-section.spm-shown { border-top: 1px solid var(--divider); margin-top: 10px; padding-top: 8px; }
+#spec-multi-popup.spm-only-maal .spm-section-title { display: none; }
+#spec-multi-popup.spm-eske-roll .spm-add-line .spm-add-eske-row { display: none; }
+#spec-multi-popup .spm-foot { margin-top: 10px; gap: 8px; flex-wrap: nowrap; }
+#spec-multi-popup .spm-add-line { margin-top: 8px; gap: 8px; flex-wrap: nowrap; }
+#spec-multi-popup .spm-add-line .spm-add-btn,
+#spec-multi-popup .spm-foot .spm-add-btn { flex: 1 1 0; width: auto; min-width: auto; gap: .25em; height: var(--control-h); margin: 0; padding: 0 6px; font-size: 14px; white-space: nowrap; display: flex; align-items: center; justify-content: center; }
+#spec-multi-popup .spm-add-row { width: 100%; height: var(--control-h); margin: 8px 0 0; font-size: 14px; }
+
 
 /* ════ DOKUMENTER (17-11-2026) — dokumentarkiv; følger designstandarden (grå side, kort, Meny-rader) ════ */
 #docs-modal, #docs-modal > .modal-content, #docs-modal > .modal-content > .modal-body { background: var(--page-bg); }
@@ -14648,6 +14667,12 @@ body.bulk-select-active #saved-new-btn, .header-add-btn--held { visibility: hidd
    innholdet usynlig (visibility — beholder layout/scroll), ingen ekstra mørk bakgrunn.
    Lukkes den øverste, kommer den bak tilbake akkurat slik den var. */
 .popup-under { background: transparent !important; box-shadow: none !important; }
+/* En side bak et vindu (materialvelgeren på nettbrett/PC = vindu midt på skjermen med egen mørk bakgrunn):
+   innholdet står, men den mørke bakgrunnen tas bort → alltid ÉTT mørkt lag (05-12-2026). På telefon er
+   materialvelgeren hvit helskjerm — der gjelder det ikke (bakgrunnen er siden selv). */
+@media screen and (min-width: 768px) {
+    .picker-overlay.popup-behind-page { background: transparent !important; }
+}
 .popup-under > * { visibility: hidden !important; }
 
 /* «Generelt» øverst i etasjevelgeren, skilt fra etasjene. */
@@ -14942,76 +14967,68 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .menu-upd-dot { position: absolute; top: 5px; left: calc(50% - 15px); width: 8px; height: 8px; border-radius: 50%; background: #E8501A; box-shadow: 0 0 0 2px var(--card-bg, #fff); }
 .menu-upd-dot[hidden] { display: none; }
 
-/* ═══ PRODUKTVELGER — ÉN KOLONNE (04-12-2026) ═══════════════════════════════════════════════════════════
-   Bruker: «ulempen er når lange produktnavn blir brukt … om dimensjon skulle være 200x5mm eller noe som er
-   typisk for skruer» (Simpson Strong-Tie Lettbetongskrue 8,0x110). Før: to smale kolonner (navn | mm).
-   Nå: produktene i full bredde (navnet brytes), og RETT UNDER det aktive produktet en blokk
-   (#kappe-picker-inline, script-ui.js) med dimensjonene som knapper, «Annen»-feltet og — for isolasjon —
-   plate-knappene. Blokken har samme lyse oransje flate + venstrekant som produktraden → leses som én ting.
+/* ═══ PRODUKTVELGER — TO KOLONNER (05-12-2026) ═══════════════════════════════════════════════════════════
+   Bruker: «det så veldig enkelt og greit ut når vi kunne se produkter og dimensjoner i 1 … den tvinger oss til
+   å ha alt kollapset for å kunne se en del produkter». Forkastet: én kolonne med blokk under det åpne produktet
+   (04-12-2026). Ingen søkefelt: hver kolonne har sitt «Annen»-felt øverst (produkt → «+ navn», størrelse →
+   «Bruk/Legg til»). Venstre (.kappe-picker-col1) = produktene (navnet brytes bare MELLOM ord, over så mange
+   linjer det trengs, aldri «…»); høyre (.kappe-picker-col2) = det aktive produktets dimensjoner, én pr. linje;
+   plate (isolasjon) under kolonnene. Bredden (--ppl-prod-w, _kappePickerFixCols) og
+   høyden (--ppl-h, _kappePickerTallestH) settes ved åpning — ingenting flytter seg når du bytter produkt.
    Gjelder Isolasjon og Festemidler (samme velger) i ordreseddel, kappeskjema og materialvelgeren. ═══ */
-#kappe-product-picker-overlay .kappe-picker-qrow .kappe-picker-q-prod { flex: 1 1 100%; border-right: none; }
-#kappe-product-picker-overlay .kappe-picker-brands { flex: 1 1 100%; border-right: none; }
-#kappe-product-picker-overlay .kappe-picker-split > .kappe-picker-inline { display: none; }   /* parkert */
-#kappe-product-picker-overlay .kappe-picker-brands .kappe-product-picker-row { padding-right: 12px; flex-wrap: wrap; }
+.spec-popup-sheet:not(.popup-kbd) .kappe-picker-split { flex: 0 1 var(--ppl-h, auto); }
+.kappe-picker-col1 { flex: 0 0 var(--ppl-prod-w, 56%); min-width: 0; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--divider, #ececf0); }
+.kappe-picker-col2 { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+#kappe-product-picker-overlay .kappe-picker-split .kappe-picker-q { flex: none; padding: 8px; border: none; }
+#kappe-product-picker-overlay .kappe-picker-split .kappe-picker-q input { padding: 8px; }
+#kappe-product-picker-overlay .kappe-picker-col1 .kappe-picker-brands,
+#kappe-product-picker-overlay .kappe-picker-col2 .kappe-picker-dimensions { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; border: none; border-top: 1px solid #f0f0f0; }
+/* Produktnavn: brytes mellom ord — aldri inni et ord, aldri «…» */
+#kappe-product-picker-overlay .kappe-picker-brands .kappe-product-picker-row { padding-right: 10px; }
 #kappe-product-picker-overlay .kappe-picker-brands .kappe-product-picker-row .kappe-product-picker-name {
-    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.3;
+    min-width: auto; white-space: normal; overflow: visible; text-overflow: clip;
+    overflow-wrap: normal; word-break: normal; hyphens: manual; -webkit-hyphens: manual; line-height: 1.3;
 }
+#kappe-product-picker-overlay .kappe-picker-brands .kappe-picker-add-row { overflow-wrap: anywhere; }
+/* «+ navn» (nytt produkt) = samme rad som «Legg til/Bruk» i dimensjonskolonnen. */
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-picker-add-dim { min-height: 44px; padding-top: 10px; padding-bottom: 10px; color: #E8501A; font-size: 14px; font-weight: 500; line-height: 1.3; }
 .kappe-picker-row-sub { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--text-2, #8a8a90); }
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active { border-bottom-color: transparent; }
-/* Blokken under det aktive produktet */
-.kappe-picker-inline {
-    padding: 2px 12px 14px 13px;
-    background: #fff5f0;
-    border-left: 3px solid #E8501A;
-    border-bottom: 1px solid #f0f0f0;
+/* Dimensjonene: én pr. linje. */
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-product-picker-row { min-height: 44px; padding: 10px 34px 10px 9px; border-left: 3px solid transparent; }
+/* Måling / smal skjerm (_kappePickerFixCols): hakene i produktkolonnen ut, så det lengste ordet får plass. */
+#kappe-product-picker-overlay.ppl-measure .kappe-picker-brands .kappe-picker-row-end,
+#kappe-product-picker-overlay.ppl-tight .kappe-picker-brands .kappe-picker-row-end { display: none; }
+#kappe-product-picker-overlay.ppl-tight .kappe-picker-brands .kappe-product-picker-row { padding-left: 8px; padding-right: 6px; }
+#kappe-product-picker-overlay.ppl-tight .kappe-picker-dimensions .kappe-product-picker-row { padding-left: 6px; padding-right: 28px; }
+#kappe-product-picker-overlay.ppl-tight .kappe-picker-dimensions .kappe-product-picker-row.kappe-product-picker-row-selected:not(.kappe-picker-fast-row)::after { right: 5px; width: 18px; height: 18px; margin-top: -9px; background-size: 11px; }
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-product-picker-row .kappe-product-picker-name {
+    white-space: nowrap; overflow: visible; text-overflow: clip; font-size: 15px; font-weight: 500; color: var(--text, #1c1c1e);
 }
-/* Dimensjonene som knapper (brytes til flere linjer — «8,0x110» får plass) */
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions {
-    display: flex; flex-wrap: wrap; gap: 8px; flex: none; overflow: visible; min-width: 0;
+/* MARKERING SOM FØR (05-12-2026, bruker: «veldig mye svart, grått hvit … det er ikke som før vi det faktisk
+   blir highlighted hva vi har valgt»): valgt dimensjon og det aktive produktet = lys oransje fyll + oransje
+   kant til venstre + oransje tekst. Valgt produkt som ikke er aktivt = oransje tekst + hake (valget grått under). */
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-product-picker-row.kappe-product-picker-row-selected { background: #fff1ea; border-left-color: #E8501A; }
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-product-picker-row.kappe-product-picker-row-selected .kappe-product-picker-name { color: #E8501A; font-weight: 600; }
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-product-picker-row.kappe-product-picker-row-selected:not(.kappe-picker-fast-row)::after {
+    content: ''; position: absolute; right: 8px; top: 50%; width: 20px; height: 20px; margin-top: -10px; transform: none; border-radius: 50%;
+    background: #E8501A url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 13px no-repeat;
 }
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row {
-    display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; box-sizing: border-box;
-    border: 1px solid var(--control-border, #dcdce0); border-radius: 999px; background: #fff; cursor: pointer;
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-picker-fast-row { padding-right: 10px; }
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-picker-add-dim { min-height: 44px; }
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-picker-add-dim,
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-picker-add-dim .kappe-product-picker-name { color: #E8501A; font-size: 14px; font-weight: 500; white-space: normal; }
+/* «Legg til/Bruk»-radene i begge kolonnene: oransje handling, grå forklaring under; navnet brytes (ikke nowrap). */
+#kappe-product-picker-overlay .kappe-picker-split .kappe-product-picker-row.kappe-picker-add-dim .kappe-product-picker-name { white-space: normal; overflow-wrap: anywhere; color: #E8501A; font-size: 14px; font-weight: 500; line-height: 1.3; }
+#kappe-product-picker-overlay .kappe-picker-split .kappe-product-picker-row.kappe-picker-add-dim .kappe-picker-row-sub { color: var(--text-2, #8a8a90); font-size: 12.5px; font-weight: 400; }
+#kappe-product-picker-overlay .kappe-picker-dimensions .kappe-product-picker-empty { padding: 12px; font-size: 13px; color: var(--text-2, #8a8a90); }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row {
+    background: transparent; border-left: 3px solid transparent; align-items: center; flex-wrap: nowrap; gap: 8px;
 }
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row:last-child { border-bottom-width: 1px; border-bottom-style: solid; }   /* fargen fra knappen selv (valgt/legg til = oransje) */
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row .kappe-product-picker-name {
-    flex: none; font-size: 14px; font-weight: 400; color: #333; white-space: nowrap; overflow: visible;
-}
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row.kappe-product-picker-row-selected {
-    border-color: #E8501A; background: #fff1ea;
-}
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row.kappe-product-picker-row-selected .kappe-product-picker-name { color: #c2410c; font-weight: 600; }
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-product-picker-row::after { content: none !important; }
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-picker-add-dim { min-height: 36px; color: #E8501A; border-color: #E8501A; }
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-picker-add-dim .kappe-product-picker-name,
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-picker-add-dim { font-size: 14px; font-weight: 500; }
-/* Stk/eske + antall pr. dimensjon (eldre festemiddel-modus): egen hel linje */
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-dimensions .kappe-picker-fast-row { flex-basis: 100%; border-radius: var(--control-radius, 6px); }
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-product-picker-empty { flex-basis: 100%; padding: 4px 0; font-size: 13px; color: var(--text-2, #8a8a90); }
-/* «Annen»-feltet under knappene */
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-q-dim { padding: 10px 0 0; flex: none; }
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-q-dim input { background: #fff; }
-/* Plate (isolasjon) inni blokken */
-#kappe-product-picker-overlay .kappe-picker-inline .kappe-picker-plate-section { padding: 12px 0 0; background: transparent; border: none; }
-#kappe-product-picker-overlay .kappe-picker-inline #product-dimension-picker-plate-section .kappe-plate-chips { flex-wrap: wrap; overflow: visible; }
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-selected:not(.kappe-product-picker-row-active) { border-left-color: transparent; border-bottom-color: #f0f0f0; }   /* bare produktradene (>), ikke knappene i blokken */
-/* VALGT ≠ ÅPEN (04-12-2026, bruker: «Nå viser conlit og fireprotect rød header … litt forvirrende»).
-   Bare det VALGTE er oransje (designstandard 4a): valgt produkt = rund oransje hake til høyre + lys oransje
-   rad (som valglistene, .pick-row/.pick-check). Åpent produkt = grå flate (--inset-bg) på raden og blokken
-   under + felles sammenlegg-pil ⌃. Navnet er alltid vanlig mørk tekst. Overstyrer reglene over. */
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row,
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-selected,
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active {
-    background: transparent; border-left-color: transparent; align-items: center; flex-wrap: nowrap; gap: 8px;
-}
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row .kappe-product-picker-name,
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-selected .kappe-product-picker-name,
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active .kappe-product-picker-name {
-    color: var(--text, #1c1c1e); font-weight: 500;
-}
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-picker-row--chosen { background: #fff7f3; }
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active { background: var(--inset-bg, #f5f5f7); }
-#kappe-product-picker-overlay .kappe-picker-inline { background: var(--inset-bg, #f5f5f7); border-left: none; padding-left: 16px; padding-right: 16px; }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row .kappe-product-picker-name { color: var(--text, #1c1c1e); font-weight: 500; }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-picker-row--chosen .kappe-product-picker-name { color: #E8501A; font-weight: 600; }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active { background: #fff1ea; border-left-color: #E8501A; }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active .kappe-product-picker-name { color: #E8501A; font-weight: 600; }
+#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row .kappe-picker-row-sub { color: var(--text-2, #8a8a90); font-weight: 400; }
 #kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row .picker-mat-type { flex-shrink: 0; }
 .kappe-picker-row-end { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-shrink: 0; }
 .kappe-picker-check {
@@ -15019,9 +15036,8 @@ body.preview-active .bulk-action-bar { display: none !important; }
     display: flex; align-items: center; justify-content: center;
 }
 .kappe-picker-check::after { content: ''; width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
-#kappe-product-picker-overlay .kappe-picker-brands > .kappe-product-picker-row.kappe-product-picker-row-active .ui-chev { transform: rotate(180deg); color: #E8501A; }   /* åpen = ⌃ (SAMMENLEGG-PIL) */
-/* Åpent, ikke valgt produkt: standardplaten grå (ingenting oransje før du velger en tykkelse) */
-.kappe-picker-inline--unchosen .kappe-plate-chip.active { border-color: #c9c9cf; background: #ececf0; color: #333; font-weight: 400; }
+/* Aktivt, ikke valgt produkt: standardplaten grå (ingenting oransje før du velger en tykkelse) */
+#kappe-product-picker-overlay.ppl-unchosen .kappe-plate-chip.active { border-color: #c9c9cf; background: #ececf0; color: #333; font-weight: 400; }
 /* Festemiddel-grupper (04-12-2026): gruppevalg som knapper i produktvinduet / godkjenningen; antall produkter grått. */
 .kappe-prod-group-chips { flex-wrap: wrap !important; overflow: visible !important; margin-top: 6px; }
 .kappe-group-n { font-size: 12px; font-weight: 400; color: var(--text-2, #8a8a90); margin-left: 4px; }
@@ -15064,3 +15080,24 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .settings-default-label .pe-add { padding: 0; margin-top: 8px; gap: 8px; align-items: center; }
 .settings-default-label .pe-add input { margin-top: 0; height: 40px; flex: 1; min-width: 0; width: auto; font-size: 16px; border-radius: 8px; }
 .settings-default-label .pe-add .settings-add-btn { height: 40px; align-self: auto; padding: 0 16px; font-weight: 500; }
+
+/* ── ISOLASJON-GRUPPEN: ALT SYNLIG, BARE DET SOM ER I BRUK (05-12-2026; ordreseddelens Isolasjon-vindu OG
+   Kappeskjema, delt kort). Fanene Kapp | Plater ble prøvd og forkastet samme dag (måtte bytte fane for å se hva
+   som var registrert). Kappene øverst; hele plater under, med strek over, bare når gruppen har plater — ellers
+   «+ Plate» i knapperaden [+ Rad][+ Plate][+ Seksjon] (05-12-2026). Seksjonene er ikke egne bokser (aldri kort i kort): én seksjon = ingen overskrift;
+   2+ = «Seksjon N · Fjern seksjon» med skillestrek over. Gruppenavn-feltet (navn + merknad) står. */
+.iso-group-card--no-product .iso-pane { display: none; }
+.iso-group-card .iso-pane-plate { display: none; border-top: 1px solid var(--divider); margin-top: 10px; padding-top: 8px; }
+.iso-group-card.iso-group-card--has-plates .iso-pane-plate { display: block; }
+.iso-group-card .iso-pane-kapp { margin-top: 10px; }
+.iso-group-card .iso-section { border: none; border-radius: 0; padding: 0; }
+.iso-group-card .iso-section + .iso-section { border-top: 1px solid var(--divider); padding-top: 8px; }
+.iso-group-card .iso-section:only-child .iso-section-head { display: none; }
+.iso-group-card .iso-group-plates { display: flex; flex-direction: column; gap: 6px; }
+.iso-group-card .iso-section-foot { margin-top: 8px; gap: 8px; }
+.iso-group-card .iso-section-foot .kappe-add-kapp-btn,
+.iso-group-card .iso-add-plate-btn {
+    flex: 1; min-width: 0; width: 100%; height: var(--control-h); margin: 0; padding: 0 2px; font-size: 14px; white-space: nowrap;
+    border-radius: var(--control-radius); border-color: var(--control-border);
+}
+
