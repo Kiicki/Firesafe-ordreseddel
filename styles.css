@@ -15032,12 +15032,12 @@ body.preview-active .bulk-action-bar { display: none !important; }
    kort under lista (.settings-add-material-row) i alle fanene. */
 #settings-page-materials .settings-material-header { padding-left: 14px; min-height: 48px; }
 #settings-page-materials .settings-material-name-display { font-size: 15px; font-weight: 500; color: #1a1a1a; }
-/* Festemiddel-rad (navn · gruppe · søppelkasse): lange produktnavn brytes, kuttes aldri (CLAUDE.md 8c). */
-.mat-fast-row .settings-material-name-display { white-space: normal; overflow-wrap: anywhere; padding: 6px 0; }
-.mat-fast-row { display: block; }
-.mat-fast-row .settings-material-header { gap: 8px; }
-/* Gruppenavnet vises helt (navnet brytes i stedet); bare et svært langt gruppenavn får «…» ved halv bredde. */
-.mat-fast-row .settings-material-type-btn { flex-shrink: 0; max-width: 50%; }
+/* FESTEMIDLER = samme oppbygning som Isolasjon (05-12-2026): Typer-lista viser dimensjonene grått under navnet —
+   de brytes i stedet for «…» (CLAUDE.md 8c); «+ Ny type» = vanlig .add-btn under kortet. */
+/* Tykkelser / Plater i Isolasjon-fanen: forhåndsvisningen brytes i stedet for «…» (CLAUDE.md 8c). */
+#kappe-dims-row-iso .sj-set-prev, #kappe-plates-row-iso .sj-set-prev { white-space: normal; overflow: visible; text-overflow: clip; }
+.mat-adm-list .fast-type-head .adm-sub { white-space: normal; overflow-wrap: anywhere; }
+.fast-type-add-type { display: block; width: 100%; min-height: 44px; margin-top: 12px; font-size: 14px; }
 .mat-adm-list .adm-user { padding: 9px 4px 9px 14px; min-height: 48px; }
 .mat-adm-list .adm-user .adm-name { color: #1a1a1a; }
 .mat-adm-list .adm-sub { color: #8a8a90; }

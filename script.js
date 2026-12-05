@@ -993,7 +993,7 @@ function _kappeSplitDims(cat) {
     var fd = (cat.dimsSplit && Array.isArray(cat.fastenerDimensions)) ? cat.fastenerDimensions : dims.slice();
     return { dims: dims, fd: fd };
 }
-function _buildKappeCatalog(products, dimensions, plates, fastenerDimensions, fastGroups) {
+function _buildKappeCatalog(products, dimensions, plates, fastenerDimensions, fastGroups, isoPlates) {
     var seenProducts = {};
     var normalizedProducts = [];
     (products || []).forEach(function(product) {
@@ -1047,7 +1047,17 @@ function _buildKappeCatalog(products, dimensions, plates, fastenerDimensions, fa
         plates: normalizedPlates
     };
     if (Array.isArray(fastGroups)) out.fastGroups = _normalizeKappeFastGroups(fastGroups);
+    if (Array.isArray(isoPlates)) out.isoPlates = _sortKappePlates(_normalizeProductPlates(isoPlates));
     return out;
+}
+// ── FELLES PLATELISTE FOR ISOLASJON (04-12-2026) ─────────────────────────────────────────────────────
+// Bruker: «vi må legge til ny dimensjon i hvert produkt selv om mange kan bruke samme dimensjon. her burde vi
+// kunne legge til mål som 1200x1000 og 1000x600. da vises det for alle disse produktene. vi kan sette standard
+// for hvert produkt.» `catalog.isoPlates` = platene ALLE isolasjonsprodukter viser; `product.plates[0]` =
+// produktets STANDARD (forhåndsvalgt). Flere plater på produktet (montørens eget produkt o.l.) vises i tillegg.
+// Kataloger uten isoPlates er eldre — admin-appen gjør overgangen én gang (_kappeIsoPlatesMigrate).
+function _sortKappePlates(list) {
+    return (list || []).slice().sort(function (a, b) { return (b.length - a.length) || (b.width - a.width); });
 }
 // ── FESTEMIDDEL-GRUPPER (04-12-2026) ─────────────────────────────────────────────────────────────────
 // Bruker: «for hvert produkt jeg legger til så må jeg lage en liste av dimensjoner. dette er ikke bra …
@@ -1169,7 +1179,7 @@ function getKappeCatalog() {
         if (typeof _matMineKappe === 'function') _matMineKappe().forEach(function (p) {
             if (!prods.some(function (x) { return String(x.name || '').toLowerCase() === p.name.toLowerCase(); })) prods.push(p);
         });
-        return _buildKappeCatalog(prods, sp.dims.concat(extra), shared.plates || [], sp.fd.concat(extraF || extra), shared.fastGroups);
+        return _buildKappeCatalog(prods, sp.dims.concat(extra), shared.plates || [], sp.fd.concat(extraF || extra), shared.fastGroups, shared.isoPlates);
     }
     try {
         var raw = localStorage.getItem(KAPPE_CATALOG_KEY);
@@ -1182,7 +1192,7 @@ function getKappeCatalog() {
                 if (typeof _matMineKappe === 'function') _matMineKappe().forEach(function (p) {
                     if (!ownProds.some(function (x) { return String(x.name || '').toLowerCase() === p.name.toLowerCase(); })) ownProds.push(p);
                 });
-                return _buildKappeCatalog(ownProds, spOwn.dims, parsed.plates || [], spOwn.fd, parsed.fastGroups);
+                return _buildKappeCatalog(ownProds, spOwn.dims, parsed.plates || [], spOwn.fd, parsed.fastGroups, parsed.isoPlates);
             }
         }
     } catch (e) {}
@@ -1191,10 +1201,22 @@ function getKappeCatalog() {
     return migrated;
 }
 
-// Produktets platestørrelser (første = standard). Tom liste → ingen egne (montørens forslag o.l.).
+// Produktets platestørrelser (første = standard). Med felles plateliste (isoPlates): standarden først, så de
+// felles platene, så produktets egne ekstra. Tom liste → ingen (montørens forslag o.l.).
 function getKappePlatesForProduct(productName) {
     var p = getKappeCatalogProduct(productName);
-    return (p && Array.isArray(p.plates)) ? p.plates.slice() : [];
+    var own = (p && Array.isArray(p.plates)) ? p.plates.slice() : [];
+    if (!p || p.type === 'festemiddel') return own;
+    var common = getKappeCatalog().isoPlates;
+    if (!Array.isArray(common)) return own;
+    var out = [], seen = {};
+    own.slice(0, 1).concat(common, own.slice(1)).forEach(function (q) {
+        var k = parseFloat(q.length) + 'x' + parseFloat(q.width);
+        if (seen[k]) return;
+        seen[k] = true;
+        out.push({ length: q.length, width: q.width });
+    });
+    return out;
 }
 // Standardplaten for et produkt ({ length, width } som strenger): produktets første plate, ellers
 // registerets første (eldre), ellers global standard.

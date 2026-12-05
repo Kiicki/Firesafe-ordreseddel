@@ -5870,7 +5870,11 @@ function _addKappeProduct(name, type, group) {
     var units = type === 'festemiddel' ? ['stk', 'eske'] : ['meter', 'stk'];
     var np = { name: val, type: type, units: units, defaultUnit: units[0], usesDimensions: true };
     // Isolasjon: starter med standard-platen (første i registeret / global), kan endres i produktet.
-    if (type !== 'festemiddel') { var dp = getKappePlateForProduct(''); np.plates = [{ length: parseFloat(dp.length), width: parseFloat(dp.width) }]; }
+    if (type !== 'festemiddel') {
+        // Standard = første i den felles platelista (finnes den), ellers registerets/global standard.
+        var _ip = getKappeCatalog().isoPlates, dp = (_ip && _ip.length) ? _ip[0] : getKappePlateForProduct('');
+        np.plates = [{ length: parseFloat(dp.length), width: parseFloat(dp.width) }];
+    }
     else np.group = group || KAPPE_FAST_GENERAL;   // festemiddel: valgt gruppe i «Nytt produkt», ellers Generelt (dimensjonene ligger på gruppen)
     products.push(np);
     _saveKappeProducts(products, getKappeDimensions());
@@ -26415,7 +26419,8 @@ function _saveKappeCatalog(catalog) {
     var fd = Array.isArray(catalog.fastenerDimensions) ? catalog.fastenerDimensions : (cur.fastenerDimensions || []);
     var dims = Array.isArray(catalog.dimensions) ? catalog.dimensions : (cur.dimensions || []);
     var fg = Array.isArray(catalog.fastGroups) ? catalog.fastGroups : cur.fastGroups;   // festemiddel-grupper (04-12-2026)
-    var normalized = _buildKappeCatalog(catalog.products || [], dims, plates, fd, fg);
+    var ip = Array.isArray(catalog.isoPlates) ? catalog.isoPlates : cur.isoPlates;      // felles plateliste, isolasjon (04-12-2026)
+    var normalized = _buildKappeCatalog(catalog.products || [], dims, plates, fd, fg, ip);
     var shared = _kappeSharedCatalogRaw();
     if (shared) {
         if (isAdmin) { _saveSharedKappeCatalog(normalized); return; }
@@ -26688,37 +26693,35 @@ function _renderKappeProductLists() {
             delBtn + '</div>';
     };
     var del = function (fn) { return '<button type="button" class="settings-delete-btn" onclick="event.stopPropagation();' + fn + '" title="' + t('delete_btn') + '">' + deleteIcon + '</button>'; };
-    // Grupper (festemidler): navn + antall produkter + dimensjonene; trykk = gruppe-vinduet. Generelt kan ikke slettes.
-    var gEl = document.getElementById('settings-kappe-fastgroups');
-    if (gEl) gEl.innerHTML = _kappeFastGroupsEdit().map(function (g, gi) {
-        var n = products.filter(function (x) { return x.type === 'festemiddel' && getKappeFastGroupOf(x.name) === g.name; }).length;
+    // FESTEMIDLER = SAMME OPPBYGNING SOM ISOLASJON (05-12-2026, bruker: «jeg vil ha samme konsistens for festemidler.
+    // produkter på topp»): Produkter (navn + typen grått; trykk = navn + flytt til annen type) → Nytt produkt (navn +
+    // type) → Typer (navn + dimensjonene; trykk = navn + dimensjoner, søppelkasse unntatt Generelt).
+    var fEl = document.getElementById('settings-kappe-fast-items');
+    if (fEl) {
+        var fHtml = products.map(function (p, i) {
+            if (p.type !== 'festemiddel') return '';
+            return row('openKappeProductEditor(' + i + ')', p.name, '', getKappeFastGroupOf(p.name), del('removeKappeProduct(' + i + ')'));
+        }).join('');
+        fEl.innerHTML = fHtml || '<div class="sj-set-empty">' + escapeHtml(t('kappe_settings_no_products')) + '</div>';
+    }
+    var tEl = document.getElementById('settings-kappe-fasttypes');
+    if (tEl) tEl.innerHTML = _kappeFastGroupsEdit().map(function (g, gi) {
         var dims = g.dims.length ? g.dims.map(_formatDimMm).join(' · ') : t('kappe_prod_no_dims');
-        return row('openKappeFastGroupEditor(' + gi + ')', g.name,
-            ' <small class="kappe-group-n">' + escapeHtml(n === 1 ? t('kappe_fast_group_n1') : n === 0 ? t('kappe_fast_group_n0') : t('kappe_fast_group_n', n)) + '</small>',
-            dims, g.name === KAPPE_FAST_GENERAL ? '' : del('removeKappeFastGroup(' + gi + ')'));
+        return row('openKappeFastGroupEditor(' + gi + ')', g.name, '', dims, g.name === KAPPE_FAST_GENERAL ? '' : del('removeKappeFastGroup(' + gi + ')'))
+            .replace('adm-user kappe-iso-item', 'adm-user kappe-iso-item fast-type-head');
     }).join('');
-    [['isolasjon', 'settings-kappe-iso-items'], ['festemiddel', 'settings-kappe-fast-items']].forEach(function (x) {
-        var el = document.getElementById(x[1]);
-        if (!el) return;
+    _kappeNewGroupSync();
+    var isoEl = document.getElementById('settings-kappe-iso-items');
+    if (isoEl) {
         var html = products.map(function (p, i) {
-            var type = p.type === 'festemiddel' ? 'festemiddel' : 'isolasjon';
-            if (type !== x[0]) return '';
-            // Isolasjon: platestørrelsene under navnet; festemiddel: GRUPPEN (dimensjonene står på gruppen). Trykk åpner produktet.
-            var pl = type === 'festemiddel'
-                ? getKappeFastGroupOf(p.name)
-                : (p.plates || []).map(function (q) { return q.length + ' × ' + q.width; }).join(' · ');
-            // Festemiddel = SAMME rad som Materialer-fanen (bruker 04-12-2026: «materiale har at vi kan skifte gruppe med
-            // engang … hvorfor ikke ha det samme for festemidler?»): navn · gruppeknapp (som Type-knappen) · søppelkasse.
-            if (type === 'festemiddel') return '<div class="settings-material-group mat-fast-row">' +
-                '<div class="settings-material-header" onclick="openKappeProductEditor(' + i + ')">' +
-                    '<div class="settings-material-name-wrap"><span class="settings-material-name-display">' + escapeHtml(p.name) + '</span></div>' +
-                    '<button type="button" class="settings-material-type-btn" onclick="event.stopPropagation();_kappeRowGroupPick(' + i + ')">' + escapeHtml(pl) + '</button>' +
-                    del('removeKappeProduct(' + i + ')') +
-                '</div></div>';
+            if (p.type === 'festemiddel') return '';
+            // Felles plateliste (04-12-2026): raden viser produktets STANDARD-plate.
+            var std = getKappePlatesForProduct(p.name)[0];
+            var pl = std ? t('kappe_prod_std_short', std.length + ' × ' + std.width) : '';
             return row('openKappeProductEditor(' + i + ')', p.name, '', pl || t('kappe_prod_no_plates'), del('removeKappeProduct(' + i + ')'));
         }).join('');
-        el.innerHTML = html || '<div class="sj-set-empty">' + escapeHtml(t('kappe_settings_no_products')) + '</div>';
-    });    _kappeNewGroupSync();
+        isoEl.innerHTML = html || '<div class="sj-set-empty">' + escapeHtml(t('kappe_settings_no_products')) + '</div>';
+    }
 }
 // ── Plate-redigerer (delt: Isolasjon-produktet i Admin › Materialer + Godkjenn materiale) ──
 // Produktets plater som rader (radio = standard, første i lista) + slett, og lengde × bredde +
@@ -26822,8 +26825,56 @@ function _setKappeProductPlates(name, plates) {
     var products = getKappeCatalogProducts();
     var p = products.filter(function (x) { return String(x.name).toLowerCase() === String(name).toLowerCase(); })[0];
     if (!p) return;
-    p.plates = (plates || []).map(function (q) { return { length: q.length, width: q.width }; });
+    var list = (plates || []).map(function (q) { return { length: parseFloat(q.length), width: parseFloat(q.width) }; });
+    var common = getKappeCatalog().isoPlates;
+    if (Array.isArray(common) && list.length) {
+        // Felles plateliste: nye plater (godkjenning, «Annen» i velgeren) legges i lista og gjelder ALLE
+        // isolasjonsprodukter; produktet beholder bare standarden (første).
+        var ip = common.slice();
+        list.forEach(function (q) { if (!ip.some(function (c) { return c.length === q.length && c.width === q.width; })) ip.push(q); });
+        p.plates = [list[0]];
+        _saveKappeCatalog({ products: products, dimensions: getKappeDimensions(), isoPlates: ip });
+        return;
+    }
+    p.plates = list;
     _saveKappeProducts(products, getKappeDimensions());
+}
+// OVERGANG TIL FELLES PLATELISTE (admin-appen, én gang): lista = alle platene isolasjonsproduktene har i dag;
+// hvert produkt beholder standarden sin (første plate). Ingen plater forsvinner.
+var _kappeIsoPlatesMigrated = false;
+function _kappeIsoPlatesMigrate() {
+    if (_kappeIsoPlatesMigrated || !isAdmin) return;
+    var shared = _kappeSharedCatalogRaw();
+    if (!shared || Array.isArray(shared.isoPlates)) return;
+    _kappeIsoPlatesMigrated = true;
+    var products = getKappeCatalogProducts(), ip = [];
+    products.forEach(function (x) {
+        if (x.type === 'festemiddel' || !Array.isArray(x.plates)) return;
+        x.plates.forEach(function (q) { if (!ip.some(function (c) { return c.length === q.length && c.width === q.width; })) ip.push({ length: q.length, width: q.width }); });
+        x.plates = x.plates.slice(0, 1);
+    });
+    if (!ip.length) { var dp = getKappePlateForProduct(''); ip.push({ length: parseFloat(dp.length), width: parseFloat(dp.width) }); }
+    _saveKappeCatalog({ products: products, dimensions: getKappeDimensions(), isoPlates: ip });
+}
+// Den felles platelista slik admin redigerer den (eldre katalog: alle produktenes plater).
+function _kappeIsoPlatesEdit() {
+    var ip = getKappeCatalog().isoPlates;
+    if (Array.isArray(ip)) return ip.slice();
+    var out = [];
+    getKappeCatalogProducts('isolasjon').forEach(function (x) { (x.plates || []).forEach(function (q) { if (!out.some(function (c) { return c.length === q.length && c.width === q.width; })) out.push(q); }); });
+    return _sortKappePlates(out);
+}
+function _plateStr(q) { return q.length + '×' + q.width; }
+// «1200x1000 1000x600», «1200 × 1000, 600*1000» → plater. Ugyldige biter hoppes over.
+function _splitKappePlates(value) {
+    var out = [];
+    String(value || '').replace(/\s*[x×X*]\s*/g, 'x').split(/[\s,;]+/).forEach(function (tok) {
+        var m = /^(\d+(?:[.]\d+)?)x(\d+(?:[.]\d+)?)(?:mm)?$/i.exec(tok);
+        if (!m) return;
+        var q = { length: parseFloat(m[1]), width: parseFloat(m[2]) };
+        if (q.length > 0 && q.width > 0 && !out.some(function (c) { return c.length === q.length && c.width === q.width; })) out.push(q);
+    });
+    return out;
 }
 // ── DIMENSJONER PÅ FESTEMIDDELET (04-12-2026) ────────────────────────────────────────────────────────
 // Bruker: lange produktnavn og skrue-dimensjoner («Simpson Strong-Tie Lettbetongskrue», «8,0x110») passet
@@ -26946,6 +26997,17 @@ function _kappeProdRenderGroups() {
     if (hint) hint.textContent = t('kappe_fast_group_dims_of', sel && sel.dims.length ? sel.dims.map(_formatDimMm).join(' · ') : t('kappe_prod_no_dims'));
 }
 function _kappeProdPickGroup(name) { _kappeProdGroupSel = name; _kappeProdRenderGroups(); }
+var _kappeProdStd = null;
+function _kappeProdRenderStd(all) {
+    var host = document.getElementById('kappe-prod-pe');
+    if (!host) return;
+    host._all = all || host._all || [];
+    host.innerHTML = '<div class="kappe-plate-chips kappe-prod-group-chips">' + host._all.map(function (q) {
+        var on = _kappeProdStd && parseFloat(q.length) === _kappeProdStd.length && parseFloat(q.width) === _kappeProdStd.width;
+        return '<button type="button" class="kappe-plate-chip' + (on ? ' active' : '') + '" onclick="_kappeProdPickStd(' + parseFloat(q.length) + ',' + parseFloat(q.width) + ')">' + escapeHtml(q.length + '×' + q.width) + '</button>';
+    }).join('') + '</div>';
+}
+function _kappeProdPickStd(L, W) { _kappeProdStd = { length: L, width: W }; _kappeProdRenderStd(); }
 function openKappeProductEditor(idx) {
     var p = getKappeCatalogProducts()[idx];
     if (!p) return;
@@ -26955,16 +27017,35 @@ function openKappeProductEditor(idx) {
     var nm = document.getElementById('kappe-prod-name');
     nm.value = p.name; nm.disabled = false;
     _kappeProdSetMode(fast ? 'fast' : 'iso');
-    _pe['kappe-prod-pe'] = (p.plates || []).map(function (q) { return { length: q.length, width: q.width }; });
-    _peRender('kappe-prod-pe');
+    // Isolasjon: velg STANDARD-platen blant alle platene produktet viser (felles liste + egne) — platene
+    // legges til i «Plater (mm)» i fanen og gjelder alle produktene (04-12-2026).
+    if (!fast) {
+        var _all = getKappePlatesForProduct(p.name);
+        _kappeProdStd = _all[0] ? { length: parseFloat(_all[0].length), width: parseFloat(_all[0].width) } : null;
+        _kappeProdRenderStd(_all);
+    }
     if (fast) { _kappeProdGroupSel = getKappeFastGroupOf(p.name); _kappeProdRenderGroups(); }
     document.getElementById('kappe-prod-popup').classList.add('active');
     _anchorReviewPopup('kappe-prod-popup', []);
 }
-// Gruppe-vinduet: navn (Generelt kan ikke gis nytt navn) + dimensjonene.
+// Type-vinduet: navn (Generelt kan ikke gis nytt navn) + dimensjonene. «+ Ny type» = samme vindu, tomt
+// (_kappeGroupNew) — navn og dimensjoner i ett, ingen egen «Ny gruppe»-boks.
+var _kappeGroupNew = false;
+function openKappeFastGroupNew() {
+    _kappeGroupNew = true; _kappeGroupIdx = -1; _kappeProdIdx = -1;
+    document.getElementById('kappe-prod-title').textContent = t('kappe_fast_group_new');
+    var nm = document.getElementById('kappe-prod-name');
+    nm.value = ''; nm.disabled = false;
+    _kappeProdSetMode('group');
+    _de['kappe-prod-de'] = [];
+    _deRender('kappe-prod-de');
+    document.getElementById('kappe-prod-popup').classList.add('active');
+    _anchorReviewPopup('kappe-prod-popup', []);
+}
 function openKappeFastGroupEditor(gi) {
     var g = _kappeFastGroupsEdit()[gi];
     if (!g) return;
+    _kappeGroupNew = false;
     _kappeGroupIdx = gi; _kappeProdIdx = -1;
     document.getElementById('kappe-prod-title').textContent = t('kappe_fast_group_title');
     var nm = document.getElementById('kappe-prod-name');
@@ -26976,7 +27057,7 @@ function openKappeFastGroupEditor(gi) {
     _anchorReviewPopup('kappe-prod-popup', []);
 }
 function closeKappeProductEditor() {
-    _kappeProdIdx = -1; _kappeGroupIdx = -1;
+    _kappeProdIdx = -1; _kappeGroupIdx = -1; _kappeGroupNew = false;
     document.getElementById('kappe-prod-popup').classList.remove('active');
     _clearPopupTopAnchor('kappe-prod-popup');
 }
@@ -26986,6 +27067,16 @@ function saveKappeProductEditor() {
     if (!name) { nameEl.classList.add('settings-input-error'); return; }
     if (_kappeProdMode === 'group') {
         var groups = _kappeFastGroupsEdit(), g = groups[_kappeGroupIdx];
+        if (_kappeGroupNew) {
+            if (groups.some(function (o) { return o.name.toLowerCase() === name.toLowerCase(); })) { showNotificationModal(t('kappe_fast_group_dup')); return; }
+            var pendN = document.getElementById('kappe-prod-de-d');
+            if (pendN && String(pendN.value || '').trim()) _deAdd('kappe-prod-de');
+            groups.push({ name: name, dims: (_de['kappe-prod-de'] || []).slice() });
+            _saveKappeFastGroups(groups);
+            closeKappeProductEditor();
+            renderKappeProductSettings();
+            return;
+        }
         if (!g) { closeKappeProductEditor(); return; }
         if (groups.some(function (o, i) { return i !== _kappeGroupIdx && o.name.toLowerCase() === name.toLowerCase(); })) { showNotificationModal(t('kappe_fast_group_dup')); return; }
         var pend0 = document.getElementById('kappe-prod-de-d');
@@ -27017,26 +27108,19 @@ function saveKappeProductEditor() {
         // Eldre katalog uten grupper: lag dem nå (Generelt = den felles lista), så valget gjelder.
         if (!getKappeFastGroups()) { _saveKappeFastGroups(_kappeFastGroupsEdit(), products); closeKappeProductEditor(); renderKappeProductSettings(); return; }
     } else {
-        p.plates = (_pe['kappe-prod-pe'] || []).map(function (q) { return { length: q.length, width: q.width }; });
+        // Standarden først; produktets egne ekstra plater (utenfor den felles lista) beholdes bak den.
+        var _common = getKappeCatalog().isoPlates || [];
+        var _extra = (p.plates || []).filter(function (q) {
+            var same = function (c) { return parseFloat(c.length) === parseFloat(q.length) && parseFloat(c.width) === parseFloat(q.width); };
+            return !_common.some(same) && !(_kappeProdStd && same(_kappeProdStd));
+        });
+        if (_kappeProdStd) p.plates = [_kappeProdStd].concat(_extra);
     }
     _saveKappeProducts(products, getKappeDimensions());
     closeKappeProductEditor();
     renderKappeProductSettings();
 }
-// Grupper i Admin › Festemidler: legg til (åpner gruppen så dimensjonene kan føres) / slett (produktene → Generelt).
-function addKappeFastGroup() {
-    var inp = document.getElementById('settings-new-fastgroup');
-    var name = String((inp && inp.value) || '').trim();
-    if (!name) { if (inp) { _flashInputError(inp); inp.focus(); } return; }
-    var groups = _kappeFastGroupsEdit();
-    if (groups.some(function (g) { return g.name.toLowerCase() === name.toLowerCase(); })) { showNotificationModal(t('kappe_fast_group_dup')); return; }
-    groups.push({ name: name, dims: [] });
-    _saveKappeFastGroups(groups);
-    inp.value = '';
-    renderKappeProductSettings();
-    var gi = _kappeFastGroupsEdit().findIndex(function (g) { return g.name.toLowerCase() === name.toLowerCase(); });
-    if (gi >= 0) openKappeFastGroupEditor(gi);
-}
+// Typer i Admin › Festemidler: slett (produktene → Generelt). Ny type = openKappeFastGroupNew.
 function removeKappeFastGroup(gi) {
     var groups = _kappeFastGroupsEdit(), g = groups[gi];
     if (!g || g.name === KAPPE_FAST_GENERAL) return;
@@ -27048,7 +27132,8 @@ function removeKappeFastGroup(gi) {
         renderKappeProductSettings();
     });
 }
-// Tekstboks + «Legg til» i fanene (admin → felles katalog).
+// Tekstboks + «Legg til» i fanene (admin → felles katalog). Festemiddel: typen velges i skjemaet (dimensjonene
+// står på typen) — ingenting mer å fylle ut, og typevalget blir stående til neste produkt.
 function addKappeProductFromSettings(type) {
     var inp = document.getElementById(type === 'festemiddel' ? 'settings-new-kappe-fast' : 'settings-new-kappe-iso');
     if (!inp) return;
@@ -27056,67 +27141,65 @@ function addKappeProductFromSettings(type) {
     if (!name) { _flashInputError(inp); inp.focus(); return; }
     var gSel = type === 'festemiddel' ? document.getElementById('settings-new-kappe-group') : null;
     if (!_addKappeProduct(name, type, gSel && gSel.value).ok) { showNotificationModal(t('kappe_settings_duplicate')); return; }
+    // Eldre katalog uten typer: lag dem nå, så produktet blir i typen.
+    if (type === 'festemiddel' && !getKappeFastGroups()) _saveKappeFastGroups(_kappeFastGroupsEdit());
     inp.value = '';
     renderKappeProductSettings();
-    // Isolasjon: rett inn i produktet så platene kan føres med en gang. Festemiddel: gruppen er valgt i skjemaet
-    // (dimensjonene står på gruppen) — ingenting mer å fylle ut. Gruppevalget blir stående til neste produkt.
+    // Isolasjon: rett inn i produktet så standardplaten kan velges med en gang.
     if (type !== 'festemiddel') {
         var idx = getKappeCatalogProducts().findIndex(function (p) { return String(p.name).toLowerCase() === name.toLowerCase(); });
         if (idx >= 0) openKappeProductEditor(idx);
-    } else inp.focus();
+    }
 }
-// «Gruppe» i «Nytt produkt» (Festemidler): fyller <select> med gruppene (dimensjonene som grå undertekst i lista),
-// beholder valget hvis gruppen fortsatt finnes (ellers Generelt) og setter knappeteksten.
+// «Type» i «Nytt produkt» (Festemidler): fyller <select> med typene (dimensjonene som grå undertekst i lista),
+// beholder valget hvis typen fortsatt finnes (ellers Generelt) og setter knappeteksten.
 function _kappeNewGroupSync() {
     var sel = document.getElementById('settings-new-kappe-group'), btn = document.getElementById('settings-new-kappe-group-btn');
     if (!sel || !btn) return;
-    var cur = sel.value;
-    if (!_kappeFastGroupsEdit().some(function (g) { return g.name === cur; })) cur = KAPPE_FAST_GENERAL;
-    sel.innerHTML = _kappeGroupOptionsHtml();
-    sel.value = cur;
-    btn.textContent = cur;
-}
-// Gruppene som <option> (dimensjonene som grå undertekst i appens liste) — «Nytt produkt» og gruppeknappen på radene.
-function _kappeGroupOptionsHtml() {
-    return _kappeFastGroupsEdit().map(function (g) {
+    var groups = _kappeFastGroupsEdit(), cur = sel.value;
+    if (!groups.some(function (g) { return g.name === cur; })) cur = KAPPE_FAST_GENERAL;
+    sel.innerHTML = groups.map(function (g) {
         var dims = g.dims.length ? g.dims.map(_formatDimMm).join(' · ') : t('kappe_prod_no_dims');
         return '<option value="' + escapeHtml(g.name) + '" data-desc="' + escapeHtml(dims) + '">' + escapeHtml(g.name) + '</option>';
     }).join('');
-}
-// Gruppeknappen på en festemiddel-rad: bytt gruppe med én gang (som Type-knappen på Materialer-radene).
-function _kappeRowGroupPick(i) {
-    var p = getKappeCatalogProducts()[i];
-    if (!p) return;
-    var sel = document.createElement('select');
-    sel.setAttribute('aria-label', t('kappe_fast_group'));
-    sel.innerHTML = _kappeGroupOptionsHtml();
-    sel.value = getKappeFastGroupOf(p.name);
-    sel.onchange = function () {
-        var products = getKappeCatalogProducts(), q = products[i];
-        if (!q) return;
-        q.group = sel.value;
-        delete q.dims;
-        // Eldre katalog uten grupper: lag dem nå (som i produktvinduet), ellers vanlig lagring.
-        if (!getKappeFastGroups()) _saveKappeFastGroups(_kappeFastGroupsEdit(), products);
-        else _saveKappeProducts(products, getKappeDimensions());
-        renderKappeProductSettings();
-    };
-    _openSelectSheet(sel);
+    sel.value = cur;
+    btn.textContent = cur;
 }
 // kind: 'iso' = isolasjonstykkelser (dimensions), 'fast' = festemiddel-lengder (fastenerDimensions).
-function _kappeDimsOf(kind) { return (kind === 'fast' ? getKappeFastenerDimensions() : getKappeDimensions()).slice(); }
+// kind 'plate' = den felles platelista for isolasjon (04-12-2026), som tekst «1200x1000» i samme vindu.
+function _kappeDimsOf(kind) {
+    if (kind === 'plate') return _kappeIsoPlatesEdit().map(_plateStr);
+    return (kind === 'fast' ? getKappeFastenerDimensions() : getKappeDimensions()).slice();
+}
 function _kappeSaveDims(kind, list) {
+    if (kind === 'plate') {
+        var ip = _splitKappePlates(list.join(' '));
+        // Produktenes standard: finnes den ikke lenger i lista, blir den lista sin første.
+        var products = getKappeCatalogProducts();
+        products.forEach(function (x) {
+            if (x.type === 'festemiddel') return;
+            x.plates = (x.plates || []).filter(function (q) { return ip.some(function (c) { return c.length === q.length && c.width === q.width; }); });
+            if (!x.plates.length && ip.length) x.plates = [_sortKappePlates(ip)[0]];
+        });
+        _saveKappeCatalog({ products: products, dimensions: getKappeDimensions(), isoPlates: ip });
+        return;
+    }
     _saveKappeCatalog(kind === 'fast' ? { products: getKappeCatalogProducts(), fastenerDimensions: list }
         : { products: getKappeCatalogProducts(), dimensions: list });
+}
+function _kappeSortKind(kind, list) {
+    if (kind !== 'plate') { _sortKappeNumeric(list); return list; }
+    var sorted = _sortKappePlates(_splitKappePlates(list.join(' '))).map(_plateStr);
+    list.length = 0; Array.prototype.push.apply(list, sorted);
+    return list;
 }
 function _renderKappeDimensions() {
     // Én rad pr. liste (forhåndsvisning + antall) → liste-vinduet #dims-popup. Samme oppbygning
     // som Etasjer i Admin › Valglister.
-    [['iso', 'kappe-dims-row-iso', 'kappe_settings_thickness'], ['fast', 'kappe-dims-row-fast', 'kappe_settings_lengths']].forEach(function (x) {
+    [['iso', 'kappe-dims-row-iso', 'kappe_settings_thickness'], ['plate', 'kappe-plates-row-iso', 'kappe_prod_plates'], ['fast', 'kappe-dims-row-fast', 'kappe_settings_lengths']].forEach(function (x) {
         var host = document.getElementById(x[1]);
         if (!host) return;
-        var dims = _kappeDimsOf(x[0]);
-        _sortKappeNumeric(dims);
+        var dims = _kappeSortKind(x[0], _kappeDimsOf(x[0]));
         var prev = dims.length ? dims.slice(0, 6).join(', ') + (dims.length > 6 ? ' …' : '') : t('sj_settings_empty');
         host.innerHTML = '<div class="adm-user sj-set-row" onclick="openDimsPopup(\'' + x[0] + '\')">' +
             '<span class="adm-main"><span class="adm-name">' + escapeHtml(t(x[2])) + '</span><span class="adm-sub sj-set-prev">' + escapeHtml(prev) + '</span></span>' +
@@ -27126,9 +27209,14 @@ function _renderKappeDimensions() {
 }
 var _dimsKind = null;
 function openDimsPopup(kind) {
-    _dimsKind = kind === 'fast' ? 'fast' : 'iso';
-    document.getElementById('dims-popup-title').textContent = t(_dimsKind === 'fast' ? 'kappe_settings_lengths' : 'kappe_settings_thickness');
-    document.getElementById('dims-popup-new').value = '';
+    _dimsKind = kind === 'fast' || kind === 'plate' ? kind : 'iso';
+    document.getElementById('dims-popup-title').textContent = t(_dimsKind === 'fast' ? 'kappe_settings_lengths' : _dimsKind === 'plate' ? 'kappe_prod_plates' : 'kappe_settings_thickness');
+    var _ni = document.getElementById('dims-popup-new');
+    _ni.value = '';
+    // Plater skrives med x (1200x1000) → vanlig tastatur; tykkelser/lengder → talltastatur.
+    _ni.setAttribute('inputmode', _dimsKind === 'plate' ? 'text' : 'decimal');
+    _ni.placeholder = t(_dimsKind === 'plate' ? 'kappe_plates_new_ph' : 'kappe_settings_new_dimension_placeholder');
+    _dimsAddBtnCount(_ni, _ni.nextElementSibling);
     _renderDimsPopup();
     document.getElementById('dims-popup').classList.add('active');
     if (typeof window.applyKeyboardLayout === 'function') window.applyKeyboardLayout();
@@ -27139,21 +27227,20 @@ function closeDimsPopup() {
     _renderKappeDimensions();
 }
 function _renderDimsPopup() {
-    var dims = _kappeDimsOf(_dimsKind);
-    _sortKappeNumeric(dims);
+    var dims = _kappeSortKind(_dimsKind, _kappeDimsOf(_dimsKind));
     document.getElementById('dims-popup-items').innerHTML = dims.map(function (d, i) {
         return _kappeSettingsItemHtml(d, i, 'editDimsPopup', 'removeDimsPopup');
     }).join('');
 }
 function addDimsPopup() {
     var inp = document.getElementById('dims-popup-new');
-    var add = _splitKappeDimensions(inp.value);   // én eller flere («25, 30, 50»)
-    if (!add.length) { inp.focus(); return; }
+    var add = _dimsKind === 'plate' ? _splitKappePlates(inp.value).map(_plateStr) : _splitKappeDimensions(inp.value);   // én eller flere («25, 30, 50» / «1200x1000 1000x600»)
+    if (!add.length) { if (_dimsKind === 'plate' && String(inp.value || '').trim()) showNotificationModal(t('mat_new_plate_invalid')); inp.focus(); return; }
     var dims = _kappeDimsOf(_dimsKind);
     var fresh = add.filter(function (a) { return !dims.some(function (d) { return d.toLowerCase() === a.toLowerCase(); }); });
     if (!fresh.length) { showNotificationModal(t('kappe_settings_dimension_duplicate')); return; }
     dims = dims.concat(fresh);
-    _sortKappeNumeric(dims);
+    _kappeSortKind(_dimsKind, dims);
     _kappeSaveDims(_dimsKind, dims);
     inp.value = '';
     _dimsAddBtnCount(inp, inp.nextElementSibling);
@@ -27162,8 +27249,7 @@ function addDimsPopup() {
 }
 // Rett direkte i raden (som Etasjer) — ikke et nytt vindu oppå.
 function editDimsPopup(idx) {
-    var dims = _kappeDimsOf(_dimsKind);
-    _sortKappeNumeric(dims);
+    var dims = _kappeSortKind(_dimsKind, _kappeDimsOf(_dimsKind));
     var cur = dims[idx];
     var item = document.querySelector('#dims-popup-items .settings-list-item[data-idx="' + idx + '"]');
     var span = item ? item.querySelector('.settings-list-item-name') : null;
@@ -27172,7 +27258,7 @@ function editDimsPopup(idx) {
     input.type = 'text';
     input.className = 'settings-list-edit-input';
     input.value = cur;
-    input.inputMode = 'decimal';
+    input.inputMode = _dimsKind === 'plate' ? 'text' : 'decimal';
     input.onclick = function (e) { e.stopPropagation(); };
     span.replaceWith(input);
     input.focus();
@@ -27182,9 +27268,10 @@ function editDimsPopup(idx) {
         if (done) return;
         done = true;
         var nd = String(input.value || '').trim().replace(/mm$/i, '').trim();
+        if (nd && _dimsKind === 'plate') { var _pq = _splitKappePlates(nd)[0]; nd = _pq ? _plateStr(_pq) : ''; if (!_pq) showNotificationModal(t('mat_new_plate_invalid')); }
         if (nd && nd !== cur) {
             if (dims.some(function (d) { return d !== cur && d.toLowerCase() === nd.toLowerCase(); })) showNotificationModal(t('kappe_settings_dimension_duplicate'));
-            else { dims[idx] = nd; _sortKappeNumeric(dims); _kappeSaveDims(_dimsKind, dims); }
+            else { dims[idx] = nd; _kappeSortKind(_dimsKind, dims); _kappeSaveDims(_dimsKind, dims); }
         }
         _renderDimsPopup();
     };
@@ -27195,11 +27282,11 @@ function editDimsPopup(idx) {
     });
 }
 function removeDimsPopup(idx) {
-    var dims = _kappeDimsOf(_dimsKind);
-    _sortKappeNumeric(dims);
+    var dims = _kappeSortKind(_dimsKind, _kappeDimsOf(_dimsKind));
     var d = dims[idx];
     if (d === undefined) return;
-    showConfirmModal(t('kappe_settings_remove_confirm') + ' "' + _formatDimMm(d) + '"?', function () {
+    if (_dimsKind === 'plate' && dims.length === 1) { showNotificationModal(t('kappe_plates_last')); return; }
+    showConfirmModal(t('kappe_settings_remove_confirm') + ' "' + (_dimsKind === 'plate' ? d : _formatDimMm(d)) + '"?', function () {
         dims.splice(idx, 1);
         _kappeSaveDims(_dimsKind, dims);
         _renderDimsPopup();
@@ -27232,7 +27319,7 @@ function editKappeProduct(idx) {
     var p = products[idx];
     if (!p) return;
     // Raden ligger i fanen Isolasjon eller Festemidler; data-idx = indeks i katalogen.
-    var item = document.querySelector('#settings-kappe-iso-items .settings-list-item[data-idx="' + idx + '"], #settings-kappe-fast-items .settings-list-item[data-idx="' + idx + '"]');
+    var item = document.querySelector('#settings-kappe-iso-items .settings-list-item[data-idx="' + idx + '"]');
     var span = item ? item.querySelector('.settings-list-item-name') : null;
     if (!span) return;
     var oldName = p.name;
@@ -29871,7 +29958,7 @@ if (typeof auth !== 'undefined' && auth) {
             var data = d.exists ? d.data() : null;
             if (data && Array.isArray(data.products)) {
                 safeSetItem(KAPPE_CATALOG_SHARED_KEY, JSON.stringify(data));
-                if (_acc.admin && isAdmin) _kappeFastDimsMigrate();   // festemidler får egne dimensjoner (én gang)
+                if (_acc.admin && isAdmin) { _kappeFastDimsMigrate(); _kappeIsoPlatesMigrate(); }   // festemidler: grupper; isolasjon: felles plateliste (én gang hver)
             } else {
                 localStorage.removeItem(KAPPE_CATALOG_SHARED_KEY);
                 if (_acc.admin && isAdmin) _saveSharedKappeCatalog(getKappeCatalog());
