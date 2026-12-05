@@ -176,8 +176,10 @@ async function _appOpenFile(blob, name, mime) {
 //     liste / Meny uten åpen popup (merkes ikke). Ellers bare «Ny versjon klar — trykk her» i
 //     Meny › «Se etter oppdatering» (trykk = oppdater nå; ulagrede endringer → vanlig varsel).
 //   • Ny APK (sjelden, app/version.json + app/Ordreseddel-<nr>.apk fra Firesafe-app/bygg-apk.sh):
-//     spørsmålet vises BARE rett etter oppstart når appen står på Hjem og ingen har trykket noe
-//     ennå; ellers bare «Ny app-versjon klar — trykk her» i Meny-raden. Oppdater → Filer.install
+//     spørsmålet vises når appen står på Hjem: rett etter oppstart (ingen har trykket noe ennå) OG når du
+//     går til Hjem (05-12-2026, bruker: «lukk appen helt er uaktuelt. brukere vil ikke gjøre det») — én gang
+//     pr. versjon pr. økt; «Avbryt» → bare oransje prikk på Meny + «Ny app-versjon klar — trykk her» i
+//     Meny › «Se etter oppdatering». Aldri midt i arbeid. Oppdater → Filer.install
 //     (Androids installasjonsboks; data/innlogging beholdes). APK før versjon 2 har ikke Filer.install.
 //   • NYTT 30-11-2026 (bruker: «… hente seneste oppdatering uten å måtte gå til innstillinger»): når du kommer til
 //     HJEM tas en ny versjon i bruk med en gang (Hjem har ingen felt → ingenting kan gå tapt), og Meny-ikonet får en
@@ -188,7 +190,8 @@ var _appUpdChecked = 0, _appUpdAsked = 0, _appUpdPending = null;
 // → true = ny APK funnet (og spurt hvis brukeren selv ba om det / trygt ved oppstart)
 async function _appCheckUpdate(fromUser, atStartup) {
     if (!_IN_APP) return false;
-    if (!fromUser && Date.now() - _appUpdChecked < 6 * 3600 * 1000) return !!_appUpdPending;
+    // Liten fil (app/version.json) → sjekkes like ofte som nettsiden (15 min), ikke bare ved oppstart.
+    if (!fromUser && Date.now() - _appUpdChecked < _UPD_EVERY) return !!_appUpdPending;
     _appUpdChecked = Date.now();
     try {
         var info = await _appCall('App', 'getInfo');
@@ -199,11 +202,11 @@ async function _appCheckUpdate(fromUser, atStartup) {
         _appUpdPending = v;
         _updRenderVersion();
         if (fromUser) _appAskUpdate(v);
-        else if (atStartup && !_appUpdAsked && _appIdleOnHome()) { _appUpdAsked = v.versionCode; _appAskUpdate(v); }
+        else if (atStartup && _appUpdAsked !== v.versionCode && _appIdleOnHome()) { _appUpdAsked = v.versionCode; _appAskUpdate(v); }
         return true;
     } catch (e) {
         console.warn('Oppdateringssjekk:', e);
-        _appUpdChecked = Date.now() - 5.5 * 3600 * 1000;   // uten nett → prøv igjen om ½ time
+        _appUpdChecked = Date.now() - _UPD_EVERY + 2 * 60 * 1000;   // uten nett → prøv igjen om 2 min
         return false;
     }
 }
@@ -211,6 +214,19 @@ async function _appCheckUpdate(fromUser, atStartup) {
 function _appIdleOnHome() {
     var v = document.querySelector('.view.active');
     return !!(v && v.id === 'template-modal' && !_updTouched && _updNoPopup());
+}
+// Går til Hjem → spør om ny APK (én gang pr. versjon pr. økt). Hjem har ingen felt, så ingenting går tapt.
+async function _appAskOnHome() {
+    if (!_IN_APP) return;
+    await _appCheckUpdate(false, false);
+    var v = _appUpdPending;
+    if (!v || _appUpdAsked === v.versionCode) return;
+    setTimeout(function () {
+        var a = document.querySelector('.view.active');
+        if (!a || a.id !== 'template-modal' || !_updSafeToAuto() || _appUpdAsked === v.versionCode) return;
+        _appUpdAsked = v.versionCode;
+        _appAskUpdate(v);
+    }, 300);
 }
 function _appAskUpdate(v) {
     // Ikke oppå et annet vindu — vent til det er lukket.
@@ -308,7 +324,7 @@ async function _updOnHome() {
     _updHomeBusy = true;
     try {
         var newer = _updReady || (Date.now() - _updLast > 60 * 1000 ? await _updCheck() : false);
-        if (!newer) return;
+        if (!newer) { _appAskOnHome(); return; }
         setTimeout(function () {
             var v = document.querySelector('.view.active');
             if (v && v.id === 'template-modal' && _updSafeToAuto()) location.reload();
@@ -317,10 +333,11 @@ async function _updOnHome() {
 }
 // Meny › «Se etter oppdatering» (brukeren ber selv om det → her kan det spørres/oppdateres).
 async function updCheckNow() {
+    // Ny APK først: en omlasting for ny nettversjon ville ellers skjule spørsmålet.
     if (_IN_APP && _appUpdPending) { _appAskUpdate(_appUpdPending); return; }
+    if (_IN_APP && await _appCheckUpdate(true)) return;   // ny APK → spørsmålet vises
     var r = await _updCheck();
     if (r === true) { _updApply(); return; }
-    if (_IN_APP && await _appCheckUpdate(true)) return;   // ny APK → spørsmålet vises
     // Tekstmelding (ikke bare ✓-haken): brukeren skal se at det er nyeste versjon, og hvilken.
     if (r === false) showNotificationModal(t('upd_latest').replace('{0}', _updLoaded()['script-ui.js'] || ''));
     else showNotificationModal(t('upd_offline'));
@@ -333,7 +350,9 @@ window.updCheckNow = updCheckNow;
     });
     document.addEventListener('pointerdown', function () { _updTouched = true; }, true);
     setInterval(function () {
-        if (document.visibilityState !== 'visible' || Date.now() - _updLast < _UPD_EVERY) return;
+        if (document.visibilityState !== 'visible') return;
+        if (_IN_APP) _appCheckUpdate(false, false);   // ny APK → bare prikk/markering her; spørres på Hjem
+        if (Date.now() - _updLast < _UPD_EVERY) return;
         _updCheck();   // bare markering i Meny — aldri popup
     }, 60 * 1000);
 })();
