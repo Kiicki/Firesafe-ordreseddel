@@ -4961,15 +4961,16 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
             pickerGroupMap[baseName].items.push(e);
         });
 
-        // Tre seksjoner (bruker 16-11-2026: rader med Antall-felt og rader med pil skal ikke stå
-        // om hverandre): vanlige materialer (Antall i raden, alfabetisk) → mansjett/brannpakning/
-        // kabelhylse (pil til eget vindu, alfabetisk) → isolasjon og festemidler.
+        // To seksjoner (bruker 16-11-2026: rader med Antall-felt og rader med pil skal ikke stå
+        // om hverandre): vanlige materialer (Antall i raden, alfabetisk) → alt som åpner eget vindu
+        // (mansjett/brannpakning/kabelhylse + isolasjon og festemidler), alfabetisk. Isolasjon og
+        // festemidler hadde før en egen seksjon nederst — bruker 05-12-2026: «isolasjon og festemidler
+        // er separert fra de andre specs produktene» → samme seksjon som spec-produktene.
         var _isKappeGrp = function(g) { return !!(g.isIsolationGroup || g.isStiftGroup); };
-        var _secOf = function(g) { return _isKappeGrp(g) ? 2 : (g.isSpecGroup ? 1 : 0); };
+        var _secOf = function(g) { return (_isKappeGrp(g) || g.isSpecGroup) ? 1 : 0; };
         pickerGroups.sort(function(a, b) {
             var ak = _secOf(a), bk = _secOf(b);
             if (ak !== bk) return ak - bk;
-            if (ak === 2) return (a.isIsolationGroup ? 0 : 1) - (b.isIsolationGroup ? 0 : 1);
             return _cmpText((a.displayName || a.baseName), b.displayName || b.baseName);
         });
         // Søk (feltet over lista vises når det er mange materialer): treff på gruppenavn eller

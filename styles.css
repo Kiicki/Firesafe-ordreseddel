@@ -1690,9 +1690,11 @@ body.kbd-editing .toolbar:not(.toolbar--inflow) {
     background: #f0f0f0;
 }
 
+/* E-post-linja øverst på Hjem er fjernet (05-12-2026, bruker: «hver bruker logger seg inn. de ser sin bruker
+   i innstillinger. vi trenger den ikke i hjem siden»). Elementet (#btn-login-home) står igjen fordi
+   Firebase-koden (updateLoginButton) skriver til det — bare skjult. */
 #template-modal .top-bar {
-    margin: 0;
-    padding: 0;
+    display: none;
 }
 
 #template-modal .top-bar .btn-login {
