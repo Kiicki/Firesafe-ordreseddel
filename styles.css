@@ -14780,6 +14780,83 @@ body.bulk-select-active #saved-new-btn, .header-add-btn--held { visibility: hidd
     max-height: calc(100% - 2 * var(--popup-gap-y)) !important;
 }
 
+/* ═══ VINDUER: DIALOG + ARK (06-12-2026) — ÉN regel for alle vinduer ═══
+   Bruker 06-12-2026: «popuper er i tilfeldige høyder … det er jo et lotteri og umulig å venne seg til …
+   hvordan ville et stort selskap håndtert noe slikt». Som Android (Material) og iPhone:
+   • DIALOG = små spørsmål/meldinger (#confirm-modal, #unsaved-modal, #input-modal): midt på skjermen.
+   • ARK (telefon, html.popup-sheets — satt i <head>: ikke PC og korteste skjermside < 600 px) = ALLE andre
+     vinduer: full bredde (maks 640 px) står på bunnen, runde hjørner bare øverst, håndtak, glir opp ved
+     åpning. Lukkes ved å dra ned (håndtaket/tittelen), trykke på den mørke flaten eller tilbake.
+     Høyden følger innholdet, maks skjermen − --sheet-gap-top (lange lister ruller inni, knappene står
+     nederst). Tastatur oppe: bunnen står rett på tastaturet (_popupKbdSync, «ARK»-grenen).
+     Vindu fra vindu = nytt ark på samme sted (bunnen) — POPUP-STABEL skjuler det forrige.
+   • Nettbrett/PC: alle vinduer er dialoger midt på skjermen, --popup-w bred (blokkene over).
+   Ingen vinduer har egen plassering, forhåndsløft eller «samme topp» på telefon. Nytt vindu med en av
+   de fire oppbygningene (.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop + ark)
+   er dekket uten ekstra kode; et nytt LITE spørsmål = legg ID-en i _DIALOG_IDS (script-ui.js) + lista under. */
+:root { --sheet-gap-top: 56px; --sheet-max-w: 640px; --sheet-radius: 16px; }
+html.popup-sheets :is(.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop) {
+    padding: 0 !important;   /* også ingen luft for verktøylinja: den ligger UNDER den mørke flaten (under) */
+}
+html.popup-sheets :is(.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop):not(#confirm-modal, #unsaved-modal, #input-modal) {
+    align-items: flex-end !important;
+    justify-content: center !important;
+}
+html.popup-sheets :is(.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop):not(#confirm-modal, #unsaved-modal, #input-modal)
+    > :is(.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content) {
+    position: relative;
+    width: 100% !important;
+    max-width: var(--sheet-max-w) !important;
+    margin: 0 !important;
+    max-height: calc(100% - var(--sheet-gap-top)) !important;
+    border-radius: var(--sheet-radius) var(--sheet-radius) 0 0 !important;
+    box-shadow: 0 -6px 24px rgba(0,0,0,0.16) !important;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+}
+/* Håndtaket (dra ned for å lukke — script-ui.js «DRA ARKET NED»). */
+html.popup-sheets :is(.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop):not(#confirm-modal, #unsaved-modal, #input-modal)
+    > :is(.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content)::before,
+html.popup-sheets .mat-type-dropdown::before {
+    content: '';
+    position: absolute;
+    top: 7px; left: 50%;
+    width: 36px; height: 4px; margin-left: -18px;
+    border-radius: 2px;
+    background: #d1d1d6;
+    pointer-events: none;
+    z-index: 4;
+}
+/* Glir opp ved åpning (klassen settes av script-ui.js bare når vinduet ÅPNES — ikke når det kommer
+   tilbake fra under et undervindu). Dialoger/vinduer på nettbrett/PC tones inn. */
+@keyframes sheetUp { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes popupFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes popupScrimIn { from { background-color: rgba(0,0,0,0); } }
+.sheet-enter { animation: sheetUp 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.popup-fade-enter { animation: popupFadeIn 0.14s ease-out; }
+.popup-scrim-enter { animation: popupScrimIn 0.22s ease-out; }
+/* Verktøylinja ligger UNDER den mørke flaten mens et vindu er åpent (arket står på bunnen og skal dekke
+   den — før la vinduene seg over verktøylinja, og den ble dempet med et eget lag). */
+html.popup-sheets body:has(:is(.confirm-modal, .spec-popup-backdrop, .fakturaadresse-popup-backdrop).active:not([class*="--hidden"])) .toolbar { z-index: 15; }
+html.popup-sheets .toolbar::before { display: none; }
+/* Nedtrekkslister (<select> på mobil, typevalg) = ark også. */
+html.popup-sheets .mat-type-backdrop { background: rgba(0,0,0,0.5); }
+html.popup-sheets .mat-type-dropdown {
+    left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important;
+    margin: 0 auto !important;
+    width: 100% !important; max-width: var(--sheet-max-w) !important;
+    max-height: calc(100% - var(--sheet-gap-top)) !important;
+    border-radius: var(--sheet-radius) var(--sheet-radius) 0 0 !important;
+    padding-top: 12px; padding-bottom: env(safe-area-inset-bottom, 0px);
+    box-sizing: border-box;
+    opacity: 1 !important;
+    transform: translateY(100%) !important;
+    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+    box-shadow: 0 -6px 24px rgba(0,0,0,0.16) !important;
+}
+html.popup-sheets .mat-type-dropdown.visible { transform: none !important; }
+/* Ark med oransje topplinje (menyen, Profiltyper): håndtaket lyst oppå den. */
+html.popup-sheets :is(#action-popup, #profile-info-modal) > .confirm-modal-content::before { background: rgba(255,255,255,0.7); top: 6px; }
+
 /* ═══ MENS DU SKRIVER (28-11-2026, endret 29-11-2026): ÉN regel for alle vinduer med tastatur ═══
    1) Knappene (Avbryt/OK/Velg) står fast nederst. Midten krymper (lister, hjul).
    2) INGENTING SKJULES (bruker 29-11-2026: «å skjule knapper er ikke noe jeg liker, så gjør det som

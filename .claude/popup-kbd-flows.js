@@ -1,4 +1,4 @@
-// Flyt-test (28-11-2026): vinduer åpnet FRA andre vinduer med tastatur — gap over tastaturet + knapper synlige. Kjør som popup-audit.js (W/H/KB, LD_LIBRARY_PATH).
+// Flyt-test (28-11-2026; ark-regelen 06-12-2026): vinduer åpnet FRA andre vinduer med tastatur — gap over tastaturet + knapper synlige. Kjør som popup-audit.js (W/H/KB, LD_LIBRARY_PATH).
 const { chromium } = require(process.env.PW || require('child_process').execSync('ls -d ~/.npm/_npx/*/node_modules/playwright | head -1', {shell:'/bin/bash'}).toString().trim());
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell' });
@@ -17,7 +17,10 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
     const btn = Array.from(sh.querySelectorAll('button')).filter(b => b.offsetParent).pop(); const br = btn.getBoundingClientRect(); const bot = visualViewport.height;
     const rest = sh._kbdRestTop, moved = rest == null ? 0 : Math.round(r.top - rest);
     const clipped = Array.from(sh.querySelectorAll('*')).filter(el => { const c = getComputedStyle(el); return el.offsetParent && (c.overflowY === 'hidden' || c.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 4 && el.clientHeight > 40 && !/tb-wheel|ellips/.test(el.className); }).map(el => el.id || el.className.split(' ')[0]);
-    return tag.padEnd(28) + ' gap ' + Math.round(bot - r.bottom) + ' px, knapp ' + (br.bottom <= bot ? 'synlig' : 'SKJULT') + ', ' + (Math.abs(moved) <= 2 ? 'stod i ro' : 'FLYTTET ' + moved + ' px') + (clipped.length ? ', KUTTET: ' + clipped.join(',') : ''); }, [bdSel, tag]);
+    // ARK (telefon, 06-12-2026): bunnen skal stå RETT på tastaturet (gap 0) — å følge tastaturet opp er riktig.
+    const sheet = document.documentElement.classList.contains('popup-sheets') && !['confirm-modal','unsaved-modal','input-modal'].includes(sh.parentElement.id);
+    const g = Math.round(bot - r.bottom);
+    return tag.padEnd(28) + ' gap ' + g + ' px, knapp ' + (br.bottom <= bot ? 'synlig' : 'SKJULT') + ', ' + (sheet ? (Math.abs(g) <= 1 ? 'ark på tastaturet' : 'ARK IKKE PÅ TASTATURET') : (Math.abs(moved) <= 2 ? 'stod i ro' : 'FLYTTET ' + moved + ' px')) + (clipped.length ? ', KUTTET: ' + clipped.join(',') : ''); }, [bdSel, tag]);
   await page.evaluate(async () => { closeTemplateModal(); await new Promise(r => setTimeout(r, 800)); const m = document.getElementById('montor'); if (m) m.value = 'Igor'; cachedPlanOptions = ['U2','U1','1','2','3','4','5','6']; });
   await page.evaluate(() => document.querySelector('.mobile-arbeidstid-btn').click()); await page.waitForTimeout(600);
   // klokke

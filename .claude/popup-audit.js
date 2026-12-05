@@ -32,9 +32,22 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
     const CT = '.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content';
     const vis = el => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
     const lowBtn = sheet => { let best = null; sheet.querySelectorAll('button').forEach(b => { if (!vis(b)) return; const r = b.getBoundingClientRect(); if (!best || r.bottom > best.bottom) best = r; }); return best; };
+    // VINDUER: DIALOG + ARK (06-12-2026): på telefon (html.popup-sheets) står alle vinduer unntatt dialogene
+    // på bunnen (eller rett på tastaturet), full bredde (maks 640); dialogene står midt på.
+    const DIALOGS = ['confirm-modal', 'unsaved-modal', 'input-modal'];
+    const isSheet = sheet => document.documentElement.classList.contains('popup-sheets') && !DIALOGS.includes(sheet.parentElement.id);
     const check = (sheet, tag, issues) => {
       const vv = window.visualViewport; const top = vv.offsetTop, bot = vv.offsetTop + vv.height;
       const s = sheet.getBoundingClientRect(); const b = lowBtn(sheet);
+      if (!s.width) { issues.push('(info) ikke synlig her — ligger inne i en skjult side, testes i flyten'); return; }
+      if (isSheet(sheet)) {
+        const W = window.innerWidth, w = Math.min(W, 640);
+        if (Math.abs(s.bottom - bot) > 1.5) issues.push(tag + ': ARKET står ikke på ' + (bot < window.innerHeight - 50 ? 'tastaturet' : 'bunnen') + ' (bunn ' + Math.round(s.bottom) + ', skal være ' + Math.round(bot) + ')');
+        if (Math.abs(s.width - w) > 1.5 || Math.abs(s.left - (W - w) / 2) > 1.5) issues.push(tag + ': ARKET har feil bredde/plass (' + Math.round(s.left) + '+' + Math.round(s.width) + ')');
+        if (s.top < top + 7) issues.push(tag + ': ARKET går helt til toppen (' + Math.round(s.top) + ')');
+      } else if (document.documentElement.classList.contains('popup-sheets') && bot >= window.innerHeight - 1) {
+        const mid = (s.top + s.bottom) / 2; if (Math.abs(mid - window.innerHeight / 2) > 3) issues.push(tag + ': DIALOGEN står ikke midt på (midt ' + Math.round(mid) + ')');
+      }
       if (s.top < top - 1) issues.push(tag + ': toppen utenfor (' + Math.round(s.top) + ')');
       if (b && (b.bottom > bot + 1 || b.top < top - 1)) {
         let el = null; sheet.querySelectorAll('button').forEach(x => { if (vis(x) && x.getBoundingClientRect().bottom === b.bottom) el = x; });
@@ -76,9 +89,9 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
             // REGEL (29-11-2026): vinduet STÅR I RO når tastaturet åpnes, så lenge det får plass der det står
             // (bruker: «posisjon for popup skal ikke endre seg»). Bunnen aldri nærmere tastaturet enn 6 px.
             { const vvb = window.visualViewport.offsetTop + window.visualViewport.height; const r = sheet.getBoundingClientRect();
-              const g = Math.round(vvb - r.bottom); if (g < 6) issues.push('tastatur i ' + (inp.id || 'felt') + ': bare ' + g + ' px mellom vinduet og tastaturet');
+              const g = Math.round(vvb - r.bottom); if (g < 6 && !isSheet(sheet)) issues.push('tastatur i ' + (inp.id || 'felt') + ': bare ' + g + ' px mellom vinduet og tastaturet');
               const moved = Math.round(r.top - topBefore), fitted = topBefore >= 8 && topBefore + r.height <= vvb - 6;
-              if (Math.abs(moved) > 2 && fitted) issues.push('tastatur i ' + (inp.id || 'felt') + ': vinduet flyttet seg ' + moved + ' px selv om det fikk plass'); }
+              if (Math.abs(moved) > 2 && fitted && !isSheet(sheet)) issues.push('tastatur i ' + (inp.id || 'felt') + ': vinduet flyttet seg ' + moved + ' px selv om det fikk plass'); }
             // KLEMT INNHOLD (29-11-2026): en boks med overflow:hidden som er presset mindre enn innholdet sitt
             // (Arbeidstid: Fredag–Annet ble kuttet bort og kunne ikke nås med tastaturet oppe).
             sheet.querySelectorAll('*').forEach(el => { if (!vis(el) || el.classList.contains('__filler') || el.closest('.__filler')) return; const c = getComputedStyle(el);

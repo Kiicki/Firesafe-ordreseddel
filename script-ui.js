@@ -1739,6 +1739,7 @@ function _rememberMenuTop() {
 function _anchorToMenu(modalId) {
     var m = document.getElementById(modalId), c = m && m.querySelector('.confirm-modal-content');
     var last = _lastMenuTop; _lastMenuTop = null;
+    if (_popupSheetMode()) return;   // telefon: menyen er et ark nederst, spørsmålet en dialog midt på (DIALOG + ARK)
     if (!c || !last || Date.now() - last.at > 600) return;   // ikke åpnet rett fra en meny
     m.classList.add('popup-from-menu');
     c.style.marginTop = '0px';
@@ -6412,6 +6413,128 @@ document.addEventListener('input', function (e) {
 }, true);
 window.aiFixRun = aiFixRun; window.aiFixUndo = aiFixUndo;
 
+// ═══ VINDUER: DIALOG + ARK (06-12-2026) — ÉN regel for alle vinduer (CSS: blokken med samme navn) ═══
+// Bruker 06-12-2026: «popuper er i tilfeldige høyder … det er jo et lotteri … hvordan ville et stort selskap
+// håndtert noe slikt». Før: tre regler som konkurrerte (forhåndsløft for vinduer med felt, topp-forankring
+// etter høyeste tilstand, sentrering) → hvert vindu fikk sin egen topp. Nå, som Android/iPhone:
+//  • DIALOG = små spørsmål/meldinger (_DIALOG_IDS): midt på skjermen, flyttes bare opp hvis tastaturet dekker.
+//  • ARK = alle andre vinduer på telefon (html.popup-sheets): står på bunnen, full bredde, håndtak, glir opp,
+//    dras ned / trykk på mørk flate / tilbake lukker. Tastatur oppe: bunnen rett på tastaturet (_popupKbdSync).
+//  • Nettbrett/PC: alle vinduer er dialoger midt på skjermen (topp-forankring/«samme topp» gjelder bare der).
+var _DIALOG_IDS = { 'confirm-modal': 1, 'unsaved-modal': 1, 'input-modal': 1 };
+var _SHEET_BD_SEL = '.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop';
+var _SHEET_CT_SEL = '.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content';
+function _popupSheetMode() { return document.documentElement.classList.contains('popup-sheets'); }
+function _isPopupSheet(bd) { return !!bd && _popupSheetMode() && !_DIALOG_IDS[bd.id]; }
+window._isPopupSheet = _isPopupSheet;
+// Åpne-animasjon: bare når vinduet faktisk ÅPNES (klassen .active legges til) — ikke når det kommer tilbake
+// fra under et undervindu (POPUP-STABEL bruker visibility, «--hidden»-vinduer display:none → ville spilt av igjen).
+(function () {
+    function anyOtherOpen(bd) {
+        return Array.prototype.some.call(document.querySelectorAll(_SHEET_BD_SEL + ', .picker-overlay'), function (el) {
+            if (el === bd || !el.classList.contains('active') || /--hidden\b/.test(el.className)) return false;
+            if (el.classList.contains('picker-overlay') && !el.classList.contains('popup-behind-page')) return false;   // side, ikke vindu
+            return getComputedStyle(el).display !== 'none';
+        });
+    }
+    function play(el, cls) {
+        el.classList.remove(cls);
+        void el.offsetWidth;
+        el.classList.add(cls);
+        var done = function (e) { if (e && e.target !== el) return; el.classList.remove(cls); el.removeEventListener('animationend', done); };
+        el.addEventListener('animationend', done);
+        setTimeout(done, 400);
+    }
+    var mo = new MutationObserver(function (muts) {
+        muts.forEach(function (m) {
+            var bd = m.target;
+            if (!bd.matches || !bd.matches(_SHEET_BD_SEL) || !bd.classList.contains('active')) return;
+            if (/(^|\s)active(\s|$)/.test(m.oldValue || '')) return;          // var allerede åpent
+            var c = bd.querySelector(':scope > :is(' + _SHEET_CT_SEL + ')');
+            if (!c) return;
+            play(c, _isPopupSheet(bd) ? 'sheet-enter' : 'popup-fade-enter');
+            if (!anyOtherOpen(bd)) play(bd, 'popup-scrim-enter');              // mørk flate tones inn (bare første vindu)
+        });
+    });
+    function start() { mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true }); }
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+})();
+// ── DRA ARKET NED FOR Å LUKKE (telefon) ──
+// Fra håndtaket/tittelen (øverste 48 px av arket, ikke fra felt). Langt nok ned (30 % av arket, maks 120 px)
+// eller et raskt sveip = lukk som et trykk på den mørke flaten (vinduets egen handler — ulagret-varsel o.l.
+// gjelder). Lukkes det ikke (varsel / vinduet lukkes ikke ved trykk utenfor), glir det tilbake.
+// touchmove-lytteren legges bare på mens et drag kan starte, så rulling ellers aldri venter på oss.
+(function () {
+    var drag = null;
+    function onMove(e) {
+        if (!drag || !e.touches.length) return;
+        var dy = e.touches[0].clientY - drag.y0, dx = e.touches[0].clientX - drag.x0;
+        if (!drag.on) {
+            if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { stop(); return; }   // sideveis (faner, hjul)
+            if (dy < -8) { stop(); return; }
+            if (dy < 8) return;
+            drag.on = true;
+            drag.t0 = Date.now();   // fart regnes fra der draget faktisk starter
+            drag.trV = drag.sheet.style.getPropertyValue('transition');
+            drag.trP = drag.sheet.style.getPropertyPriority('transition');
+            drag.sheet.style.setProperty('transition', 'none', 'important');
+            drag.y0 += 8;
+            dy -= 8;
+        }
+        e.preventDefault();
+        drag.dy = Math.max(0, dy);
+        drag.sheet.style.setProperty('translate', '0 ' + Math.round(drag.dy) + 'px');
+    }
+    function restoreTr(d) {
+        if (d.trV) d.sheet.style.setProperty('transition', d.trV, d.trP); else d.sheet.style.removeProperty('transition');
+    }
+    function glide(d, to, after) {
+        d.sheet.style.setProperty('transition', 'translate 0.2s ' + (to ? 'ease-in' : 'ease-out'), 'important');
+        d.sheet.style.setProperty('translate', '0 ' + to + 'px');
+        setTimeout(after, 200);
+    }
+    function stop() {
+        document.removeEventListener('touchmove', onMove, { capture: true, passive: false });
+        drag = null;
+    }
+    function onEnd() {
+        var d = drag;
+        stop();
+        if (!d || !d.on) return;
+        var ms = Math.max(1, Date.now() - d.t0);
+        var close = d.dy > Math.min(120, d.sheet.offsetHeight * 0.3) || (d.dy > 30 && d.dy / ms > 0.5);
+        if (!close) { glide(d, 0, function () { d.sheet.style.removeProperty('translate'); restoreTr(d); }); return; }
+        glide(d, d.sheet.offsetHeight + 20, function () {
+            if (d.bd) _popupCloseTop(d.bd); else if (typeof closeMatTypeDropdown === 'function') closeMatTypeDropdown();
+            var stillOpen = d.bd ? d.bd.classList.contains('active') : d.sheet.classList.contains('visible');
+            if (stillOpen) { glide(d, 0, function () { d.sheet.style.removeProperty('translate'); restoreTr(d); }); return; }
+            // Lukket: neste åpning starter fra null (uten overgang, så det ikke glir tilbake mens det er skjult).
+            d.sheet.style.setProperty('transition', 'none', 'important');
+            d.sheet.style.removeProperty('translate');
+            void d.sheet.offsetHeight;
+            restoreTr(d);
+        });
+    }
+    document.addEventListener('touchstart', function (e) {
+        if (drag || !_popupSheetMode() || e.touches.length !== 1) return;
+        var t = e.target;
+        if (!t || !t.closest || t.closest('input, textarea, select, [contenteditable="true"]')) return;
+        var sheet = t.closest(_SHEET_CT_SEL + ', .mat-type-dropdown');
+        if (!sheet) return;
+        var bd = null;
+        if (!sheet.classList.contains('mat-type-dropdown')) {
+            bd = sheet.parentElement;
+            if (!bd || !bd.matches(_SHEET_BD_SEL) || !bd.classList.contains('active') || !_isPopupSheet(bd)) return;
+        }
+        var r = sheet.getBoundingClientRect(), y = e.touches[0].clientY;
+        if (y - r.top > 48 || sheet.scrollTop > 0) return;
+        drag = { sheet: sheet, bd: bd, y0: y, x0: e.touches[0].clientX, t0: Date.now(), on: false, dy: 0 };
+        document.addEventListener('touchmove', onMove, { capture: true, passive: false });
+    }, { capture: true, passive: true });
+    document.addEventListener('touchend', onEnd, true);
+    document.addEventListener('touchcancel', onEnd, true);
+})();
+
 // ── POPUP-STABEL: bare den ØVERSTE popupen vises (bruker 26-11-2026) ──
 // Sider som dekker hele skjermen (materialvelgeren) skjules ALDRI — bare popuper MELLOM siden og
 // den øverste popupen (se isPage under).
@@ -6505,7 +6628,9 @@ function _popupStackSync() {
     all.forEach(function (el) {
         if (el.classList.contains('popup-behind-page') && !open.some(function (o) { return o.el === el; })) el.classList.remove('popup-behind-page');
     });
-    _popupStackAlign(top ? top.el : null, isPage);
+    // «Samme topp»/«samme størrelse som forelderen» gjelder bare dialoger på nettbrett/PC — på telefon står
+    // alle ark på bunnen (VINDUER: DIALOG + ARK).
+    if (!_popupSheetMode()) _popupStackAlign(top ? top.el : null, isPage);
     _popupHistorySync(open.length ? open.reduce(function (t, o) { return !t || above(o, t) ? o : t; }, null).el : null);
 }
 
@@ -6655,10 +6780,8 @@ function _popupStackAlign(topEl, isPage) {
             topEl._stackTop = Math.round(prev.top);
             topEl._stackAnchored = true;
             var c = sheetOf(topEl);
-            if (c) { c._preLift = 0; c.style.removeProperty('transform'); }   // ikke løft — samme topp som forrige
             _applyPopupTopAnchor(topEl.id, 0);
             if (prev.bottom > 0) _popupStackFill(topEl, prev.bottom);
-            if (c && window._popupPreLiftNow) window._popupPreLiftNow(c);   // får det ikke plass over tastaturet → løft nå
         }
     }
     var sh = sheetOf(topEl);
@@ -12920,6 +13043,7 @@ document.addEventListener('DOMContentLoaded', function() {
         content.style.removeProperty('left');
         content.style.removeProperty('right');
         content.style.removeProperty('top');
+        content.style.removeProperty('bottom');
         content.style.removeProperty('transform');
         content.style.removeProperty('max-height');
         content.style.removeProperty('overflow-y');
@@ -12937,101 +13061,8 @@ document.addEventListener('DOMContentLoaded', function() {
         content._kbdSavedMinHeight = null;
     }
 
-    // --- Lært tastaturhøyde (pr. orientering) ---
-    // Lagres lokalt når tastaturet har stått stille i 300ms (ferdig animert).
-    // Enhets-måling (ikke brukerdata) → kun localStorage, ingen Firebase-sync:
-    // tastaturhøyden er forskjellig på telefon og nettbrett, og skal ikke deles.
-    var _KBD_H_KEY = 'firesafe_kbd_height';
-    var _kbdLearnTimer = null;
-    function _kbdOrientKey() { return (window.innerWidth > window.innerHeight) ? 'l' : 'p'; }
-    function _popupKbdLearnHeight(h) {
-        clearTimeout(_kbdLearnTimer);
-        _kbdLearnTimer = setTimeout(function() {
-            var d = safeParseJSON(_KBD_H_KEY, {}) || {};
-            d[_kbdOrientKey()] = Math.round(h);
-            safeSetItem(_KBD_H_KEY, JSON.stringify(d));
-        }, 300);
-    }
-    function _popupKbdLearnedHeight() {
-        var d = safeParseJSON(_KBD_H_KEY, null);
-        return (d && d[_kbdOrientKey()]) || 0;
-    }
-
-    // --- Forhåndsløft: popuper med tekstfelt åpnes der de får plass over tastaturet ---
-    // Apple-prinsipp: popupen skal IKKE hoppe når man trykker i et felt. En popup
-    // med tekstfelt plasseres derfor allerede ved åpning slik at bunnen havner over
-    // (lært) tastaturhøyde — da står den helt i ro når tastaturet kommer. Får den
-    // plass uansett (liten popup / stor skjerm) løftes den ikke. Beregnes ÉN gang
-    // pr. åpning (toppen skal stå fast mens popupen er åpen), og bare på
-    // berøringsenheter (PC har ikke skjermtastatur). Ukjent tastaturhøyde (første
-    // gang på enheten) → ingen løft; første tastatur flytter da popupen minimalt.
-    function _popupComputePreLift(content) {
-        content._preLift = 0;
-        if (!IS_TOUCH_DEVICE || content._kbdStyled) return;
-        // Også vinduer åpnet fra et annet vindu (samme topp som forelderen): får de IKKE plass over
-        // tastaturet der, løftes de akkurat nok allerede ved åpning — så tastaturet aldri flytter dem
-        // (29-11-2026, bruker: «posisjon for popup skal ikke endre seg» når tastaturet åpnes).
-        var hasField = false;
-        content.querySelectorAll('input, textarea, [contenteditable="true"]').forEach(function(f) {
-            if (!hasField && isKeyboardOpeningElement(f) && !f.disabled && !f.readOnly && f.offsetParent !== null) hasField = true;
-        });
-        if (!hasField) return;
-        // ÉN PLASS FOR VINDUER MED FELT (29-11-2026, bruker: «er det en spesiell grunn til at timebok klokke
-        // popup sitter lavere enn ordreseddel? … sa jeg ikke at det skulle være konsistent»): vinduet står
-        // ALLTID der det skal stå med tastaturet oppe — bunnen 12 px over tastaturet — uansett side og om det
-        // åpnes fra et annet vindu. Da er samme vindu på samme plass overalt, og tastaturet flytter det aldri.
-        // Ukjent tastaturhøyde (ny enhet, DevTools): anslag 42 % av skjermhøyden (typisk Android-tastatur).
-        var kh = _popupKbdLearnedHeight() || Math.round((window.innerHeight || 0) * 0.42);
-        if (!kh) return;
-        // Mål uten et løft som allerede er satt (kan kalles flere ganger pr. åpning).
-        // Plassering UTEN transform (eget løft OG åpne-animasjonen, som ellers ga feil mål midt i
-        // animasjonen): offsetTop i forhold til bakgrunnen + bakgrunnens plass på skjermen.
-        var _par = content.offsetParent;
-        var _pt = _par ? _par.getBoundingClientRect().top : 0;
-        var _top = _pt + content.offsetTop, _h = content.offsetHeight;
-        var r = { top: _top, bottom: _top + _h, height: _h };
-        content._preLiftH = Math.round(_h);
-        content._preLiftT = Math.round(_top);
-        var visBottom = (window.innerHeight || 0) - kh - 12;   // 12 = mBot i _popupKbdSync
-        // Topp-forankret vindu (innhold som åpnes/lukkes, f.eks. produktvelgeren): plasser etter den
-        // HØYESTE tilstanden, så toppen står i ro når innholdet krymper/vokser (04-12-2026: toppen
-        // hoppet 13 px når et produkt ble åpnet og lukket). Bunnen er da fortsatt over tastaturet.
-        var _bdp = content.closest('.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop');
-        var _tallH = (_bdp && _bdp.id && typeof _pendingTopAnchors !== 'undefined' && _pendingTopAnchors[_bdp.id]) || 0;
-        var target = Math.max(8, visBottom - Math.max(r.height, _tallH));   // 8 = mTop; høyere vindu → toppen øverst
-        content._preLift = Math.round(r.top - target);          // + = opp, − = ned (stod for høyt)
-    }
-    function _popupApplyPreLift(content) {
-        if (content._kbdStyled) return;
-        // Innholdet ble ferdig tegnet ETTER målingen (lista fylt, rader lagt til): mål på nytt, så
-        // løftet passer den faktiske høyden — ellers flyttet tastaturet vinduet resten av veien.
-        var _op = content.offsetParent, _curT = Math.round((_op ? _op.getBoundingClientRect().top : 0) + content.offsetTop);
-        if (content._preLiftH != null && content.offsetHeight && !content._preLiftRe
-            && (Math.abs(content.offsetHeight - content._preLiftH) > 2 || Math.abs(_curT - content._preLiftT) > 2)) {
-            content._preLiftRe = true;
-            _popupComputePreLift(content);
-            content._preLiftRe = false;
-        }
-        // Løftet regnes ut ÉN gang ved åpning, mens vinduet kan være lite. Vokser innholdet
-        // etterpå (lista lastes, ny dimensjon/rad), ville det gamle løftet dyttet toppen over
-        // skjermkanten (funnet med nettleser-test 27-11-2026). Klem: toppen minst 8 px ned.
-        if (content._preLift !== 0 && content._preLiftApplied) {
-            var _pp = content.offsetParent;   // plass uten transform/animasjon (se _popupComputePreLift)
-            var rt = (_pp ? _pp.getBoundingClientRect().top : 0) + content.offsetTop - content._preLift;
-            if (rt < 8) content._preLift = Math.round(content._preLift - (8 - rt));
-        }
-        if (content._preLift !== 0) {
-            content.style.setProperty('transition', 'none');
-            content.style.setProperty('transform', 'translateY(' + (-content._preLift) + 'px)');
-            content._preLiftApplied = true;
-        } else if (content._preLiftApplied) {
-            content.style.removeProperty('transform');
-            content.style.removeProperty('transition');
-            content._preLiftApplied = false;
-        }
-    }
-
-    window._popupPreLiftNow = function (c) { if (c) { _popupComputePreLift(c); _popupApplyPreLift(c); } };
+    // (Forhåndsløft + lært tastaturhøyde fjernet 06-12-2026 — VINDUER: DIALOG + ARK: ark står på bunnen og
+    // følger tastaturet, dialoger står midt på og flyttes bare opp hvis tastaturet ellers dekker dem.)
     function _popupKbdSync() {
         var vv = window.visualViewport;
         var innerH = window.innerHeight || 0;
@@ -13043,8 +13074,6 @@ document.addEventListener('DOMContentLoaded', function() {
         // dette kravet ble en tastatur-LUKKE-animasjon (feltet har mistet fokus,
         // vv er fortsatt kort) lest som «åpent» idet en popup åpnes.
         var kbdOpen = kbdGap > 100 && isKeyboardOpeningElement(document.activeElement);
-        if (kbdOpen) _popupKbdLearnHeight(kbdGap);
-        else clearTimeout(_kbdLearnTimer);   // lukke-animasjon skal ikke læres
         document.querySelectorAll(POPUP_BACKDROP_SELECTOR).forEach(function(bd) {
             var content = bd.querySelector(POPUP_CONTENT_SELECTOR);
             if (!content) return;
@@ -13060,8 +13089,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     content._kbdSavedMinHeight = content.style.minHeight;
                     content.style.removeProperty('translate');   // avbryt ev. glidning tilbake
                     content._kbdStyled = true;
-                    content._preLiftApplied = false;
                 }
+                // ARK (telefon): bunnen står rett på tastaturet, toppen minst 8 px ned — innholdet ruller,
+                // knappene står fast nederst (samme ruller-/fyll-regler som under). Glir opp sammen med tastaturet.
+                var _sheet = _isPopupSheet(bd);
                 // Plasser popupen direkte i den synlige visualViewporten.
                 // position:fixed er forankret til layout-viewporten; vv.offsetTop
                 // gir toppen av det synlige området. ALLE properties settes med
@@ -13076,16 +13107,37 @@ document.addEventListener('DOMContentLoaded', function() {
                 // med). 12px klarerer accessory-baren uten å la for mye av
                 // skjemaet bak vises gjennom gapet.
                 var mTop = 8;
-                var mBot = 12;
+                var mBot = _sheet ? 0 : 12;
+                var avail = vv.height - mTop - mBot;
+                if (_sheet) {
+                    var _kbBottom = Math.max(0, Math.round(innerH - vv.offsetTop - vv.height));
+                    if (content._kbdTopOff == null) {
+                        // Første tastatur-sync: start på bunnen (der arket står), så det glir opp med tastaturet.
+                        content.style.setProperty('transition', 'none', 'important');
+                        content.style.setProperty('position', 'fixed', 'important');
+                        content.style.setProperty('bottom', '0px', 'important');
+                        void content.offsetHeight;
+                    }
+                    content.style.setProperty('position', 'fixed', 'important');
+                    content.style.setProperty('left', '0', 'important');
+                    content.style.setProperty('right', '0', 'important');
+                    content.style.setProperty('top', 'auto', 'important');
+                    content.style.setProperty('margin', '0 auto', 'important');
+                    content.style.setProperty('max-height', avail + 'px', 'important');
+                    content.style.setProperty('min-height', '0', 'important');
+                    content.style.setProperty('transition', 'bottom 0.2s ease-out', 'important');
+                    content.style.setProperty('bottom', _kbBottom + 'px', 'important');
+                    content._kbdTopOff = 0;
+                } else {
                 content.style.setProperty('transition', 'none', 'important');
                 content.style.setProperty('position', 'fixed', 'important');
                 content.style.setProperty('left', '50%', 'important');
                 content.style.setProperty('right', 'auto', 'important');
                 content.style.setProperty('transform', 'translateX(-50%)', 'important');
-                var avail = vv.height - mTop - mBot;
                 content.style.setProperty('max-height', avail + 'px', 'important');
                 content.style.setProperty('min-height', '0', 'important');
                 content.style.setProperty('margin', '0', 'important');
+                }
                 // Verktøy som skal STÅ IGJEN mens man skriver, men kan bli lavere (klokkehjulene,
                 // data-kbd-shrink): krymp til så mange hele rader (oddetall, min. 3) som får plass over
                 // tastaturet — knappene står fast under. (Bruker 28-11-2026: å skjule hele klokka var
@@ -13095,7 +13147,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 content.classList.add('popup-kbd');   // CSS: lister i vinduet beholder en brukbar høyde
                 // Får vinduet plass der det står (uten å krympe noe), blir det stående. Ellers flyttes det
                 // opp (regelen under), og hjulene får hele plassen over tastaturet (min. 3 rader).
-                if (content._kbdTopOff == null) {
+                if (content._kbdTopOff == null && !_sheet) {
                     var _ro = Math.round((content._kbdRestTop || 0) - vv.offsetTop);
                     content._kbdFitsHere = _ro >= mTop && _ro + content.scrollHeight <= mTop + avail + 1;
                 }
@@ -13129,7 +13181,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 // presset til nesten ingenting. Resten av vinduet (Plate, tittel) er rulleinnhold.
                 // Får vinduet plass uten å rulle (store skjermer): lista vokser så vinduet slutter 12 px over
                 // tastaturet — ikke et tomrom (samme regel som hjulene).
-                if (!_scroll) content.querySelectorAll('[data-kbd-fill]').forEach(function (fl) {
+                // (Ark: høyden følger innholdet — lista strekkes ikke for å fylle opp mot toppen.)
+                if (!_scroll && !_sheet) content.querySelectorAll('[data-kbd-fill]').forEach(function (fl) {
                     var extra = Math.floor((vv.offsetTop + mTop + avail) - content.getBoundingClientRect().bottom);
                     if (extra > 2) fl.style.setProperty('height', (fl.offsetHeight + extra) + 'px', 'important');
                 });
@@ -13160,17 +13213,17 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                 }
                 content.style.setProperty('z-index', '101', 'important');
+                if (_sheet) return;   // ark: plassert over (bunnen på tastaturet)
                 // Vertikal plass — ÉN regel i hele appen (28-11-2026, bruker: «jeg forventer at
                 // gapene over tastatur er like på alle sider»): med tastaturet oppe står BUNNEN av
                 // vinduet alltid mBot (12 px) over tastaturet, uansett vinduets høyde. Før: vinduet
                 // ble stående der det var og flyttet seg bare opp ved behov → høye vinduer fikk 12 px,
                 // korte (f.eks. «Legg til montør» åpnet fra Arbeidstid) et tilfeldig gap på 50–70 px.
-                // Flyttingen glir (top-overgang 180 ms) i stedet for å hoppe. Vinduer med felt er
-                // allerede forhåndsløftet til akkurat denne posisjonen ved åpning (_popupComputePreLift).
+                // Flyttingen glir (top-overgang 180 ms) i stedet for å hoppe.
                 // VINDUET STÅR I RO (29-11-2026, bruker: «posisjon for popup skal ikke endre seg» — bare
                 // tastaturet skal bevege seg). Får det plass over tastaturet der det står, blir det stående.
                 // Bare et vindu som ellers ville blitt dekket, flyttes opp (bunnen 12 px over tastaturet).
-                // Vinduer med felt er normalt allerede forhåndsløftet til en plass som passer (_popupComputePreLift).
+                // (Gjelder dialoger, og alle vinduer på nettbrett/PC — ark på telefon er plassert over.)
                 var h = Math.min(content.offsetHeight, avail);
                 var restOff = Math.round((content._kbdRestTop || 0) - vv.offsetTop);
                 var off = (content._kbdFitsHere && restOff >= mTop && restOff + h <= mTop + avail) ? restOff
@@ -13188,9 +13241,7 @@ document.addEventListener('DOMContentLoaded', function() {
             } else {
                 // Popup lukket ELLER tastatur lukket → tilbake til hvile-posisjonen
                 // (CSS-sentrering / topp-forankring + evt. forhåndsløft).
-                if (!bd.classList.contains('active')) content._preLift = 0;
                 _popupKbdClearContent(content);
-                _popupApplyPreLift(content);
                 // Bunnen skal aldri havne utenfor skjermen (se _fitPopupTopAnchor).
                 if (bd.classList.contains('active') && typeof _fitPopupTopAnchor === 'function') _fitPopupTopAnchor(bd);
                 _popupKbdGlideBack(bd, content);
@@ -13263,30 +13314,22 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
             if (!relevant) return;
-            // Nyåpnede popuper: beregn forhåndsløft i neste frame (etter at
-            // åpne-koden har fylt innhold og evt. topp-forankret) — før paint.
+            // Nyåpnede popuper (se under om tastatur for felt utenfor vinduet).
             muts.forEach(function(m) {
                 var bd = m.target;
                 if (!bd || bd.nodeType !== 1 || !bd.matches || !bd.matches(POPUP_BACKDROP_SELECTOR)) return;
                 var c = bd.querySelector(POPUP_CONTENT_SELECTOR);
                 if (!c) return;
-                if (bd.classList.contains('active') && !c._preLiftOpen) {
-                    c._preLiftOpen = true;
+                if (bd.classList.contains('active') && !c._openSeen) {
+                    c._openSeen = true;
                     // Nytt vindu åpnet mens et felt UTENFOR det har fokus (f.eks. «Fireprotect 20mm»
                     // trykket mens et felt i Isolasjon-vinduet var aktivt): feltet er nå skjult/dekket,
                     // så tastaturet hører ikke til noe man ser → lukk det. Ellers åpnet vinduet seg
                     // krympet over et tastatur ingen brukte (opphavet til feilen 27-11-2026).
                     var ae = document.activeElement;
                     if (ae && ae !== document.body && !bd.contains(ae) && isKeyboardOpeningElement(ae) && ae.blur) ae.blur();
-                    requestAnimationFrame(function() {
-                        if (!bd.classList.contains('active')) return;
-                        _popupComputePreLift(c);
-                        _popupApplyPreLift(c);
-                    });
                 } else if (!bd.classList.contains('active')) {
-                    c._preLiftOpen = false;
-                    c._preLift = 0;
-                    _popupApplyPreLift(c);
+                    c._openSeen = false;
                 }
             });
             if (_popupKbdAnyActive()) {
@@ -21239,6 +21282,7 @@ function _applyPopupTopAnchor(popupId, tallestH) {
     // Åpnet fra et annet vindu (POPUP-STABEL): toppen = forrige vindus topp — den vinner over
     // vinduets egen forankring, ellers hoppet det ved neste _applyPopupTopAnchor (se _popupStackSync).
     if (p && p._stackTop > 0) tallestH = (window.innerHeight || 800) - 2 * p._stackTop;
+    if (_isPopupSheet(p)) return;   // telefon: ark står på bunnen (VINDUER: DIALOG + ARK)
     if (tallestH > 0) _pendingTopAnchors[popupId] = tallestH;
     if (!p || !p.classList.contains('active')) return;
     var sheet = p.querySelector(_POPUP_ANCHOR_SHEET);
@@ -21290,7 +21334,7 @@ function _reconcileTopAnchorsForKeyboard(keyboardOpen) {
     if (keyboardOpen) return;
     Object.keys(_pendingTopAnchors).forEach(function(popupId) {
         var p = document.getElementById(popupId);
-        if (!p || !p.classList.contains('active')) return;
+        if (!p || !p.classList.contains('active') || _isPopupSheet(p)) return;
         var sheet = p.querySelector(_POPUP_ANCHOR_SHEET);
         if (!sheet) return;
         var vh = window.innerHeight || 800;
@@ -21314,7 +21358,7 @@ window._reconcileTopAnchorsForKeyboard = _reconcileTopAnchorsForKeyboard;
 // regnes toppen ut fra den høyeste av husket høyde og FAKTISK høyde nå, og bunnen klemmes
 // innenfor skjermen. Riktig målte vinduer endres ikke (toppen står fast som før).
 function _fitPopupTopAnchor(p) {
-    if (!p || !p.classList.contains('active') || !p.classList.contains('popup-top-anchored')) return;
+    if (!p || !p.classList.contains('active') || !p.classList.contains('popup-top-anchored') || _isPopupSheet(p)) return;
     var sheet = p.querySelector(_POPUP_ANCHOR_SHEET);
     if (!sheet || sheet._kbdStyled) return;          // tastaturet eier posisjonen nå
     var h = sheet.offsetHeight;
@@ -22898,7 +22942,7 @@ function openSpecMultiPopup(baseName, matType, callback, prefillEntries) {
     // Toppen står i ro når Esker/Løpemeter legges til eller fjernes (popup-konvensjonen, «jeg hater popuper
     // som hopper»): forankres der vinduet med ALLE delene ville stått, så boksen vokser/krymper nedenfra.
     var _sheet = popup.querySelector('.spec-popup-sheet');
-    if (_sheet) _applyPopupTopAnchor('spec-multi-popup', _specMultiTallestH(_sheet));
+    if (_sheet && !_isPopupSheet(popup)) _applyPopupTopAnchor('spec-multi-popup', _specMultiTallestH(_sheet));
     if (typeof window.applyKeyboardLayout === 'function') window.applyKeyboardLayout();
 }
 // Høyden med alle delene som produktet har, hver med én rad — måles synkront (ingen tegning imellom),
