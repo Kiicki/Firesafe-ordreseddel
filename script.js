@@ -4203,12 +4203,19 @@ function parseMaterialPickerKey(key) {
 // Typen til spec-materialer som grå tekst til høyre (foran pila), som en verdi i telefonens
 // innstillinger. Vises ikke når den er lik navnet (Kabelhylse) eller for isolasjon/festemidler.
 // Mansjett skilles som i Meny › Materialer: «Mansjett · rull» / «Mansjett · fast» (bruker 16-11-2026).
+// Kategorien vises ALLTID på rader som åpner eget vindu — også når navnet er likt kategorien
+// (bruker 05-12-2026: «du vet ingenting om om dette er firesafe hylser eller andre hylser. kategorien
+// skal alltid vises»). Isolasjon og Festemidler viser sin kategori på samme måte.
 function _pickerTypeTag(type, name, baseName) {
-    var key = { mansjett: 'material_type_mansjett', brannpakning: 'material_type_brannpakning', kabelhylse: 'material_type_kabelhylse' }[type];
-    if (!key) return '';
-    var lbl = t(key);
+    var lbl;
+    if (type === 'kappe-isolation') lbl = getMaterialIsolationLabel();
+    else if (type === 'kappe-stift') lbl = getKappeFastenerLabel();
+    else {
+        var key = { mansjett: 'material_type_mansjett', brannpakning: 'material_type_brannpakning', kabelhylse: 'material_type_kabelhylse' }[type];
+        if (!key) return '';
+        lbl = t(key);
+    }
     if (type === 'mansjett') lbl += ' · ' + t(isFixedSizeMaterial(baseName || name) ? 'material_subtype_fast_short' : 'material_subtype_rull_short');
-    if (String(name || '').trim().toLowerCase() === lbl.toLowerCase()) return '';
     return '<span class="picker-mat-type">' + escapeHtml(lbl) + '</span>';
 }
 function openMaterialPicker(btn, onConfirm, _didFetch) {
@@ -5026,7 +5033,7 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                     var _grpKind = _isStiftGroup ? 'stift' : 'iso';
                     html += '<div class="picker-mat-group-header" data-mat-name="' + escapeHtml(group.baseName) + '" data-mat-type="' + _grpType + '">'
                         + '<span class="picker-mat-name">' + escapeHtml(_grpLabel) + '</span>'
-                        + '</div>';
+                        + _pickerTypeTag(_grpType) + '</div>';
                     var _isoDupIcon = duplicateIcon.replace('width="24"', 'width="18"').replace('height="24"', 'height="18"');
                     var _isoDelIcon = '&times;';   // linje i et kort → × (designstandard: søppelkasse = hel ting)
                     _gEntries.forEach(function(e, _i) {
