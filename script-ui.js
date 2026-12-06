@@ -68,7 +68,7 @@ async function _appWriteBlob(blob, name) {
     return path;
 }
 if (_IN_APP) {
-    // Statuslinja oransje som i PWA-en (theme-color). Ligger siden under statuslinja i appen
+    // Statuslinja i sidens grå som i PWA-en (theme-color; var oransje før 06-12-2026). Ligger siden under statuslinja i appen
     // (safe-area-inset-top > 0), ble headerens mørke farge synlig der (22-11-2026). Stripa har
     // høyde 0 når skallet selv holder siden under statuslinja — da gjør den ingenting.
     document.documentElement.classList.add('in-app');
@@ -36024,3 +36024,82 @@ async function docsAiAsk() {
     if (_docsLoc.ai && document.body.classList.contains('docs-modal-open')) _docsRender();
 }
 window.docsAiAsk = docsAiAsk;
+
+// ══ HEADER-KANT + STATUSLINJE (06-12-2026) ══════════════════════════════════════════════════
+// Headeren har samme grå som siden (styles.css, «HEADER = DEL AV SIDEN»). En tynn strek under den
+// (.hdr-edge) vises bare når innholdet er rullet inn under headeren — som iPhone/Android-apper.
+// Generisk for alle sider: «toppen» av en synlig side (.view.active / åpen «Vis») er dens
+// .sticky-header, ellers .modal-header / .preview-overlay-header. Den er rullet når dokumentet,
+// siden selv eller et rulleområde som starter rett under headeren (f.eks. .modal-body) har
+// scrollTop > 0. Rulleområder lenger ned på siden (vannrette faner, lister i kort) teller ikke.
+// Statuslinja: samme grå med mørke ikoner (PWA: theme-color; APK: Filer.statusBar fra APK 1.4 —
+// eldre APK har oransje linje til den er oppdatert). Innloggingen er mørk → mørk linje.
+(function () {
+    var PAGE = '#f2f2f5', LOGIN = '#1a1a2e';
+    function chromeOf(root) {
+        return root.querySelector('.sticky-header') || root.querySelector('.modal-header, .preview-overlay-header');
+    }
+    function rootsNow() {
+        return Array.prototype.slice.call(document.querySelectorAll('.view.active, .preview-overlay.active'));
+    }
+    function scrolled(root, ch) {
+        var cb = ch.getBoundingClientRect().bottom;
+        var se = document.scrollingElement || document.documentElement;
+        if (se && se.scrollTop > 0) return true;
+        if (root.scrollTop > 0) return true;
+        var list = root.querySelectorAll('.modal-body, .preview-scroll');
+        for (var i = 0; i < list.length; i++) {
+            var b = list[i];
+            if (b.scrollTop > 0 && b.clientHeight > 0 && b.getBoundingClientRect().top <= cb + 2) return true;
+        }
+        return false;
+    }
+    var extra = null;
+    function sync() {
+        _raf = 0;
+        rootsNow().forEach(function (root) {
+            var ch = chromeOf(root);
+            if (!ch || !ch.offsetParent && getComputedStyle(ch).position !== 'fixed') return;
+            var on = scrolled(root, ch);
+            // Rulleområdet som utløste hendelsen (annen klasse enn .modal-body), hvis det starter rett under toppen.
+            if (!on && extra && root.contains(extra) && extra.scrollTop > 0 && extra.clientHeight > 0
+                && extra.getBoundingClientRect().top <= ch.getBoundingClientRect().bottom + 2) on = true;
+            if (ch.classList.contains('hdr-edge') !== on) ch.classList.toggle('hdr-edge', on);
+        });
+        extra = null;
+        _statusSync();
+    }
+    var _raf = 0;
+    function schedule() { if (!_raf) _raf = requestAnimationFrame(sync); }
+    document.addEventListener('scroll', function (e) {
+        var tg = e.target;
+        if (tg && tg.nodeType === 1) extra = tg;
+        schedule();
+    }, { capture: true, passive: true });
+    // Sidebytte / «Vis» åpnet → regn ut på nytt (en side som vises igjen kan stå rullet).
+    function watch() {
+        new MutationObserver(function (ms) {
+            for (var i = 0; i < ms.length; i++) {
+                var c = ms[i].target.classList;
+                if (c && (c.contains('view') || c.contains('preview-overlay'))) { schedule(); return; }
+            }
+        }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+        window.addEventListener('resize', schedule);
+        schedule();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
+
+    var _lastBar = '';
+    function _statusSync() {
+        var login = !!document.querySelector('#login-view.active');
+        var color = login ? LOGIN : PAGE;
+        if (color === _lastBar) return;
+        _lastBar = color;
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute('content', color);
+        if (typeof _IN_APP !== 'undefined' && _IN_APP) {
+            try { _appCall('Filer', 'statusBar', { color: color, darkIcons: !login }).catch(function () {}); } catch (e) {}
+        }
+    }
+    window._hdrEdgeSync = schedule;
+})();

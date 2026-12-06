@@ -1348,7 +1348,7 @@ body.servicebil-uttak-mode .servicebil-inntak-only { display: none !important; }
    Når tastatur er åpent overstyrer JS height inline til vv.height — toolbar
    reparentes da inn i .picker-overlay-list. */
 body.servicebil-inntak-mode #picker-overlay.active {
-    top: 108px;   /* header 56 + Inntak/Uttak 52 */
+    top: 108px;   /* header 56 + Inntak/Uttak 52 — regnes ut fra --hdr-gap i «LUFT UNDER HEADEREN» nederst */
     height: calc(100dvh - 108px - var(--toolbar-h, 60px));
 }
 /* I servicebil-inntak-modus brukes header-Lagre som primær-handling.
@@ -14583,9 +14583,9 @@ body.bulk-select-active #saved-new-btn, .header-add-btn--held { visibility: hidd
 /* Tom liste: sentrert grå tekst overalt. */
 .no-saved, .sj-empty, #docs-list .docs-empty { text-align: center; color: var(--text-2); font-size: 14px; padding: 28px 16px; margin: 0; }
 
-/* Android-appen: oransje statuslinje som i PWA-en (script-ui.js, blokken «APP»). Høyde 0 når
+/* Android-appen: statuslinja i sidens grå (06-12-2026, var oransje) (script-ui.js, blokken «APP»). Høyde 0 når
    skallet selv holder siden under statuslinja. */
-#app-statusbar { position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: #E8501A; z-index: 2147483000; pointer-events: none; }
+#app-statusbar { position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: var(--page-bg, #f2f2f5); z-index: 2147483000; pointer-events: none; }
 
 /* ══ SKJEMALISTENE på smal telefon (22-11-2026, brukerens telefon = 354 px) ══
    Bruker: rad 1 ble kuttet med «…» etter datoen og prosjektnavnet brøt til 3. linje.
@@ -15291,3 +15291,76 @@ html.app-booting .view.active { visibility: hidden; }
 .bulk-export-icon.is-blocked,
 .bulk-status-option.is-blocked { opacity: .4; }
 .pv-sign-note { font-size: 13px; color: var(--text-2); white-space: nowrap; }
+
+/* ══ HEADER = DEL AV SIDEN, IKKE EN BLOKK (06-12-2026) ══════════════════════════════════════════
+   Bruker: «det er jo bare en svart klump. det ser ikke moderne ut, eller profesjonelt ut» /
+   «header trenger heller ikke å være en blokk». Headeren har samme grå som siden (--page-bg), mørk
+   tittel 17/600, oransje tilbake-pil og knapper (det eneste som skal synes). Ingen strek når siden
+   står øverst; en tynn strek (.hdr-edge) kommer når innholdet ruller inn under headeren — satt av
+   blokken «HEADER-KANT» i script-ui.js for ALLE sider (generisk, ny side er dekket).
+   Statuslinja (telefonens klokke/batteri) har samme grå med mørke ikoner: theme-color i PWA-en,
+   _appStatusBar i APK-en. Bevisste unntak: innloggingen (mørk merkevare-side) og dokumentviseren
+   (sidene på mørk bakgrunn, som et bildeprogram). Høyde 56 px / tittel 17 px som før (8b). */
+.modal-header,
+.preview-overlay .preview-overlay-header {
+    background: var(--page-bg);
+    color: var(--text);
+}
+#template-modal .sticky-header { background: var(--page-bg); }
+.timebok-header-bar { background: var(--page-bg); border-bottom: none; }
+.sticky-header, .modal-header, .preview-overlay .preview-overlay-header { transition: box-shadow .15s ease; }
+.hdr-edge { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.10); }
+.header-icon-btn, .sj-head-icon { color: var(--text); }
+.header-icon-btn:active { background: rgba(0, 0, 0, 0.06); }
+.header-add-btn { color: #E8501A; }
+.header-icon-btn.active { color: #E8501A; background: rgba(232, 80, 26, 0.12); }
+.preview-overlay .preview-sign-btn.signed { color: var(--text); box-shadow: inset 0 0 0 1px #d4d4da; }
+.preview-overlay .preview-sign-btn.signed:active { background: rgba(0, 0, 0, 0.05); }
+
+/* ══ LUFT UNDER HEADEREN = 8 px PÅ ALLE SIDER (06-12-2026) ══════════════════════════════════════
+   Bruker: «er det bevisst at header ser høyere ut avhengig av hvilken side man ser på?» — headeren var
+   56 px overalt, men luften til første innhold var 8–19 px (lista 8, Servicebil 11, skjemaene 15, Meny 16,
+   Verktøy 19). Med headeren i sidens grå leses header + luft som én flate. Nå: --hdr-gap (8 px; 12 prøvd
+   samme dag — for mye, siden headeren selv har ~19 px grå flate under tittelen) fra
+   headeren til første kort/søkefelt/fanebryter på alle sider. Ny side → første beholder får
+   padding-top: var(--hdr-gap). Timebok-periodestripen hører til headeren og står rett under den. */
+:root { --hdr-gap: 8px; }
+.mobile-form { padding-top: var(--hdr-gap); }                                  /* skjemaene, Sjekklister */
+#settings-modal .modal-body { padding-top: var(--hdr-gap) !important; }       /* Meny + undersidene */
+#saved-modal .modal-search { padding-top: var(--hdr-gap); }                    /* skjemalistene */
+#docs-body { padding-top: var(--hdr-gap); }                                    /* Dokumenter */
+#calculator-modal > .modal-content > .modal-body { padding-top: var(--hdr-gap); }
+#calculator-modal > .modal-content > .modal-body > .calc-section:first-child { margin-top: 0; }
+/* Servicebil: banen i Inntak | Uttak starter --hdr-gap under headeren; høyden = luft + 44, og materialvelgeren
+   i Inntak står rett under (header 56 + bryteren). Med 8 px = de opprinnelige 52 / 108 px. */
+.servicebil-mode-toggle { padding: calc(var(--hdr-gap) + 3px) 18px 8px; height: calc(var(--hdr-gap) + 44px); }
+.servicebil-mode-toggle::before { top: var(--hdr-gap); }
+body.servicebil-inntak-mode #picker-overlay.active { top: calc(100px + var(--hdr-gap)); height: calc(100dvh - 100px - var(--hdr-gap) - var(--toolbar-h, 60px)); }
+
+/* ══ HJEM: LOGOEN I EN TOPP SOM DE ANDRE SIDENE (06-12-2026) ══════════════════════════════════════
+   Bruker: «logo på hjem siden ser ut til å være satt litt for høyt oppe … mindre gap over skråstreken enn
+   under». Før: 4 px over logoen, ~20 px under, toppen 49 px. Nå: toppen = 56 px som headeren på alle sider,
+   logoen (samme størrelse) midt i, «Beta» på samme midtlinje helt til høyre (15 px, der headerknappene står),
+   og første innhold --hdr-gap under — Hjem begynner på samme høyde som de andre sidene. */
+#template-modal .template-home-wrapper { padding: 0 15px; }
+/* Oransje strek under logoen (bruker 06-12-2026: «jeg synest faktisk den så veldig fin ut» — fjernet samme dag
+   med de mørke headerne, lagt tilbake): toppen = 56 px som headeren på de andre sidene, streken (2 px, innenfor
+   15 px sidemarg som kortene) er bunnen av den, og logoen står MIDT MELLOM toppkanten og streken (bruker: «streken
+   har mindre gap over enn under»). Første innhold --hdr-gap under streken = 64 px som de andre sidene.
+   «Beta» på logoens midtlinje. Grå kant-strek ved rulling er av her (streken markerer allerede bunnen). */
+#template-modal .mobile-form-header {
+    height: 56px; margin: 0; padding: 0; box-sizing: border-box; border-bottom: 2px solid #E8501A;
+    display: flex; align-items: center; justify-content: center;
+}
+/* Optisk midt: i piksler var lufta lik (13/13 px), men bokstavene er tunge øverst og skråstreken smalner av
+   nederst, så det så ut som mindre luft over (bruker 06-12-2026). 2 px ned (tegningen står i tillegg 0,5 px
+   lavt i boksen) → ~15 px over, ~11 px fra spissen til streken. */
+#template-modal .mobile-form-header .firesafe-logo { margin: 0; transform: translateY(1.5px); }
+/* «Beta» står rett over streken (bruker 06-12-2026: «for høyt»), helt til høyre. */
+#template-modal .beta-label { top: auto; bottom: 4px; transform: none; line-height: 1; }
+#template-modal .modal-body { padding-top: var(--hdr-gap); }
+#template-modal .sticky-header.hdr-edge { box-shadow: none; }
+/* Første innhold på Hjem står --hdr-gap under toppen: banneret (når det vises) eller «SKJEMAER»-tittelen
+   (som ellers har 22 px marg over seg). Luften mellom banneret og «SKJEMAER» (22 px) ligger nå under banneret. */
+#template-modal .modal-body > .home-inbox { margin: 0 0 22px; }
+#template-modal .modal-body > div.home-forms:first-of-type > .mobile-section-title:first-child { margin-top: 0; }
