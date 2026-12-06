@@ -185,11 +185,38 @@ Felles registre (prosjekter, materialer, isolasjon, festemidler, personer) eies 
 
 Appen brukes mye på mobil og nettbrett. Når brukeren tapper på et input-felt åpnes skjermtastaturet. **Test alltid både uten og med tastatur åpent** før du erklærer en UI-endring som ferdig.
 
+### 0. GJELDENDE: ÉN TASTATURMÅLING SOM ALT FØLGER (06-12-2026)
+
+Bruker 06-12-2026: «jeg vil ha dette feilfritt … slik at jeg ikke lenger trenger å tenke på tastatur problemer … vi skal åpne og lukke tastatur flere ganger i samme skjema».
+- **Android-PWA-en: tastaturet legger seg OVER siden.** Appen slår selv på `navigator.virtualKeyboard.overlaysContent` på sidene. Da krymper visualViewport IKKE, og den eneste målingen er `boundingRect` + `geometrychange`. I vinduer slås det av (`_popupKbdActivate`), og da krymper visualViewport (som på iPhone). Før 06-12 gjettet sidene tastaturet ut fra fokus. Kommentarene sa «viewport krymper ikke i PWA», men det var appens egen innstilling. Det ga tre feil:
+  - tilbake-sveip (feltet beholder fokus) → verktøylinja ble borte, og et stort tomrom lå igjen mellom «Vis/Last ned/Del» og verktøylinja;
+  - samme felt trykket igjen → siden ble ikke flyttet;
+  - annet felt etter lukking → siden ble ikke flyttet.
+- **`_kbdHeight()` / `_kbdVisibleBottom()` / `_getKeyboardTop()` (script-ui.js, blokken «TASTATUR — ÉN MÅLING»)** er den eneste målingen for sider. Den bruker VK-rektangelet i overlay-modus, ellers visualViewport, ellers innerHeight. Tastaturet regnes som oppe = målt OG tekstfelt i fokus (`updateKeyboardState`):
+  - Blur → lukket med en gang.
+  - Tastaturet skjult mens feltet har fokus → lukket etter 150 ms.
+  - Fokus brukes bare som reserve før noen måling har sett tastaturet på enheten (`_kbdMeasured`).
+- **`geometrychange` og `visualViewport.resize` kjører ALLTID `scheduleKeyboardTargetVisibilityCheck`.** Ellers blir det ingen flytting når tastaturet åpnes igjen uten ny fokus-hendelse.
+- **Skjema-skriving (`body.kbd-editing` + `body.keyboard-focus` + `.toolbar--keyboard-form`) slås ALLTID av/på sammen** (`_typingClasses`), og bare fra `applyKeyboardLayout`:
+  - på = tastaturet målt oppe + skjemafelt i fokus;
+  - etter blur står den til tastaturet faktisk er nede.
+  - Den skal aldri styres fra focusin/focusout. Før 06-12 fantes to klasser med hver sin styring → blink av skjematoppen på iPhone, og «første gang i økten» oppførte seg annerledes.
+- **Feltet holdes synlig — én regel** (`ensureKeyboardTargetVisible`): siden flyttes bare når feltet ellers står nærmere enn `KBD_GAP + KBD_PEEK` (12 + 48 px) over tastaturet, og da står det nøyaktig der.
+  - Gjelder alle sider: før var det 74–89 px i ordreseddelen og 4 px i Kappe/Sjekkliste, og Beskrivelse ble løftet 576 px.
+  - Toppen av feltet havner aldri under headeren (56 px).
+  - Et tekstområde som er høyere enn plassen → markøren følges.
+  - Når tastaturet åpnes, GLIR siden (0,26 s, `_kbdScrollBy`, avbrytes når fingeren rører skjermen). Nye linjer mens du skriver flyttes straks.
+  - `_autoResizeMerknadAndScroll`/`_ensureTextareaBottomVisible` (script.js) ruller bare når tastaturet er nede (PC).
+- **Tastaturet går ned → innholdet glir** (`_kbdGlideView`, translate 0,24 s) i stedet for å hoppe når luften under forsvinner. Gjelder ikke når et vindu er åpent.
+- **Luft under et rulleområde fjernes når området ikke lenger går bak tastaturet ELLER ikke lenger er et rulleområde** (`_kbdSpacerRecheck`). Alt fjernes når tastaturet er nede.
+- **Helskjerms-sider og -overlays krympes / får luft etter MÅLT tastaturhøyde** (ikke `vv.height`, som er full høyde når tastaturet legger seg over siden).
+- **Test: `.claude/kbd-scroll-audit.js`** — runder med nytt trykk / tilbake-sveip / samme felt igjen / felt→felt / trykk utenfor / høyere tastatur, på alle skjemaer og Meny-sider. Kjør `MODE=vk` (Android) og `MODE=vv` (iPhone) ved 354×790 og `W=320 H=568 KB=260`, og få 0 funn før du sier ferdig på tastatur-endringer. De eldre testene (popup-audit, page-kbd, toolbar-kbd) emulerer en krympende visualViewport (= iPhone / Android i vinduer) og fjerner derfor `navigator.virtualKeyboard`.
+
 ### Arkitektur — to lag
 
-**Lag 1: CSS-drevet via `body.keyboard-open`-klasse (form-views)**
+**Lag 1: CSS-drevet via `body.kbd-editing` (+ `keyboard-focus`, alltid sammen) for skjema-views**
 
-For form-views (`#view-form`, `#service-view`, `#kappe-view`) styres tastatur-respons i CSS. JS bare toggler klassen. Når `body.keyboard-open` er satt:
+For form-views (`#view-form`, `#service-view`, `#kappe-view`, `#sjekkliste-view`) styres tastatur-respons i CSS. JS bare toggler klassene (se punkt 0). Når de er satt:
 - Form-views: `position: static; overflow: visible; height: auto; min-height: calc(100dvh - 60px)`
 - `.toolbar`: `position: static; box-shadow: none` (flyter naturlig på slutten av body)
 - `.confirm-modal`: `padding-bottom: 0`
@@ -219,7 +246,7 @@ Resultat for form-views: body flyter naturlig som ett dokument. Sticky-headers (
 ÉN sentral funksjon eier all tastatur-respons. Hold det slik — ikke lag konkurrerende handlere.
 
 **Hva den gjør (idempotent):**
-1. Detekter keyboardOpen via målinger, ikke tidsbaserte workarounds: først `visualViewport`, deretter `window.innerHeight` mot baseline fra før fokus. Fokus på text-input brukes bare som fallback før en målemetode har bekreftet at den fungerer på enheten.
+1. Detekter keyboardOpen via `_kbdHeight()` (se punkt 0: VK-rektangel i overlay-modus, ellers `visualViewport`, ellers `window.innerHeight` mot baseline). Fokus på text-input brukes bare som reserve før en måling har sett tastaturet på enheten.
 2. State-memo via signatur av (keyboardOpen + keyboard-focus + activeView + aktive popups + aktive overlays). Skip apply hvis logisk state er uendret. URL-bar-bevegelse under scroll blir filtrert bort siden den ikke endrer logisk state — momentum-scroll forstyrres ikke
 3. Toggle `body.keyboard-open` (Lag 1)
 4. Justere fullscreen-overlays + popup-content (Lag 2)

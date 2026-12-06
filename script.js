@@ -3041,6 +3041,10 @@ function _focusResizeWithoutShift(textarea) {
 
 function _ensureTextareaBottomVisible(textarea) {
     if (!textarea || !document.body.contains(textarea)) return;
+    // Tastaturet oppe: den felles regelen i script-ui.js (ensureKeyboardTargetVisible, via ResizeObserver på feltet)
+    // eier rullingen — to regler med ulike mål ga dobbel rulling (06-12-2026). Denne gjelder bare uten tastatur
+    // (PC: feltets bunn over den faste verktøylinja).
+    if (window._kbdIsOpen && window._kbdIsOpen()) return;
     var rect = textarea.getBoundingClientRect();
     var visualH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
     var toolbarEl = document.querySelector('.toolbar');
@@ -3063,6 +3067,7 @@ function _autoResizeMerknadAndScroll(textarea) {
     autoResizeTextarea(textarea);  // ingen maxLines = ubegrenset vekst
     var newHeight = textarea.offsetHeight;
     if (newHeight === prevHeight || document.activeElement !== textarea) return;
+    if (window._kbdIsOpen && window._kbdIsOpen()) return;   // tastaturet oppe: felles regel (se _ensureTextareaBottomVisible)
 
     // Scroll-target: alltid textareas egen bunn, med smal buffer over toolbar.
     // Slik blir textareas bunn-border synlig rett over toolbar — neste felt

@@ -12157,393 +12157,183 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // === TASTATUR-HÅNDTERING ===
     //
-    // To uavhengige systemer:
-    //
-    // (1) applyKeyboardLayout (denne funksjonen) — eier form-views,
-    //     modal-views, toolbar-reparenting og fullscreen-overlays.
-    //     Driver disse basert på viewport/VkbdAPI-målinger og focus.
-    //     Idempotent (state-memo) og rAF-debounced.
-    //
-    // (2) _popupKbdSync (definert etter applyKeyboardLayout) — eier ALLE
-    //     popuper (.confirm-modal-content, .spec-popup-sheet,
-    //     .fakturaadresse-popup-sheet) sin sizing/posisjon over tastaturet.
-    //     Slår av overlaysContent ved popup-åpning så visualViewport krymper
-    //     pålitelig, og setter popup-content med position:fixed i den synlige
-    //     visualViewporten. applyKeyboardLayout rører IKKE popup-content.
-    //
-    // applyKeyboardLayout sine triggers:
-    //   1. visualViewport.resize (+ 250ms settle-timer)
-    //   2. document.body subtree MutationObserver (class-endringer på popup-
-    //      backdrops og .view, childList for dynamisk innsatte popups)
-    //   3. focusin/focusout (filtrert til text-input/textarea/contenteditable)
-    //   4. Initial scheduleApply() ved DOMContentLoaded
-    //
-    // visualViewport.scroll lyttes IKKE på her — fyrer per frame under scroll
-    // når URL-bar beveger seg, ville avbryte momentum. Final vv-verdier hentes
-    // via settle-timer i stedet.
-    //
-    // Tab-switch i modal-views (switchHentTab etc.) endrer modal-body display
-    // via inline-style, ikke class. Disse må eksplisitt kalle
-    // window.applyKeyboardLayout() for å trigge re-evaluering.
+    // ÉN måling (_kbdHeight / _getKeyboardTop, blokken «TASTATUR — ÉN MÅLING» under) som alt følger:
+    //  (1) applyKeyboardLayout — sider: body.keyboard-open, skjema-skriving (body.kbd-editing: skjemaet flyter
+    //      i dokumentet), helskjerms-sider krympes, verktøylinja, luft under lister, glidning når tastaturet går ned.
+    //  (2) ensureKeyboardTargetVisible — holder feltet du skriver i synlig: når tastaturet åpnes / åpnes igjen /
+    //      endrer høyde, ved felt→felt, og når et tekstområde vokser (ResizeObserver) eller markøren flyttes.
+    //  (3) _popupKbdSync — ALLE vinduer (ark/dialog). Slår av overlaysContent mens et vindu er åpent, så
+    //      visualViewport krymper og vinduet settes rett over tastaturet. (1) og (2) rører ikke vinduene.
+    // Triggere: geometrychange (Android) og visualViewport.resize (iPhone/vinduer) + 250 ms settle, focusin/
+    // focusout (bare tekstfelt), MutationObserver på vinduer/views, window.resize. visualViewport.scroll lyttes
+    // bevisst IKKE på (fyrer hvert bilde når URL-linja beveger seg → ville avbrutt momentum-rulling).
+    // Fanebytte som endrer .modal-body via inline display må kalle window.applyKeyboardLayout().
     var POPUP_BACKDROP_SELECTOR = '.confirm-modal, .spec-popup-backdrop, .fakturaadresse-popup-backdrop';
     // .template-editor-content = vinduene i .confirm-modal med skjema-oppsett («+ Nytt prosjekt»,
     // Til godkjenning: materiale/montør, nytt isolasjonsprodukt). Manglet her til 27-11-2026 →
     // de ble ALDRI flyttet over tastaturet (Lagre/Avbryt bak tastaturet; funnet med nettleser-test).
     var POPUP_CONTENT_SELECTOR = '.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content';
 
-    // === VirtualKeyboard API: eksakt tastatur-geometri ===
-    // Chromium (Android Chrome PWA, Edge): aktivering av overlaysContent=true
-    // gjør at browseren rapporterer faktisk tastatur-rect via boundingRect og
-    // fyrer geometrychange ved endringer. Erstatter %-gjetning med målinger
-    // som er korrekte uansett tastatur (Gboard/Samsung/SwiftKey/numerisk/
-    // emoji-bar/landskap). Ikke-Chromium-browsere (iOS Safari, Firefox)
-    // mangler API → faller naturlig tilbake til visualViewport-krymping.
+    // ═══ TASTATUR — ÉN MÅLING FOR HELE APPEN (06-12-2026) ════════════════════════════════════════════════
+    // Bruker 06-12-2026: «jeg vil ha dette feilfritt og fungerende slik at jeg ikke lenger trenger å tenke på
+    // tastatur problemer … vi skal åpne og lukke tastatur flere ganger i samme skjema så alt dette må fungere».
+    //
+    // Android (Chrome/PWA): appen slår på VirtualKeyboard `overlaysContent` → tastaturet legger seg OVER siden,
+    // visualViewport krymper IKKE, og eneste måling er boundingRect + geometrychange. I vinduer slås det av
+    // (_popupKbdActivate) → der krymper visualViewport, som på iPhone.
+    // Før denne datoen gjettet sidene tastaturet ut fra FOKUS (kommentarene sa «viewport krymper ikke i PWA» —
+    // men det var appens egen innstilling). Det ga tre feil som brukeren så:
+    //   • tastaturet skjult med tilbake-sveip (feltet beholder fokus) → appen trodde det var oppe: verktøylinja
+    //     borte og et stort tomrom nederst (luften som ble lagt til mens tastaturet var oppe ble aldri fjernet);
+    //   • tastaturet åpnet igjen / ble høyere uten ny fokus-hendelse → siden ble aldri flyttet;
+    //   • trykk på et annet felt etter lukking → sjekken kjørte FØR tastaturet var oppe, og ingen kjørte etterpå.
+    // Nå: _kbdHeight() MÅLER (VK-rektangel i overlay-modus, ellers visualViewport, ellers innerHeight), og ALT
+    // (skjema-layout, verktøylinja, lister, luft, rulling) følger målingen — hver gang tastaturet åpnes, lukkes
+    // eller endrer høyde. Fokus brukes bare som reserve på en enhet der ingen måling ennå har sett tastaturet.
+    // Test: .claude/kbd-scroll-audit.js (MODE=vk = Android, MODE=vv = iPhone; mange åpne/lukk-runder).
     var _HAS_VKBD_API = !!(typeof navigator !== 'undefined' && navigator.virtualKeyboard
         && typeof navigator.virtualKeyboard.overlaysContent === 'boolean');
-    // Cache siste gyldige tastatur-måling så ensureKeyboardTargetVisible
-    // forblir konsistent når VkbdAPI boundingRect momentant returnerer 0
-    // (mellom keyboard-bytter / oppstart / iblant mellom tastetrykk i
-    // overlays-content-modus). Brukes kun av form-input-scrollingen — popuper
-    // har sin egen vv-baserte handler (_popupKbdSync).
-    var _lastValidKbdTop = null;
-    function _invalidateKbdCache() {
-        _lastValidKbdTop = null;
-    }
+    var KEYBOARD_THRESHOLD = 100;
+    // En måling har sett tastaturet på denne enheten (da stoler vi på målingen, ikke på fokus).
+    var _kbdMeasured = false;
     if (_HAS_VKBD_API) {
         try {
             navigator.virtualKeyboard.overlaysContent = true;
             navigator.virtualKeyboard.addEventListener('geometrychange', function() {
-                var br = navigator.virtualKeyboard.boundingRect;
-                if (br && br.height > 0) {
-                    // Konfirmerer at vi har pålitelig tastatur-signal → form-
-                    // view-paths som er gated på dette flagget aktiveres.
-                    viewportKeyboardDetectionConfirmed = true;
-                } else {
-                    // Ekte lukke-signal fra API-et → invalider cache så vi ikke
-                    // holder stale verdier etter at tastaturet faktisk lukkes.
-                    _invalidateKbdCache();
-                }
+                if (_kbdHeight() > 0) _kbdMeasured = true;
                 scheduleForcedApply();
+                // Tastaturet åpnet / lukket / endret høyde (også uten ny fokus-hendelse): sørg for at feltet synes.
+                scheduleKeyboardTargetVisibilityCheck(document.activeElement, true);
             });
-        } catch (e) { /* feature ikke støttet eller blokkert — ignorer */ }
+        } catch (e) { /* ikke støttet — faller tilbake til visualViewport */ }
     }
-
-    // Returnerer tastaturets «posisjonerings-topp» — brukes av
-    // ensureKeyboardTargetVisible for å scrolle form-felt over tastaturet:
-    //   1) VirtualKeyboard API (Chromium): boundingRect.height inkluderer
-    //      hele tastatur-widgeten (keys + accessory-bar) på moderne Chrome.
-    //      innerH - height = direkte top av tastatur-widgeten.
-    //   2) visualViewport-krymp (iOS/Firefox): vv.height + vv.offsetTop =
-    //      bunn av synlig viewport = top av tastatur.
-    //   3) Cache-fallback når VkbdAPI momentant returnerer height=0.
-    //   4) null → ingen signal.
-    // Buffer var tidligere 40px — antok at accessory-bar IKKE var inkludert
-    // i br.height, men det er den på moderne Chromium. Buffer = 0 nå; hvis
-    // en eldre/uvanlig keyboard rapporterer kun keys (ikke accessory), kan
-    // verdien økes til 10-15px for liten klaring.
-    var KEYBOARD_API_ACCESSORY_BUFFER = 0;
-    function _getKeyboardTop() {
-        var innerH = window.innerHeight || 0;
-        if (!innerH) return null;
-        if (_HAS_VKBD_API && navigator.virtualKeyboard.boundingRect) {
+    function _vkOverlay() {
+        return _HAS_VKBD_API && navigator.virtualKeyboard.overlaysContent === true;
+    }
+    // Hvile-gap mellom layout-viewport og visualViewport. Normalt ~0. I Firefox responsive mode (PC) emuleres
+    // ikke visualViewport → gapet er en KONSTANT artefakt. Vi måler derfor relativt til minste observerte gap.
+    var _minViewportGap = Infinity;
+    // innerHeight før tastaturet (eldre WebView der hele siden krymper i stedet for visualViewport).
+    var keyboardBaselineInnerHeight = window.innerHeight || 0;
+    // Tastaturets høyde i px (0 = lukket). Den ENESTE tastaturmålingen for sider.
+    function _kbdHeight() {
+        var ih = window.innerHeight || 0;
+        if (!ih) return 0;
+        if (_vkOverlay()) {
             var br = navigator.virtualKeyboard.boundingRect;
-            if (br && br.height > 0 && br.height < innerH * 0.85) {
-                _lastValidKbdTop = innerH - br.height - KEYBOARD_API_ACCESSORY_BUFFER;
-                return _lastValidKbdTop;
-            }
+            return (br && br.height > KEYBOARD_THRESHOLD && br.height < ih * 0.85) ? Math.round(br.height) : 0;
         }
         if (window.visualViewport) {
             var vv = window.visualViewport;
-            var shrunk = (innerH - vv.height - vv.offsetTop);
-            if (shrunk > 50 && shrunk < innerH * 0.85) {
-                _lastValidKbdTop = vv.offsetTop + vv.height;
-                return _lastValidKbdTop;
-            }
+            var gap = ih - vv.height - vv.offsetTop;
+            if (gap >= 0 && gap < _minViewportGap) _minViewportGap = gap;
+            var d = gap - (_minViewportGap === Infinity ? 0 : _minViewportGap);
+            if (d > KEYBOARD_THRESHOLD && d < ih * 0.85) return Math.round(d);
         }
-        // Cache-fallback: i overlays-content + Chromium kan boundingRect
-        // momentant være 0 (mellom keyboard-bytter / oppstart / iblant mellom
-        // tastetrykk). Bruker siste gyldige verdi mens et tastatur-felt fortsatt
-        // har fokus så ensureKeyboardTargetVisible ikke "mister" tastatur-state
-        // i den korte glippen.
-        if (_lastValidKbdTop !== null && _HAS_VKBD_API && IS_TOUCH_DEVICE
-            && isKeyboardOpeningElement(document.activeElement)) {
-            return _lastValidKbdTop;
-        }
+        var lr = keyboardBaselineInnerHeight - ih;
+        return lr > KEYBOARD_THRESHOLD ? Math.round(lr) : 0;
+    }
+    // Nederste synlige y (layout-koordinater, samme som getBoundingClientRect) — over tastaturet når det er oppe.
+    function _kbdVisibleBottom() {
+        if (_vkOverlay()) return (window.innerHeight || 0) - _kbdHeight();
+        if (window.visualViewport) return window.visualViewport.offsetTop + window.visualViewport.height;
+        return window.innerHeight || 0;
+    }
+    function _kbdVisibleTop() {
+        return (!_vkOverlay() && window.visualViewport) ? window.visualViewport.offsetTop : 0;
+    }
+    // Tastaturets overkant, eller null når det ikke er oppe. Siste gode verdi brukes et øyeblikk hvis målingen
+    // blinker 0 mens tastaturet regnes som oppe og et felt har fokus.
+    var _lastValidKbdTop = null;
+    function _getKeyboardTop() {
+        if (_kbdHeight() > 0) { _lastValidKbdTop = _kbdVisibleBottom(); return _lastValidKbdTop; }
+        if (_lastValidKbdTop !== null && stableKeyboardOpen && isKeyboardOpeningElement(document.activeElement)) return _lastValidKbdTop;
         return null;
     }
 
-    // Felles toolbar-regel:
-    // - Tastatur lukket: toolbar eies av body og er fixed i bunn.
-    // - Tastatur åpent: toolbar flyttes til aktiv scroll-host som siste element.
-    //   Kort innhold presses ned til tastaturet via .toolbar-keyboard-host;
-    //   langt innhold scroller naturlig ned til toolbar.
-    // Denne regelen gjelder generelt for alle views nedenfor, ikke som
-    // side-spesifikk spesialhåndtering.
+    // Skjema-sider: mens du skriver flyter skjemaet i dokumentet (body.kbd-editing), og verktøylinja ligger sist.
     var FORM_VIEW_IDS = ['view-form', 'service-view', 'kappe-view', 'sjekkliste-view'];
-    // Modal-views: krympes ved tastatur. Toolbar reparenteres til aktiv
-    // scrollflate slik at den blir nederste scroll-element, ikke fixed over
-    // tastaturet.
-    // Helskjerms-sider med eget rulleområde: krympes til plassen over tastaturet (ellers ligger
-    // slutten bak tastaturet og kan ikke rulles fram). calculator-modal (Verktøy) manglet her
-    // til 28-11-2026 → 263 px av siden bak tastaturet (funnet med side-testen).
+    // Helskjerms-sider med eget rulleområde: krympes til plassen over tastaturet (ellers ligger slutten bak
+    // tastaturet og kan ikke rulles fram). calculator-modal (Verktøy) manglet her til 28-11-2026.
     var MODAL_VIEW_IDS = ['saved-modal', 'template-modal', 'settings-modal', 'calculator-modal'];
     var MODAL_TOOLBAR_HOST_IDS = ['saved-modal', 'template-modal', 'settings-modal'];
-    // Fullscreen-overlays (height:100%/100dvh) som strekker seg bak tastaturet.
-    // Må krympes til synlig viewport ellers blir scroll i intern liste broken
-    // (browseren mister touch-events for området bak tastaturet).
+    // Helskjerms-overlays (height:100%) som strekker seg bak tastaturet — innholdet får luft = tastaturhøyden.
     var FULLSCREEN_OVERLAY_IDS = ['picker-overlay', 'kappe-product-picker-overlay', 'template-picker-overlay'];
-    var KEYBOARD_THRESHOLD = 100;
-    var KEYBOARD_MARGIN = 16;
 
     var rafScheduled = false;
-    // State-memoisering: skip apply hvis tilstand er materielt uendret.
-    // KRITISK for scroll-momentum: under scroll kan URL-bar bevege seg og
-    // fyre vv-events på hver frame. Uten memoisering ville hver event
-    // forårsake reflow midt i scroll-momentum og avbryte det.
+    // State-memo: hopp over apply når logisk tilstand er uendret (URL-linja som beveger seg under rulling skal
+    // ikke avbryte momentum-scroll).
     var lastAppliedState = null;
-    // ResizeObserver må kunne bypasse dedup når content-størrelse endres
-    // (ellers vil dynamisk content-vekst ikke trigge re-kalkulering av transform).
     var forceNextApply = false;
     function scheduleForcedApply() { forceNextApply = true; scheduleApply(); }
 
-    // Hysteresis på keyboardOpen for å unngå flicker. Hvis input kortvarig
-    // mister fokus (f.eks. browser auto-scroll-into-view under scroll, eller
-    // mid-momentum focus-justering), kan vv.height kortvarig vise "lukket"
-    // tastatur. Uten hysteresis ville toolbar-reparenting skje to ganger
-    // (lukket → åpen igjen) og forstyrre scroll/UI.
-    // - Åpning: settes umiddelbart når detektert
-    // - Lukking: forsinkes 400ms — må være vedvarende lukket
-    var stableKeyboardOpen = false;
-    var keyboardCloseTimer = null;
-    var keyboardBaselineInnerHeight = window.innerHeight || 0;
-    var formKeyboardMode = false;
-    var formKeyboardSawViewportShrink = false;
-    var lastFormKeyboardTarget = null;
-    var maxObservedViewportHeight = window.innerHeight || 0;
-    // IS_TOUCH_DEVICE styrer KUN skjermtastatur-relatert layout (kbd-editing,
-    // toolbar-reflow, scroll-dismiss). Et skjermtastatur finnes bare på EKTE
-    // mobil/nettbrett. Firefox «responsive design mode» på PC emulerer touch
-    // (pointer: coarse) men har INTET skjermtastatur (hardware-tastatur), så
-    // touch-signal alene gir falsk tastatur-layout ved fokus. Krev derfor også
-    // mobil-UA: Android PWA matcher; desktop (inkl. RDM uten device-preset) gjør
-    // ikke. iPadOS rapporterer Mac-UA → fang via maxTouchPoints.
+    // IS_TOUCH_DEVICE: bare ekte mobil/nettbrett har skjermtastatur (Firefox responsive mode på PC emulerer
+    // touch men har intet skjermtastatur → krev også mobil-UA; iPadOS rapporterer Mac-UA → maxTouchPoints).
     var _UA = navigator.userAgent || '';
     var _IS_MOBILE_UA = /Android|iPhone|iPad|iPod|Mobi|Tablet|BlackBerry|Opera Mini|IEMobile|Windows Phone/i.test(_UA)
         || (navigator.maxTouchPoints > 1 && /Macintosh|Mac OS X/i.test(_UA));
     var IS_TOUCH_DEVICE = _IS_MOBILE_UA
         && (('ontouchstart' in window) || (navigator.maxTouchPoints > 0)
             || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches));
-    // NB: enhetstype-klassen `html.device-pc` (som styrer PC-bredde-låsen i CSS) settes
-    // i en inline-snutt i <head> (index.html) FØR siden tegnes — samme UA-logikk som
-    // IS_TOUCH_DEVICE her, men kjørt tidlig så det ikke blinker. Ikke sett den herfra.
-    // Sporer hvilke keyboard-målinger som faktisk fungerer på enheten.
-    // Noen Android/PWA-varianter krymper visualViewport, andre krymper
-    // window.innerHeight. Fokus brukes bare som fallback før en målemetode
-    // har bekreftet at den kan se keyboardet.
-    var viewportKeyboardDetectionConfirmed = false;
-    var layoutKeyboardDetectionConfirmed = false;
-    // Hvile-gap mellom layout-viewport (innerHeight) og visuelt viewport. Normalt
-    // ~0. I Firefox responsive mode (PC) emuleres IKKE visualViewport → den
-    // rapporterer det ekte vinduet, så gapet er en KONSTANT artefakt (ofte > 100)
-    // selv uten tastatur. Et ekte tastatur krymper viewporten UNDER hvile — vi
-    // måler derfor relativt til minste observerte gap, ikke absolutt. Da slår
-    // RDM-artefakten aldri ut, mens ekte tastatur fortsatt detekteres.
-    var _minViewportGap = Infinity;
-    function _isKeyboardOpenByViewport() {
-        if (!window.visualViewport) return false;
-        var vv = window.visualViewport;
-        var gap = window.innerHeight - vv.height - vv.offsetTop;
-        if (gap >= 0 && gap < _minViewportGap) _minViewportGap = gap;  // hvile-gap = minste observerte
-        var base = (_minViewportGap === Infinity) ? 0 : _minViewportGap;
-        return (gap - base) > KEYBOARD_THRESHOLD;
-    }
-    function _isKeyboardOpenByLayoutResize() {
-        return (keyboardBaselineInnerHeight - window.innerHeight) > KEYBOARD_THRESHOLD;
-    }
-    // Firefox «responsive design mode» med device-preset spoofer mobil-UA +
-    // touch → IS_TOUCH_DEVICE blir true, men PC-en har INTET skjermtastatur.
-    // Signaturen som avslører emulering: visualViewport rapporterer det EKTE
-    // (lille) PC-vinduet mens innerHeight er den emulerte (høye) enheten, så
-    // HVILE-gapet (innerHeight − vv.height − vv.offsetTop) er stort og KONSTANT
-    // fra start. På en EKTE enhet er hvile-gapet ~0 (vv == innerHeight uten
-    // tastatur — også i PWA-en). _minViewportGap sporer minste observerte gap =
-    // hvilegapet (kan kun synke), seedet ved init-kjøringen av
-    // applyKeyboardLayout før noe fokus. Er hvilegapet stort, er viewporten
-    // emulert → skru AV skjermtastatur-layout (kbd-editing) selv om
-    // IS_TOUCH_DEVICE er true. Generelt prinsipp (gjelder hele appen, ikke ett
-    // view): «touch-enhet» rettferdiggjør kbd-static-layout kun når viewporten
-    // oppfører seg som en ekte enhet (lite hvilegap), aldri under emulering.
-    function _isEmulatedDesktopViewport() {
-        if (!window.visualViewport) return false;
-        var vv = window.visualViewport;
-        var gap = window.innerHeight - vv.height - vv.offsetTop;
-        if (gap >= 0 && gap < _minViewportGap) _minViewportGap = gap;
-        var base = (_minViewportGap === Infinity) ? gap : _minViewportGap;
-        return base > KEYBOARD_THRESHOLD;
-    }
+    // NB: `html.device-pc` settes i <head> (index.html) med samme UA-logikk.
+
     function isFormKeyboardTarget(el) {
-        return !!(
-            el &&
-            el.nodeType === 1 &&
-            isKeyboardOpeningElement(el) &&
-            el.closest &&
-            el.closest('#view-form, #service-view, #kappe-view, #sjekkliste-view')
-        );
+        return !!(el && el.nodeType === 1 && isKeyboardOpeningElement(el) && el.closest
+            && el.closest('#view-form, #service-view, #kappe-view, #sjekkliste-view'));
     }
-    function _hasFocusedFormKeyboardElement() {
-        return !!(IS_TOUCH_DEVICE && isFormKeyboardTarget(document.activeElement));
-    }
-    function _isKeyboardOpenRaw() {
-        var viewportOpen = _isKeyboardOpenByViewport();
-        if (viewportOpen) {
-            viewportKeyboardDetectionConfirmed = true;
-            return true;
-        }
 
-        var layoutOpen = _isKeyboardOpenByLayoutResize();
-        if (layoutOpen) {
-            layoutKeyboardDetectionConfirmed = true;
-            return true;
-        }
-
-        if (viewportKeyboardDetectionConfirmed || layoutKeyboardDetectionConfirmed) {
-            return false;
-        }
-
-        // visualViewport-API er tilgjengelig på alle moderne nettlesere
-        // (iOS Safari, Android Chrome, desktop). Hvis det rapporterer ingen
-        // høyde-reduksjon (sjekkene over returnerte false), har vi konkret
-        // signal: tastatur er IKKE åpent. Focus-fallback brukes da ikke —
-        // den var ment som bridge før viewport-deteksjon kunne bekrefte,
-        // men på desktop / hybrid-enheter (touchpoints uten faktisk
-        // tastatur) ville fallback'en låse seg permanent og reparentere
-        // toolbar til form-view.
-        if (window.visualViewport) return false;
-
-        // Eldre nettlesere uten visualViewport-API: focus-heuristikk som
-        // beste tilgjengelige signal.
-        if (_hasFocusedFormKeyboardElement()) return true;
-        return false;
+    // Er tastaturet oppe? Et skjermtastatur kan ikke være oppe uten et fokusert tekstfelt — derfor krever vi
+    // fokus i tillegg til målingen (en lukke-animasjon etter blur skal ikke leses som «oppe»).
+    var stableKeyboardOpen = false;
+    var keyboardCloseTimer = null;
+    function _kbdRawOpen() {
+        var h = _kbdHeight();
+        if (h > 0) _kbdMeasured = true;
+        return h > 0 && isKeyboardOpeningElement(document.activeElement);
     }
     function updateKeyboardState() {
-        var rawOpen = _isKeyboardOpenRaw();
-        if (rawOpen) {
+        if (_kbdRawOpen()) {
             if (keyboardCloseTimer) { clearTimeout(keyboardCloseTimer); keyboardCloseTimer = null; }
             stableKeyboardOpen = true;
         } else if (stableKeyboardOpen && !keyboardCloseTimer) {
-            keyboardCloseTimer = setTimeout(function() {
-                keyboardCloseTimer = null;
-                // Re-sjekk ved utløp: tastatur kan ha kommet tilbake
-                if (_isKeyboardOpenRaw()) return;
+            // Fokus borte → tastaturet går ned nå: lukk med en gang (layouten glir tilbake samtidig med tastaturet).
+            // Fokus igjen (tilbake-sveip / Android-pil skjuler tastaturet uten blur; målingen blinker 0 når et
+            // vindu bytter overlay-modus): vent 150 ms før vi tror på det.
+            if (!isKeyboardOpeningElement(document.activeElement)) {
                 stableKeyboardOpen = false;
-                scheduleForcedApply();
-            }, 400);
+                _lastValidKbdTop = null;
+            } else {
+                keyboardCloseTimer = setTimeout(function() {
+                    keyboardCloseTimer = null;
+                    if (_kbdRawOpen()) return;
+                    stableKeyboardOpen = false;
+                    _lastValidKbdTop = null;
+                    scheduleForcedApply();
+                }, 150);
+            }
         }
         return stableKeyboardOpen;
     }
+    window._kbdIsOpen = function () { return stableKeyboardOpen; };
 
-    function syncKeyboardFocusClass(focusedEl, keyboardOpen) {
-        var shouldUseFormKeyboardLayout = !!(formKeyboardMode || (IS_TOUCH_DEVICE && keyboardOpen && isFormKeyboardTarget(focusedEl)));
-        document.body.classList.toggle('keyboard-focus', shouldUseFormKeyboardLayout);
-        var toolbar = document.querySelector('.toolbar');
-        if (toolbar) toolbar.classList.toggle('toolbar--keyboard-form', shouldUseFormKeyboardLayout);
+    // Skjema-skriving (body.kbd-editing + body.keyboard-focus + .toolbar--keyboard-form — ALLTID sammen, så CSS-
+    // reglene for de to klassene aldri kan være uenige; det ga et blink av skjematoppen på iPhone ved lukking).
+    // På når tastaturet er MÅLT oppe og et skjemafelt har fokus. Etter blur blir den stående til tastaturet faktisk
+    // er nede, så layouten og tastaturet bytter samtidig.
+    var _formTyping = false;
+    function _wantFormTyping(kbdOpen) {
+        if (!IS_TOUCH_DEVICE || !kbdOpen) return false;
+        var ae = document.activeElement;
+        return isFormKeyboardTarget(ae) || (_formTyping && !isKeyboardOpeningElement(ae));
+    }
+    function _typingClasses(on) {
+        document.body.classList.toggle('kbd-editing', on);
+        document.body.classList.toggle('keyboard-focus', on);
+        var tb = document.querySelector('.toolbar');
+        if (tb) tb.classList.toggle('toolbar--keyboard-form', on);
     }
 
-    function getVisibleViewportHeight() {
-        if (!window.visualViewport) return window.innerHeight || 0;
-        return window.visualViewport.offsetTop + window.visualViewport.height;
-    }
-
-    function trackViewportSize() {
-        var visibleHeight = getVisibleViewportHeight();
-        maxObservedViewportHeight = Math.max(maxObservedViewportHeight || 0, visibleHeight || 0, window.innerHeight || 0);
-        if (formKeyboardMode && visibleHeight && maxObservedViewportHeight && (maxObservedViewportHeight - visibleHeight) > KEYBOARD_THRESHOLD) {
-            formKeyboardSawViewportShrink = true;
-        }
-    }
-
-    function placeToolbarForFormKeyboard(active, focusedEl) {
-        var toolbar = document.querySelector('.toolbar');
-        if (!toolbar) return;
-
-        // REDESIGN: toolbaren reparenteres ALDRI for skjema-views. Den blir
-        // værende i <body> som siste element. Når skjemaet skrives i (CSS:
-        // body.kbd-editing / keyboard-focus) blir den aktive form-viewen
-        // position:static og toolbaren position:static → den havner naturlig
-        // som siste element i side-scrollen (scroll helt ned for å se den).
-        // Ingen flex-host / margin-top:auto-pinning som dyttet den over
-        // tastaturet. Her holder vi bare body-klassene + rydder defensivt.
-        if (active) {
-            if (isFormKeyboardTarget(focusedEl)) {
-                lastFormKeyboardTarget = focusedEl;
-            }
-            document.body.classList.add('keyboard-open', 'keyboard-focus');
-            return;
-        }
-
-        toolbar.classList.remove('toolbar--keyboard-form');
-        clearKeyboardToolbarHosts();
-        if (toolbar.parentNode !== document.body) {
-            document.body.appendChild(toolbar);
-        }
-        document.body.classList.remove('keyboard-open', 'keyboard-focus');
-    }
-
-    function setFormKeyboardMode(active, focusedEl) {
-        if (active) {
-            formKeyboardMode = true;
-            placeToolbarForFormKeyboard(true, focusedEl);
-            return;
-        }
-
-        if (!formKeyboardMode) return;
-        formKeyboardMode = false;
-        formKeyboardSawViewportShrink = false;
-        lastFormKeyboardTarget = null;
-        placeToolbarForFormKeyboard(false);
-        forceNextApply = true;
-    }
-
-    function closeFormKeyboardModeIfViewportRestored() {
-        if (!formKeyboardMode) return;
-        trackViewportSize();
-        var visibleHeight = getVisibleViewportHeight();
-        // Hvis vi tidligere så viewport-krymp: standard cleanup når full høyde er tilbake.
-        if (formKeyboardSawViewportShrink) {
-            if (visibleHeight && maxObservedViewportHeight && visibleHeight >= maxObservedViewportHeight - KEYBOARD_THRESHOLD) {
-                setFormKeyboardMode(false);
-            }
-            return;
-        }
-        // Hvis vi aldri så viewport-krymp (formKeyboardMode kan ha blitt satt
-        // av tidligere focus-fallback før guard ble innført, eller på en
-        // hybrid-enhet uten faktisk tastatur), og viewport viser full høyde:
-        // tving cleanup — det er ikke noe ekte tastatur som rettferdiggjør
-        // formKeyboardMode.
-        if (window.visualViewport) {
-            var vv = window.visualViewport;
-            var noShrink = (window.innerHeight - vv.height - vv.offsetTop) < KEYBOARD_THRESHOLD;
-            if (noShrink) setFormKeyboardMode(false);
-        }
-    }
-
-    function settleClosedKeyboardFromMetrics() {
-        closeFormKeyboardModeIfViewportRestored();
-        if (formKeyboardMode) return;
-        if (!(viewportKeyboardDetectionConfirmed || layoutKeyboardDetectionConfirmed)) return;
-        if (_isKeyboardOpenByViewport() || _isKeyboardOpenByLayoutResize()) return;
-        if (keyboardCloseTimer) {
-            clearTimeout(keyboardCloseTimer);
-            keyboardCloseTimer = null;
-        }
-        stableKeyboardOpen = false;
-        keyboardBaselineInnerHeight = Math.max(keyboardBaselineInnerHeight || 0, window.innerHeight || 0);
-        document.body.classList.remove('keyboard-open', 'keyboard-focus');
-        var toolbar = document.querySelector('.toolbar');
-        if (toolbar) toolbar.classList.remove('toolbar--keyboard-form');
-        clearKeyboardToolbarHosts();
-        forceNextApply = true;
-    }
+    function getVisibleViewportHeight() { return _kbdVisibleBottom(); }
 
     function scheduleApply() {
         if (rafScheduled) return;
@@ -12641,7 +12431,7 @@ document.addEventListener('DOMContentLoaded', function() {
             var top = tb.top - sr.top + sc.scrollTop;                 // verktøylinjas topp i rulleområdets innhold
             need = Math.min(visBottom, sr.bottom) - sr.top - top;     // synlig høyde av rulleområdet − den
         } else {
-            need = (visBottom - (window.visualViewport ? window.visualViewport.offsetTop : 0)) - (tb.top + (window.scrollY || 0));
+            need = (visBottom - _kbdVisibleTop()) - (tb.top + (window.scrollY || 0));
         }
         if (need > 0) toolbar.style.setProperty('margin-top', Math.ceil(need) + 'px', 'important');
         // Mål på nytt når innholdet over verktøylinja endrer høyde (fane, ny rad, lengre tekst). Observeren lages
@@ -12693,72 +12483,48 @@ document.addEventListener('DOMContentLoaded', function() {
         return null;
     }
 
-    function findFormToolbarHost(focused) {
-        focused = focused || document.activeElement;
-        var formView = isFormKeyboardTarget(focused)
-            ? focused.closest('#view-form, #service-view, #kappe-view, #sjekkliste-view')
-            : document.querySelector('#view-form.view.active, #service-view.view.active, #kappe-view.view.active, #sjekkliste-view.view.active');
-        if (!formView) return null;
-        return formView.querySelector('.mobile-form') || formView;
+    // Tastaturet lukket: innholdet som falt ned (luften under forsvant, skjemaet gikk tilbake til eget rulleområde)
+    // GLIR ned samtidig med tastaturet i stedet for å hoppe (som iPhone/Android). Bare når ingen vinduer er åpne
+    // (translate på siden ville flyttet vinduer som ligger inni den).
+    var _prevKbdActive = false;
+    function _kbdGlideView(view, d) {
+        if (!view || Math.abs(d) < 3 || Math.abs(d) > (window.innerHeight || 0)) return;
+        if (document.querySelector(_POPUP_ACTIVE_SELECTOR)) return;
+        view.style.setProperty('transition', 'none');
+        view.style.setProperty('translate', '0 ' + Math.round(-d) + 'px');
+        void view.offsetHeight;
+        requestAnimationFrame(function() {
+            view.style.setProperty('transition', 'translate 0.24s ease-out');
+            view.style.setProperty('translate', '0 0');
+            setTimeout(function() {
+                view.style.removeProperty('translate');
+                view.style.removeProperty('transition');
+            }, 300);
+        });
     }
 
     function applyKeyboardLayout() {
         var vv = window.visualViewport || { offsetTop: 0, height: window.innerHeight };
-        // Bruker stable (hysteresis-applied) keyboardOpen — ikke rå momentan
-        // verdi. Dette unngår toolbar-bouncing når input kortvarig mister
-        // fokus under scroll og browser midlertidig viser tastatur som lukket.
+        // Målt tilstand (med kort ventetid ved lukking mens feltet fortsatt har fokus).
         var keyboardOpen = updateKeyboardState();
-        // EFFEKTIV tastatur-tilstand for ALL layout (modal/overlay/popup/toolbar).
-        // Viewport-deteksjon feiler i installert PWA (tastaturet overlapper uten å
-        // krympe viewport). Fokus på et tastatur-felt er derimot pålitelig — men
-        // KUN på ekte mobil/nettbrett (IS_TOUCH_DEVICE er nå UA-gated, så desktop /
-        // Firefox RDM med emulert touch men uten skjermtastatur gir false her).
-        var kbdActive = keyboardOpen
-            || (IS_TOUCH_DEVICE && typeof isKeyboardOpeningElement === 'function'
-                && isKeyboardOpeningElement(document.activeElement));
-        var fullHeight = vv.offsetTop + vv.height;
+        // Reserve: en enhet der ingen måling ennå har sett tastaturet (første fokus før tastaturet er oppe, eller
+        // nettbrett med fysisk tastatur) → fokus på et tekstfelt teller. Når målingen virker, bestemmer den alene
+        // (tastatur skjult med tilbake-sveip = lukket, selv om feltet har fokus).
+        var _kbdFieldFocused = isKeyboardOpeningElement(document.activeElement);
+        var kbdActive = keyboardOpen || (IS_TOUCH_DEVICE && !_kbdMeasured && _kbdFieldFocused);
+        var wantTyping = _wantFormTyping(keyboardOpen);
         var activeView = document.querySelector('.view.active');
         var activeId = activeView ? activeView.id : null;
-        trackViewportSize();
-        // Defensiv cleanup: hvis formKeyboardMode er satt, men keyboardOpen
-        // er false (ingen viewport-krymp), så ble den satt feilaktig — typisk
-        // av gammel focus-fallback før visualViewport-guard tok over. Rydd opp
-        // før vi går videre.
-        if (formKeyboardMode && !keyboardOpen) {
-            setFormKeyboardMode(false);
-        }
-        if (!formKeyboardMode && keyboardOpen && isFormKeyboardTarget(document.activeElement)) {
-            setFormKeyboardMode(true, document.activeElement);
-        }
-        if (formKeyboardMode) {
-            keyboardOpen = true;
-            placeToolbarForFormKeyboard(true, document.activeElement);
-        }
-        syncKeyboardFocusClass(document.activeElement, keyboardOpen);
-        var keyboardFocusActive = document.body.classList.contains('keyboard-focus');
 
-        // === Materiell state-sjekk ===
-        // Bygg en signatur av logisk state. Bevisst INGEN vv.height/offsetTop —
-        // URL-bar-bevegelse under scroll endrer disse men IKKE den logiske
-        // staten, så apply skip'es og momentum-scroll forstyrres ikke. Final
-        // vv-verdier (etter tastatur-animasjon, URL-bar-settle) hentes via
-        // settle-timer (debounced forced-apply 250ms etter siste resize).
+        // === Materiell state-sjekk === (bevisst INGEN vv-høyder: URL-linja under rulling skal ikke gi apply)
         var activePopupSig = '';
         document.querySelectorAll(POPUP_BACKDROP_SELECTOR).forEach(function(b) {
             if (b.classList.contains('active')) activePopupSig += b.id + ',';
         });
-        // Fokus i et redigerbart felt inni en aktiv popup må være en del av
-        // state-signaturen — ellers deduper state-memo'en bort apply'en når
-        // tastatur-deteksjonen bommer (keyboardOpen uendret), og den fokus-
-        // baserte popup-cap-en ville aldri kjørt.
         var popupFocusSig = '';
-        if (IS_TOUCH_DEVICE) {
-            var _ae = document.activeElement;
-            if (_ae && typeof isKeyboardOpeningElement === 'function' && isKeyboardOpeningElement(_ae)
-                && _ae.closest) {
-                var _bd = _ae.closest(POPUP_BACKDROP_SELECTOR);
-                if (_bd && _bd.classList.contains('active')) popupFocusSig = _bd.id || '1';
-            }
+        if (IS_TOUCH_DEVICE && _kbdFieldFocused && document.activeElement.closest) {
+            var _bd = document.activeElement.closest(POPUP_BACKDROP_SELECTOR);
+            if (_bd && _bd.classList.contains('active')) popupFocusSig = _bd.id || '1';
         }
         var activeOverlaySig = '';
         FULLSCREEN_OVERLAY_IDS.forEach(function(id) {
@@ -12778,13 +12544,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
         }
-        // servicebil-inntak-mode endrer toolbar-host (til picker-overlay-list)
-        // selv om aktive popups/overlays er identisk. Må derfor være i state-key.
+        // servicebil-inntak-mode endrer verktøylinjas vert (picker-overlay-list).
         var inntakMode = document.body.classList.contains('servicebil-inntak-mode') ? '1' : '0';
         var stateKey =
             (keyboardOpen ? '1' : '0') + '|' +
             (kbdActive ? '1' : '0') + '|' +
-            (keyboardFocusActive ? '1' : '0') + '|' +
+            (wantTyping ? '1' : '0') + '|' +
+            (_kbdFieldFocused ? '1' : '0') + '|' +
             (activeId || '') + '|' +
             activeModalBodySig + '|' +
             activePopupSig + '|' +
@@ -12795,34 +12561,48 @@ document.addEventListener('DOMContentLoaded', function() {
         lastAppliedState = stateKey;
         forceNextApply = false;
 
-        // --- Toggle body.keyboard-open for physical keyboard state ---
-        // Form-layout styres av body.keyboard-focus, ikke keyboard-open.
-        // keyboard-open brukes fortsatt til modal/overlay-height.
+        // Tastaturet går ned: husk hvor feltet står, så innholdet kan gli (ikke hoppe) til ny plass.
+        var closing = _prevKbdActive && !kbdActive;
+        var glideAnchor = null, glideFrom = 0;
+        if (closing) {
+            _kbdAnim = null;
+            var la = _lastKbdFocusedEl;
+            if (la && la.isConnected && la.offsetParent !== null) { glideAnchor = la; glideFrom = la.getBoundingClientRect().top; }
+        }
+        _prevKbdActive = kbdActive;
+
+        // --- Skjema-skriving av/på (se _wantFormTyping) ---
+        if (wantTyping) {
+            _cancelPendingScrollHandoff();
+            _setFormTyping(true);
+        } else if (_formTyping) {
+            // Lukket ved RULLING: bytt rulleflate først når fingeren/momentet har stoppet (byttet dreper en fling).
+            if (_kbdScrollBlurred) _scheduleScrollSettledHandoff();
+            else _setFormTyping(false);
+        }
+
+        // --- body.keyboard-open (vinduer, lister, luft) ---
         document.body.classList.toggle('keyboard-open', kbdActive);
 
-        // Reset keyboard-spacer padding på alle scrollere som ble paddet
-        // mens tastaturet var åpent. Etter reset oppfører sidene seg som
-        // før tastaturet åpnet — ingen permanent padding eller scroll-rest.
+        // Luften under rulleområdene fjernes når tastaturet er nede → sidene er som før tastaturet åpnet.
         if (!kbdActive) {
             _resetAllKbdSpacers();
         }
 
-        // Topp-forankrede popuper (spec/FSC/FSW/kabelhylse, iso-kort, timebok-
-        // prosjekt): mens tastaturet er åpent eier _popupKbdSync posisjonen;
-        // ved lukking re-forankres de fra husket høyde.
+        // Topp-forankrede vinduer (nettbrett/PC): re-forankres fra husket høyde når tastaturet lukkes.
         if (typeof _reconcileTopAnchorsForKeyboard === 'function') {
             _reconcileTopAnchorsForKeyboard(kbdActive);
         }
 
-        // --- Modal-views: krymp til synlig viewport ---
+        // --- Helskjerms-sider med eget rulleområde: krymp til plassen over tastaturet ---
+        var visTop = _kbdVisibleTop(), visBottom = _kbdVisibleBottom();
         MODAL_VIEW_IDS.forEach(function(id) {
             var view = document.getElementById(id);
             if (!view) return;
-            var isModalActive = view.classList.contains('active');
-            if (kbdActive && isModalActive) {
-                view.style.top = vv.offsetTop + 'px';
+            if (kbdActive && view.classList.contains('active')) {
+                view.style.top = visTop + 'px';
                 view.style.bottom = 'auto';
-                view.style.height = vv.height + 'px';
+                view.style.height = Math.max(0, visBottom - visTop) + 'px';
                 view.style.minHeight = '0';
             } else {
                 view.style.top = '';
@@ -12832,9 +12612,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
 
-        // --- Form-views: CSS eier tastatur-layouten. Rydd vekk eventuell
-        // inline height fra eldre kjøringer slik toolbar ikke blir låst over
-        // tastaturet i en intern scroll-container.
+        // --- Skjema-sider: CSS eier layouten (body.kbd-editing). Rydd eventuell gammel inline høyde.
         FORM_VIEW_IDS.forEach(function(id) {
             var view = document.getElementById(id);
             if (!view) return;
@@ -12842,40 +12620,12 @@ document.addEventListener('DOMContentLoaded', function() {
             view.style.minHeight = '';
         });
 
-        // --- Toolbar reparenting: inn i scrollable host når tastatur er åpent ---
-        // Toolbar appendes til den scrollable container'en slik at den scroller
-        // SAMMEN med innholdet. Hvilken container som er host avhenger av kontekst:
-        //   - Form-views: aktiv .mobile-form, nederst i selve skjemaet
-        //   - Modal-views (saved/template/settings): aktiv .modal-body
-        //   - Servicebil-inntak-mode: picker-overlay-list (picker IS skjemaet,
-        //     så toolbar må være innenfor picker-overlay-list-scrollen)
-        // En MutationObserver-vakt re-appender toolbar hvis innerHTML på lista
-        // ødelegger den under re-rendering.
+        // --- Verktøylinja: skjema-sider = CSS (static, sist i dokumentet); Meny/Lagret/Hjem = flyttes inn i
+        // aktiv .modal-body så den ruller med lista; ellers i <body> (fast nederst).
         var toolbar = document.querySelector('.toolbar');
         if (toolbar) {
-            // REDESIGN: skjema-views reparenterer ALDRI toolbaren (formHost
-            // alltid null). Den blir i <body> og styres rent av CSS
-            // (body.kbd-editing/keyboard-focus → static, siste i scroll).
-            // Modal-views beholder sin --inflow-reparenting (modalHost).
-            var formHost = null;
-            // Et tastatur kan ikke være åpent uten et fokusert tekstfelt. Krev at
-            // et slikt FAKTISK er fokusert før toolbaren reparenteres til modal-body
-            // — ellers gir falske «tastatur åpent»-signaler (f.eks. Firefox
-            // responsive mode på PC, der visualViewport ikke emuleres og rapporterer
-            // feil høyde) en feilplassert (ikke-fixed) toolbar. På ekte PWA er et
-            // felt alltid fokusert når tastaturet er oppe, så oppførselen er uendret.
-            var _kbdFieldFocused = (typeof isKeyboardOpeningElement === 'function')
-                && isKeyboardOpeningElement(document.activeElement);
             var modalHost = findToolbarScrollHost(kbdActive && _kbdFieldFocused, activeId);
-            if (formHost) {
-                stopToolbarGuard();
-                prepareKeyboardToolbarHost(formHost);
-                toolbar.classList.remove('toolbar--inflow');
-                toolbar.classList.add('toolbar--keyboard-form');
-                if (toolbar.parentNode !== formHost) {
-                    formHost.appendChild(toolbar);
-                }
-            } else if (modalHost) {
+            if (modalHost) {
                 prepareKeyboardToolbarHost(modalHost);
                 toolbar.classList.add('toolbar--inflow');
                 toolbar.classList.remove('toolbar--keyboard-form');
@@ -12884,58 +12634,38 @@ document.addEventListener('DOMContentLoaded', function() {
                     startToolbarGuard(modalHost, toolbar);
                 }
             } else {
-                // Ingen modal-host: toolbar skal være i body uten --inflow-klasse.
-                // Garanterer alltid at klassen fjernes (selv om toolbar allerede
-                // er i body) — kritisk fordi --inflow-CSS bruker position: static
-                // og negativ margin som er feil for body-context.
                 stopToolbarGuard();
                 clearKeyboardToolbarHosts();
-                if (toolbar.classList.contains('toolbar--inflow')) {
-                    toolbar.classList.remove('toolbar--inflow');
-                }
-                if (!document.body.classList.contains('keyboard-focus')) {
-                    toolbar.classList.remove('toolbar--keyboard-form');
-                }
-                if (toolbar.parentNode !== document.body) {
-                    document.body.appendChild(toolbar);
-                }
+                toolbar.classList.remove('toolbar--inflow');
+                toolbar.classList.toggle('toolbar--keyboard-form', _formTyping);
+                if (toolbar.parentNode !== document.body) document.body.appendChild(toolbar);
             }
             // ÉN regel for alle sider: mens du skriver, står verktøylinja aldri synlig over tastaturet.
             _kbdToolbarPush(toolbar, kbdActive && _kbdFieldFocused);
         }
-        if (typeof _kbdSpacerRecheck === 'function') _kbdSpacerRecheck();
+        _kbdSpacerRecheck();
 
-        // --- Fullscreen-overlays (picker etc.): krymp til synlig viewport ---
-        // Disse er position:fixed med height:100%/100dvh og strekker seg
-        // bak tastaturet. Hvis ikke krympet, mister browseren touch-events
-        // for området bak tastaturet, og scroll i intern liste fungerer ikke.
+        // --- Helskjerms-overlays (materialvelgeren o.l.): bakgrunnen er full skjerm, men innholdet skal SLUTTE
+        // over tastaturet (bruker 28-11-2026: «når tastaturet er åpent og jeg scroller helt ned kommer jeg bare
+        // frem til FSW»). Luft = tastaturets høyde — målt, så det virker også når tastaturet legger seg over siden.
+        var kbGap = Math.max(0, Math.round((window.innerHeight || 0) - visBottom));
         FULLSCREEN_OVERLAY_IDS.forEach(function(id) {
             var overlay = document.getElementById(id);
             if (!overlay) return;
-            // Backdropen SKAL alltid være full skjerm (CSS inset:0) når aktiv.
-            // Den tidligere krympingen til vv.height gjorde at backdropen ble
-            // en kort stripe øverst → skjemaet bak ble synlig/lyst og «blødde
-            // gjennom». Popupens innhold cappes separat i popup-cap-grenen
-            // (max-height + translateY); backdropen trenger aldri krympes.
-            // Vi nullstiller defensivt for å rydde evt. stale inline-styles.
             overlay.style.top = '';
             overlay.style.bottom = '';
             overlay.style.height = '';
-            // Hele SIDER (.picker-overlay, f.eks. materialvelgeren): innholdet skal SLUTTE over
-            // tastaturet, ellers ligger slutten av lista bak det og kan aldri rulles fram (bruker
-            // 28-11-2026: «når tastaturet er åpent og jeg scroller helt ned kommer jeg bare frem til
-            // FSW»). Bakgrunnen er fortsatt full skjerm — bare innholdet får plass over tastaturet.
             if (overlay.classList.contains('picker-overlay')) {
-                var kbGap = Math.max(0, Math.round((window.innerHeight || 0) - vv.height - vv.offsetTop));
                 overlay.style.paddingBottom = (kbdActive && overlay.classList.contains('active') && kbGap > 100) ? kbGap + 'px' : '';
             }
         });
 
-        // Popups (.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-
-        // popup-sheet): sizing/posisjon eies 100% av _popupKbdSync nedenfor
-        // (dedikert vv-basert handler). applyKeyboardLayout rører ikke
-        // popup-content her — konkurrerende inline styles var årsaken til
-        // den tidligere "Avbryt/OK forsvinner"-buggen.
+        // Vinduer (.confirm-modal-content o.l.) eies 100 % av _popupKbdSync.
+
+        if (glideAnchor && glideAnchor.isConnected) {
+            var d = glideAnchor.getBoundingClientRect().top - glideFrom;
+            _kbdGlideView(glideAnchor.closest('.view, .picker-overlay') || activeView, d);
+        }
     }
 
     // Eksponer globalt — bruk i edge cases der man trenger å trigge eksplisitt.
@@ -13350,7 +13080,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', function() {
-            settleClosedKeyboardFromMetrics();
             // Umiddelbar apply: state-memo filtrerer URL-bar-mikrobevegelser.
             // Hvis logisk state har endret seg (keyboardOpen, popups), kjører
             // apply for å gi rask respons.
@@ -13363,7 +13092,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // forceNextApply bypasser state-memo så piksel-cap, view-høyde og
             // overlay-størrelse oppdateres med faktiske nye vv-verdier.
             scheduleSettleApply();
-            scheduleKeyboardTargetVisibilityCheck(document.activeElement);
+            scheduleKeyboardTargetVisibilityCheck(document.activeElement, true);
         });
         // visualViewport.scroll dropet bevisst — fyrer per frame under scroll
         // når URL-bar beveger seg, ville avbryte momentum hvis lyttet på.
@@ -13470,53 +13199,47 @@ document.addEventListener('DOMContentLoaded', function() {
         // !important slår CSS-regler som body.kbd-editing { padding-bottom: 0 }.
         scroller.style.setProperty('padding-bottom', paddingPx + 'px', 'important');
     }
-    // Luften under et RULLEOMRÅDE (ikke dokumentet) skal bare finnes så lenge området faktisk går bak tastaturet.
-    // Den ble besluttet ved fokus — FØR siden ble krympet til plassen over tastaturet — og ble aldri fjernet
-    // (04-12-2026: 383 px tom luft i Meny › Materialer). Kalles fra applyKeyboardLayout etter hver plassering.
+    function _kbdSpacerRemove(scroller) {
+        var orig = _kbdSpacerOriginal.get(scroller);
+        if (orig) scroller.style.paddingBottom = orig; else scroller.style.removeProperty('padding-bottom');
+        _kbdSpacerOriginal.delete(scroller);
+        _kbdSpacedScrollers.delete(scroller);
+    }
+    // Luften under et RULLEOMRÅDE (ikke dokumentet) skal bare finnes så lenge området faktisk går bak tastaturet —
+    // og bare så lenge det fortsatt ER et rulleområde. (04-12-2026: 383 px tom luft i Meny › Materialer.
+    // 06-12-2026: luft lagt på skjemaet mens det var eget rulleområde ble liggende da skjemaet gikk over til å
+    // flyte i dokumentet → stort tomrom mellom «Vis / Last ned / Del» og verktøylinja.)
     function _kbdSpacerRecheck() {
-        var kt = (typeof _getKeyboardTop === 'function') ? _getKeyboardTop() : null;
+        var kt = _getKeyboardTop();
         _kbdSpacedScrollers.forEach(function (scroller) {
             if (scroller === document.scrollingElement || scroller === document.documentElement || scroller === document.body) return;
-            if (kt !== null && scroller.getBoundingClientRect().bottom > kt + 1) return;   // går fortsatt bak tastaturet
-            var orig = _kbdSpacerOriginal.get(scroller);
-            if (orig) scroller.style.paddingBottom = orig; else scroller.style.removeProperty('padding-bottom');
-            _kbdSpacerOriginal.delete(scroller);
-            _kbdSpacedScrollers.delete(scroller);
+            var oy = '';
+            try { oy = getComputedStyle(scroller).overflowY; } catch (e) {}
+            var stillScroller = oy === 'auto' || oy === 'scroll' || oy === 'overlay';
+            if (stillScroller && kt !== null && scroller.getBoundingClientRect().bottom > kt + 1) return;   // går fortsatt bak tastaturet
+            _kbdSpacerRemove(scroller);
         });
     }
     function _resetAllKbdSpacers() {
-        _kbdSpacedScrollers.forEach(function(scroller) {
-            var orig = _kbdSpacerOriginal.get(scroller);
-            if (orig) {
-                scroller.style.paddingBottom = orig;
-            } else {
-                scroller.style.removeProperty('padding-bottom');
-            }
-            _kbdSpacerOriginal.delete(scroller);
-        });
-        _kbdSpacedScrollers.clear();
+        Array.from(_kbdSpacedScrollers).forEach(_kbdSpacerRemove);
     }
 
-    // Returnerer y-koordinaten (viewport-koord) av BUNNEN av cursor-linjen
-    // i et multilinje-felt — eller null hvis ikke aktuelt/mulig. Brukes så
-    // autoscroll håndterer caret-posisjon, ikke hele textarea-rect (et tall
-    // textarea kan ha topp synlig mens cursoren er bak tastaturet).
+    // Bunnen av markørens linje i et tekstområde (layout-y), eller null. Brukes når tekstområdet er høyere enn
+    // plassen over tastaturet: da er det MARKØREN som skal synes, ikke hele feltet.
     function _effectiveCaretBottom(el) {
         if (!el) return null;
         if (el.tagName === 'TEXTAREA') {
             try {
                 var value = el.value || '';
                 var pos = (typeof el.selectionStart === 'number') ? el.selectionStart : value.length;
-                var linesBefore = value.substring(0, pos).split('\n').length;
                 var cs = getComputedStyle(el);
-                var lineHeight = parseFloat(cs.lineHeight);
-                if (!lineHeight || isNaN(lineHeight)) {
-                    lineHeight = (parseFloat(cs.fontSize) || 14) * 1.4;
-                }
-                var paddingTop = parseFloat(cs.paddingTop) || 0;
                 var rect = el.getBoundingClientRect();
-                // Bunnen av cursorens linje, justert for evt. intern scroll.
-                return rect.top + paddingTop + linesBefore * lineHeight - (el.scrollTop || 0);
+                // Markøren på slutten (vanligst når man skriver): siste linje = feltets bunn minus luften.
+                if (pos >= value.length && el.scrollHeight <= el.clientHeight + 2) return rect.bottom - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
+                var lineHeight = parseFloat(cs.lineHeight);
+                if (!lineHeight || isNaN(lineHeight)) lineHeight = (parseFloat(cs.fontSize) || 14) * 1.4;
+                var linesBefore = value.substring(0, pos).split('\n').length;
+                return rect.top + (parseFloat(cs.paddingTop) || 0) + linesBefore * lineHeight - (el.scrollTop || 0);
             } catch (e) { return null; }
         }
         if (el.isContentEditable) {
@@ -13534,138 +13257,122 @@ document.addEventListener('DOMContentLoaded', function() {
         return null;
     }
 
-    function ensureKeyboardTargetVisible(el) {
-        if (!isKeyboardOpeningElement(el) || !document.body.contains(el)) return;
-        // Popup-inputs eies av _popupKbdSync — popupen er allerede løftet
-        // og størrelse-satt over tastaturet. Spacer-en under ville lagt til
-        // padding-bottom på popup-lista som skaper et stort tomrom.
-        if (el.closest && el.closest(POPUP_BACKDROP_SELECTOR)) return;
-
-        // === Native browser scroll-into-view eier posisjoneringen ===
-        // CSS scroll-padding-bottom = env(keyboard-inset-height) + 80px på
-        // body/html/.view/.mobile-form reserverer plass for tastatur + look-
-        // ahead. scrollIntoView({block:'nearest'}) lar browseren regne ut
-        // minimal scroll for å plassere input i den sikre sonen. Dette er
-        // mer robust enn å regne ut delta selv: browseren kjenner sin egen
-        // viewport, scroll-tilstand, og tastatur-geometri.
-        // Browseren gjør IKKE re-scroll automatisk når tastaturet endrer
-        // størrelse (mode-bytter, accessory-bar) i overlays-content-modus,
-        // så vi trigges fortsatt fra geometrychange/resize for å re-trigge.
-        var kbdTop = _getKeyboardTop();
-        if (kbdTop === null) {
-            // Ingen tastatur-signal — ikke autoscroll. Browseren har sin
-            // egen native fokus-scroll (uten tastatur er det ingen grunn
-            // til at vi skal overstyre).
+    // ── Rulling som holder feltet synlig (ÉN regel i hele appen, 06-12-2026) ───────────────────────────────
+    // Som iPhone/Android: flytt bare når feltet ellers står for nær / bak tastaturet. Da står feltet KBD_GAP +
+    // KBD_PEEK over tastaturet (litt av det som kommer under synes) — likt på alle sider (før: 74–89 px i
+    // ordreseddelen, 4 px i Kappeskjema/Sjekkliste, og Beskrivelse ble løftet 576 px fordi «neste felt» var
+    // hele materialdelen). Toppen av feltet havner aldri under headeren. Når tastaturet åpnes, GLIR siden
+    // (0,26 s, samme tempo som tastaturet); mens du skriver (nye linjer) flyttes den straks, uten forsinkelse.
+    var KBD_GAP = 12, KBD_PEEK = 48, KBD_HEADER = 56;
+    var _kbdAnim = null;
+    function _kbdIsDoc(sc) { return !sc || sc === document.scrollingElement || sc === document.documentElement || sc === document.body; }
+    function _kbdScrollPos(sc) { return _kbdIsDoc(sc) ? (window.scrollY || 0) : sc.scrollTop; }
+    function _kbdScrollMax(sc) {
+        var d = _kbdIsDoc(sc) ? (document.scrollingElement || document.documentElement) : sc;
+        return Math.max(0, d.scrollHeight - d.clientHeight);
+    }
+    function _kbdSetPos(sc, v) { if (_kbdIsDoc(sc)) window.scrollTo(0, v); else sc.scrollTop = v; }
+    function _kbdScrollBy(sc, delta, smooth) {
+        if (_kbdAnim && _kbdAnim.sc === sc) {   // allerede på vei: juster målet
+            _kbdAnim.to = Math.max(0, Math.min(_kbdScrollMax(sc), _kbdAnim.to + delta));
             return;
         }
+        _kbdAnim = null;
+        var from = _kbdScrollPos(sc);
+        var to = Math.max(0, Math.min(_kbdScrollMax(sc), from + delta));
+        if (Math.abs(to - from) < 1) return;
+        if (!smooth) { _kbdSetPos(sc, to); return; }
+        var a = _kbdAnim = { sc: sc, from: from, to: to, t0: performance.now() };
+        var step = function () {
+            if (_kbdAnim !== a) return;
+            var p = Math.min(1, (performance.now() - a.t0) / 260);
+            var e = 1 - Math.pow(1 - p, 3);
+            _kbdSetPos(sc, a.from + (a.to - a.from) * e);
+            if (p < 1) requestAnimationFrame(step); else _kbdAnim = null;
+        };
+        step();
+    }
+    // Fingeren på skjermen tar over (avbryt glidningen).
+    document.addEventListener('touchstart', function () { _kbdAnim = null; }, { passive: true, capture: true });
 
-        var elRect = el.getBoundingClientRect();
+    function ensureKeyboardTargetVisible(el, smooth) {
+        if (!isKeyboardOpeningElement(el) || !document.body.contains(el)) return;
+        // Felt i vinduer eies av _popupKbdSync (vinduet står allerede over tastaturet).
+        if (el.closest && el.closest(POPUP_BACKDROP_SELECTOR)) return;
+        if (el.offsetParent === null) return;
+        var kbdTop = _getKeyboardTop();
+        if (kbdTop === null) return;   // tastaturet er ikke oppe (ennå) — kjøres igjen når det kommer
 
-        // Spacer utvider scroll-rangen så siste felter (Sted, Signering) har
-        // rom å scrolle inn til hvis vi trenger å scrolle.
         var scroller = findKeyboardScrollContainer(el);
-        var _innerH = window.innerHeight || 0;
-        var _kbdH = _innerH > 0 ? _innerH - kbdTop : 0;
-        if (scroller && _kbdH > 0) {
-            // Bare så mye luft som trengs: for dokumentet (skjemaene) hele tastaturet + 120 px som før.
-            // For et rulleområde som ALLEREDE slutter over tastaturet (krympede sider/lister, f.eks.
-            // materialvelgeren, Meny, Lagret) trengs ingen ekstra luft — den gamle faste luften (450 px)
-            // blåste dem opp igjen og dyttet slutten av lista bak tastaturet (28-11-2026).
-            var _isDoc = scroller === document.scrollingElement || scroller === document.documentElement || scroller === document.body;
-            if (_isDoc) _applyKbdSpacer(scroller, _kbdH + 120);
+        var isDoc = _kbdIsDoc(scroller);
+        // Luft nederst, så også de siste feltene kan rulles over tastaturet (iOS keyboardLayoutGuide /
+        // Android adjustResize). Dokumentet: hele tastaturet + 120 px. Et rulleområde: bare det som går bak.
+        var _kbdH = (window.innerHeight || 0) - kbdTop;
+        if (_kbdH > 0) {
+            if (isDoc) _applyKbdSpacer(document.scrollingElement || document.documentElement, _kbdH + 120);
             else {
                 var _behind = Math.round(scroller.getBoundingClientRect().bottom - kbdTop);
                 if (_behind > 0) _applyKbdSpacer(scroller, _behind + 120);
             }
         }
 
-        // Beregn scroll-target med look-ahead: posisjoner fokusert slik at
-        // NESTE felts bunn lander 4px over tastatur-toppen.
-        var nextEl = _findNextNavigableElement(el);
-        var targetBottom = kbdTop - 4;
-        if (nextEl) {
-            var nextRect = nextEl.getBoundingClientRect();
-            var diff = nextRect.bottom - elRect.bottom;
-            if (diff > 0) {
-                targetBottom = kbdTop - 4 - diff;
+        // Rulling som allerede er på vei regnes med (feltet står der når glidningen er ferdig).
+        var pending = (_kbdAnim && _kbdAnim.sc === scroller) ? (_kbdAnim.to - _kbdScrollPos(scroller)) : 0;
+        var r = el.getBoundingClientRect();
+        var top = r.top - pending, bottom = r.bottom - pending;
+        var safeTop = _kbdVisibleTop() + KBD_HEADER;
+        if (!isDoc) safeTop = Math.max(safeTop, scroller.getBoundingClientRect().top - pending * 0);
+        safeTop += 8;
+        // Høyt tekstområde (høyere enn plassen): følg markøren.
+        if ((el.tagName === 'TEXTAREA' || el.isContentEditable) && (bottom - top) > (kbdTop - KBD_GAP - safeTop)) {
+            var cb = _effectiveCaretBottom(el);
+            if (cb != null) {
+                var lh = parseFloat(getComputedStyle(el).lineHeight) || 22;
+                bottom = cb - pending + 6;
+                top = bottom - lh - 6;
             }
         }
-
-        // Felt + knapp som hører sammen (f.eks. AI-feltet + «Spør»): merk beholderen med
-        // data-kbd-reveal, så løftes HELE beholderen over tastaturet — knappen skal ikke ligge
-        // bak tastaturet mens man skriver. Gjelder alle slike i appen. Feltets topp holdes synlig.
+        var want = kbdTop - KBD_GAP - KBD_PEEK;
+        // Felt + knapp som hører sammen (data-kbd-reveal, f.eks. AI-feltet + «Spør»): hele beholderen over tastaturet.
         var reveal = el.closest && el.closest('[data-kbd-reveal]');
         if (reveal) {
-            var extra = reveal.getBoundingClientRect().bottom - elRect.bottom;
-            if (extra > 0) targetBottom = Math.min(targetBottom, kbdTop - 4 - extra);
-            var vvTop = window.visualViewport ? window.visualViewport.offsetTop : 0;
-            targetBottom = Math.max(targetBottom, vvTop + 60 + elRect.height);
+            var extra = reveal.getBoundingClientRect().bottom - r.bottom;
+            if (extra > 0) want = Math.min(want, kbdTop - KBD_GAP - extra);
         }
-
-        var delta = elRect.bottom - targetBottom;
-        // KUN scroll opp når trengs (delta > 0). Hvis delta <= 0 betyr det at
-        // fokusert allerede er høyt nok til at neste felt er synlig under
-        // tastaturet — ingen scroll, ingen unødig bevegelse.
-        // Brukerens regel: "ikke scroll hvis input/neste-felt allerede synlig".
-        if (delta > 0) {
-            if (!scroller || scroller === document.scrollingElement
-                || scroller === document.documentElement
-                || scroller === document.body) {
-                window.scrollBy(0, delta);
-            } else {
-                scroller.scrollTop += delta;
-            }
+        // Toppen av feltet skal aldri under headeren.
+        want = Math.max(want, safeTop + (bottom - top));
+        var delta = 0;
+        if (bottom > want) delta = bottom - want;
+        else if (top < safeTop) delta = top - safeTop;
+        // «Litt av det som kommer under» skal aldri trekke verktøylinja fram over tastaturet (den ligger sist i det
+        // som ruller — regelen «Verktøylinja mens du skriver»). Feltet selv står uansett KBD_GAP over tastaturet.
+        var tbEl = document.querySelector('.toolbar');
+        if (tbEl && tbEl.getClientRects().length && getComputedStyle(tbEl).position !== 'fixed') {
+            var tbTop = tbEl.getBoundingClientRect().top - pending;
+            var maxD = tbTop - kbdTop;   // mer enn dette → verktøylinja over tastaturkanten (negativ = den synes allerede)
+            if (tbTop > bottom && delta > maxD) delta = Math.max(bottom - (kbdTop - KBD_GAP), maxD);
         }
+        if (Math.abs(delta) < 1) return;
+        _kbdScrollBy(scroller, Math.round(delta), !!smooth);
     }
 
-    // Finn neste navigerbare element etter et fokusert felt. Brukes for
-    // look-ahead-scroll: vi vil avsløre PRESIS ett element under fokus.
-    // Returnerer null hvis fokus er på siste element i skjemaet.
-    function _findNextNavigableElement(el) {
-        var field = el.closest && el.closest('.mobile-field');
-        if (!field) return null;
-        // 1) Søsken-felt i samme seksjon
-        var sib = field.nextElementSibling;
-        while (sib && (!sib.offsetHeight || sib.offsetHeight < 5)) {
-            sib = sib.nextElementSibling;
-        }
-        if (sib && sib.matches && (sib.matches('.mobile-field')
-            || sib.matches('.mobile-order-materials-section'))) {
-            return sib;
-        }
-        // 2) Første navigerbare element i neste seksjon
-        var section = field.closest('.mobile-section');
-        if (section) {
-            var nextSec = section.nextElementSibling;
-            while (nextSec && (!nextSec.offsetHeight || nextSec.offsetHeight < 5)) {
-                nextSec = nextSec.nextElementSibling;
-            }
-            if (nextSec) {
-                var first = nextSec.querySelector(
-                    '.mobile-section-title, .mobile-field, .mobile-add-line-btn, .timer-overview-chip'
-                );
-                if (first) return first;
-            }
-        }
-        return null;
-    }
-
-    function scheduleKeyboardTargetVisibilityCheck(el) {
+    // Kjør sjekken når layouten har satt seg (to bilder) og en gang til etter tastatur-animasjonen. Uten tastatur
+    // gjør den ingenting — den kalles igjen fra geometrychange / visualViewport-resize når tastaturet kommer.
+    function scheduleKeyboardTargetVisibilityCheck(el, smooth) {
         if (!isKeyboardOpeningElement(el)) return;
         requestAnimationFrame(function() {
-            ensureKeyboardTargetVisible(el);
+            // Layouten først (skjema-skriving, verktøylinja, krympede sider) — ellers måles feltet i den gamle.
+            if (rafScheduled) { rafScheduled = false; applyKeyboardLayout(); }
+            ensureKeyboardTargetVisible(el, smooth);
             requestAnimationFrame(function() {
-                ensureKeyboardTargetVisible(el);
+                ensureKeyboardTargetVisible(el, smooth);
             });
         });
-        setTimeout(function() { ensureKeyboardTargetVisible(el); }, 280);
+        setTimeout(function() { ensureKeyboardTargetVisible(el, smooth); }, 300);
     }
 
-    // Når brukeren tapper en annen linje i et multilinje-felt uten å bytte
-    // fokus (cursor flyttes innenfor textarea/contenteditable), fyrer
-    // `selectionchange` på document. Vi re-sjekker synlighet så cursoren
-    // alltid er synlig over tastaturet — ikke bare ved første fokus.
-    // rAF-debouncing forhindrer over-aggressiv scroll under typing.
+    // Når brukeren tapper en annen linje i et multilinje-felt uten å bytte fokus, fyrer `selectionchange` →
+    // markøren holdes synlig over tastaturet (rAF-debouncet).
     var _selChangeRaf = 0;
     document.addEventListener('selectionchange', function() {
         if (_selChangeRaf) return;
@@ -13718,72 +13425,36 @@ document.addEventListener('DOMContentLoaded', function() {
         _multilineEl = null;
     }
 
-    // === Skjema-tastatur-layout (body.kbd-editing) ===
-    // ROBUST regel: vi behandler tastaturet som åpent KUN når visningsområdet
-    // FAKTISK har krympet minst én gang i økten (et ekte skjermtastatur tar
-    // plass → visualViewport eller innerHeight krymper, sporet i
-    // viewportKeyboardDetectionConfirmed/layoutKeyboardDetectionConfirmed). På
-    // PC (Chrome/Firefox/RDM/DevTools) krymper INGENTING når du bare fokuserer et
-    // felt → flaggene blir aldri satt → kbd-editing/toolbar-static settes ALDRI.
-    // Ingen nettleser-gjetting; signalet er den faktiske skjermplassen.
-    // (Første tastatur-åpning på ekte mobil dekkes av den viewport-drevne
-    // `keyboard-focus`-klassen i applyKeyboardLayout; deretter kan fokus
-    // forhåndssette kbd-editing siden krymp ER bekreftet.)
-    var _kbdEditClearTimer = null;
-    function _isFormKbdField(el) {
-        return !!(IS_TOUCH_DEVICE
-            && (viewportKeyboardDetectionConfirmed || layoutKeyboardDetectionConfirmed)
-            && el && typeof isFormKeyboardTarget === 'function'
-            && isFormKeyboardTarget(el));
-    }
-    // Scroll-posisjon-overføring over container↔dokument-byttet. Form-viewen er
-    // ÉN node som er sin egen interne scroller (position:fixed + overflow:auto)
-    // normalt, men blir position:static/overflow:visible (dokumentet scroller)
-    // under body.kbd-editing. De to scroll-posisjonene er uavhengige og
-    // overføres ingen andre steder → uten dette hopper innholdet ved bytte.
-    // Helperen eier selve classList-mutasjonen så lesning/mutasjon/skriving
-    // skjer i SAMME tick (ingen rAF — en frame ville male upairet posisjon).
+    // === Skjema-skriving: bytte av rulleflate (body.kbd-editing) ===
+    // Skjema-siden er normalt sitt eget rulleområde (position:fixed + overflow:auto). Mens du skriver (tastaturet
+    // MÅLT oppe + skjemafelt i fokus, se _wantFormTyping) flyter den i dokumentet, og verktøylinja ligger sist.
+    // Rulleposisjonen overføres i SAMME tick som klassene byttes, så innholdet står stille.
+    // Av/på styres bare fra applyKeyboardLayout (målingen) — før 06-12-2026 også fra focusin/focusout med egne
+    // tidtakere, og «første gang i økten» oppførte seg annerledes enn resten.
     function _handoffKbdScroll(direction, opts) {
         opts = opts || {};
-        var fromScrollDismiss = !!opts.fromScrollDismiss;
         var el = document.querySelector('#view-form.view.active, #service-view.view.active, #kappe-view.view.active, #sjekkliste-view.view.active');
-        if (!el) {
-            if (direction === 'toBody') document.body.classList.add('kbd-editing');
-            else document.body.classList.remove('kbd-editing');
-            return;
-        }
+        _kbdAnim = null;   // rulleflaten byttes — en pågående glidning gjelder den gamle
+        if (!el) { _typingClasses(direction === 'toBody'); return; }
         var doc = document.scrollingElement || document.documentElement;
         function clamp(v, max) { return Math.max(0, Math.min(v, max || 0)); }
         if (direction === 'toBody') {
-            var src = el.scrollTop;                                  // pre-swap intern scroll
-            document.body.classList.add('kbd-editing');              // → static, body scroller
-            var offset = el.getBoundingClientRect().top + window.scrollY; // synkron reflow
+            var src = el.scrollTop;                                       // intern rulling før byttet
+            // Luft lagt på skjemaet mens det var eget rulleområde hører ikke hjemme i dokumentet.
+            if (_kbdSpacedScrollers.has(el)) _kbdSpacerRemove(el);
+            _typingClasses(true);                                          // → static, dokumentet ruller
+            var offset = el.getBoundingClientRect().top + window.scrollY;  // synkron reflow
             window.scrollTo(0, clamp(src + offset, doc.scrollHeight - doc.clientHeight));
         } else {
-            // ROT-ÅRSAK til «hopper til toppen ÉN gang»: ved aller første tastatur-
-            // åpning er tastatur-deteksjon ennå IKKE bekreftet, så `_isFormKbdField`
-            // er false i focusin → 'toBody' kjører ALDRI → body.kbd-editing settes
-            // aldri, og form-viewen forblir sin egen scroller (din scroll i
-            // el.scrollTop). Når tastaturet så lukkes er deteksjon bekreftet →
-            // denne 'toContainer'-grenen kjører UTEN en matchende 'toBody'. Da
-            // scrollet dokumentet aldri (doc.scrollTop = 0), så `srcY - off` ble
-            // negativt → el.scrollTop nullstilt til toppen. Fix: var vi aldri i
-            // kbd-editing, er el.scrollTop allerede riktig — IKKE rør den.
-            if (!document.body.classList.contains('kbd-editing')) {
-                return;
-            }
+            if (!document.body.classList.contains('kbd-editing')) { _typingClasses(false); return; }
             var srcY = doc.scrollTop;
             var off = el.getBoundingClientRect().top + window.scrollY;
-            document.body.classList.remove('kbd-editing');          // → fixed, intern scroller
+            _typingClasses(false);                                          // → fixed, eget rulleområde
             el.scrollTop = clamp(srcY - off, el.scrollHeight - el.clientHeight);
-            window.scrollTo(0, 0);                                   // defensiv normalisering
-
-            // Yank-back til siste fokuserte felt — KUN ved tap-utenfor-dismiss
-            // (recovery fra clamp etter spacer-fjerning). Ved scroll-dismiss
-            // har brukeren bevisst flyttet seg vekk; honorér den intensjonen
-            // (matcher iOS keyboardDismissMode=.onDrag-oppførsel).
-            if (!fromScrollDismiss
-                && _lastKbdFocusedEl && el.contains(_lastKbdFocusedEl)) {
+            window.scrollTo(0, 0);
+            // Feltet du skrev i havnet utenfor (klemt av at luften forsvant): vis det — men ikke når du selv
+            // rullet bort (lukket ved rulling; som iOS keyboardDismissMode=.onDrag).
+            if (!opts.fromScrollDismiss && _lastKbdFocusedEl && el.contains(_lastKbdFocusedEl)) {
                 var r = _lastKbdFocusedEl.getBoundingClientRect();
                 var elRect = el.getBoundingClientRect();
                 if (r.bottom < elRect.top || r.top > elRect.bottom) {
@@ -13792,11 +13463,13 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }
     }
-    // Scroll-utløst lukking: scroller-byttet (position:static→fixed) dreper en
-    // pågående momentum-fling. Derfor utsettes handoff til scrollingen har
-    // stilnet (debounce på scroll-stillhet) i stedet for en fast timer som
-    // lander midt i flingen. blur()/tastatur-skjul skjer uansett umiddelbart;
-    // kun det visuelle scroller-byttet ventes.
+    function _setFormTyping(on, opts) {
+        if (on === _formTyping) return;
+        _formTyping = on;
+        _handoffKbdScroll(on ? 'toBody' : 'toContainer', opts);
+    }
+    // Lukket ved RULLING: byttet av rulleflate dreper en pågående fling, så det utsettes til rullingen har
+    // stilnet. Tastaturet lukkes uansett med en gang; bare det visuelle byttet venter.
     var _kbdScrollSettleTimer = null;
     var _kbdScrollHandoffMaxTimer = null;
     var _kbdScrollHandoffPending = false;
@@ -13809,122 +13482,48 @@ document.addEventListener('DOMContentLoaded', function() {
     function _commitScrollHandoff() {
         if (!_kbdScrollHandoffPending) return;
         _cancelPendingScrollHandoff();
-        // Re-fokusert et felt mens vi ventet → bruker skriver igjen, ingen swap.
-        if (!_isFormKbdField(document.activeElement)) {
-            // fromScrollDismiss=true: ikke yank-tilbake til fokusert felt.
-            // Brukeren har bevisst scrollet vekk; honorér posisjonen.
-            _handoffKbdScroll('toContainer', { fromScrollDismiss: true });
-        }
+        if (!_wantFormTyping(stableKeyboardOpen)) _setFormTyping(false, { fromScrollDismiss: true });
     }
     function _scheduleScrollSettledHandoff() {
         _kbdScrollHandoffPending = true;
         if (_kbdScrollSettleTimer) clearTimeout(_kbdScrollSettleTimer);
         _kbdScrollSettleTimer = setTimeout(_commitScrollHandoff, _KBD_SCROLL_SETTLE_MS);
-        // Sikkerhetstak: aldri heng i påvente av scroll-stillhet for alltid.
-        if (!_kbdScrollHandoffMaxTimer) {
-            _kbdScrollHandoffMaxTimer = setTimeout(_commitScrollHandoff, 2500);
-        }
+        if (!_kbdScrollHandoffMaxTimer) _kbdScrollHandoffMaxTimer = setTimeout(_commitScrollHandoff, 2500);
     }
     document.addEventListener('scroll', function() {
         if (!_kbdScrollHandoffPending) return;
-        // Fortsatt scroll/momentum → skyv settle-timeren ut.
         if (_kbdScrollSettleTimer) clearTimeout(_kbdScrollSettleTimer);
         _kbdScrollSettleTimer = setTimeout(_commitScrollHandoff, _KBD_SCROLL_SETTLE_MS);
     }, { passive: true, capture: true });
 
-    function _setKbdEditing(on) {
-        if (on) {
-            if (_kbdEditClearTimer) { clearTimeout(_kbdEditClearTimer); _kbdEditClearTimer = null; }
-            // Bruker fokuserer felt igjen → avbryt evt. ventende scroll-handoff
-            // (skal IKKE bytte scroller; brukeren skriver videre).
-            _cancelPendingScrollHandoff();
-            // Allerede i kbd-editing (rask felt→felt-bytte) = ingen swap →
-            // ingen handoff, ellers ville vi nullstilt scroll uten grunn.
-            if (document.body.classList.contains('kbd-editing')) return;
-            _handoffKbdScroll('toBody');
-        } else {
-            if (_kbdEditClearTimer) clearTimeout(_kbdEditClearTimer);
-            if (_kbdScrollBlurred) {
-                // Scroll utløste lukkingen: hold kbd-editing (dokumentet
-                // forblir scroller) til flingen har stilnet, så gjør handoff.
-                _scheduleScrollSettledHandoff();
-            } else {
-                // Tapp/annet ekte blur: ingen momentum å bevare → rask
-                // grace. focusout har allerede sjekket relatedTarget — vi
-                // vet det IKKE er felt→felt-bytte. Kort grace dekker
-                // kanttilfeller hvor relatedTarget mangler men en
-                // programmatisk fokus-flytt følger umiddelbart.
-                _kbdEditClearTimer = setTimeout(function() {
-                    _kbdEditClearTimer = null;
-                    if (!_isFormKbdField(document.activeElement)) {
-                        _handoffKbdScroll('toContainer');
-                    }
-                }, 30);
-            }
-        }
-    }
-
     document.addEventListener('focusin', function(e) {
-        if (_isFormKbdField(e.target)) {
-            _setKbdEditing(true);
-        }
         if (isKeyboardOpeningElement(e.target)) {
-            // Husk siste keyboard-felt så handoff kan bringe det tilbake i
-            // syne etter dismiss (forhindrer clamp-til-bunn-hopp etter at
-            // multiline-textarea har vokst).
+            // Husk siste tastatur-felt (glidning ved lukking, «vis feltet igjen» ved bytte av rulleflate).
             _lastKbdFocusedEl = e.target;
-            // Undertrykk scroll/tapp-til-lukk i 350ms etter ENHVER tastatur-
-            // fokus (ikke kun skjema): rett etter fokus kjører programmatisk
-            // scroll-into-view og evt. popup-cap-layout som ellers ville utløst
-            // en umiddelbar blur → tastatur åpner/lukker (blink).
+            // Ingen rulle-/trykk-lukking de første 350 ms: programmatisk rulling rett etter fokus skal ikke
+            // lukke tastaturet igjen (blink).
             _kbdDismissGuardUntil = Date.now() + 350;
-            keyboardBaselineInnerHeight = Math.max(keyboardBaselineInnerHeight || 0, window.innerHeight || 0);
-            // Preemptiv keyboard-layout-setting: bare gjør dette hvis vi vet at
-            // viewport faktisk krymper på denne enheten (ekte mobil/touch). På
-            // desktop og hybrid-enheter (laptops med touchscreen, eller
-            // browsere som rapporterer pointer:coarse uten å åpne tastatur) vil
-            // viewport ALDRI krympe — derfor må vi vente på faktisk
-            // viewport-resize før vi reparenter toolbar. Uten denne guarden
-            // ble toolbar feilaktig flyttet inn i form-view ved hver focus.
-            var hasConfirmedShrink = viewportKeyboardDetectionConfirmed || layoutKeyboardDetectionConfirmed;
-            var canPreempt = hasConfirmedShrink || !window.visualViewport;
-            if (canPreempt && isFormKeyboardTarget(e.target)) {
-                stableKeyboardOpen = true;
-                if (keyboardCloseTimer) { clearTimeout(keyboardCloseTimer); keyboardCloseTimer = null; }
-                setFormKeyboardMode(true, e.target);
-                syncKeyboardFocusClass(e.target, true);
-            }
-            scheduleKeyboardTargetVisibilityCheck(e.target);
+            if (!stableKeyboardOpen) keyboardBaselineInnerHeight = Math.max(window.innerHeight || 0, keyboardBaselineInnerHeight || 0);
+            // Er tastaturet allerede oppe (felt → felt), flyttes siden nå; ellers når tastaturet kommer.
+            scheduleKeyboardTargetVisibilityCheck(e.target, true);
             scheduleApply();
         }
-        // Multilinje-felt: følg høyde-endringer mens fokusert (ny linje
-        // lagt til/slettet) så autoscrollet løfter ny linje over tastaturet.
+        // Multilinje-felt: følg høyde-endringer mens fokusert (ny linje lagt til/slettet).
         if (_isMultilineField(e.target)) _attachMultilineWatcher(e.target);
     });
     document.addEventListener('focusout', function(e) {
-        if (_isFormKbdField(e.target)) {
-            // Felt→felt-bytte: relatedTarget = neste fokuserte element. Hvis
-            // det også er et form-felt, hopp over removal helt — kbd-editing
-            // forblir og toolbar trenger ikke flytte seg. Sparer både flicker
-            // OG den synlige forsinkelsen fra grace-timeren.
-            if (e.relatedTarget && _isFormKbdField(e.relatedTarget)) {
-                return;
-            }
-            _setKbdEditing(false);
-        }
-        if (isKeyboardOpeningElement(e.target)) {
-            scheduleForcedApply();
-        }
+        if (isKeyboardOpeningElement(e.target)) scheduleForcedApply();
         if (_isMultilineField(e.target)) _detachMultilineWatcher();
+    });
+    // Rotasjon o.l. uten tastatur: ny utgangshøyde (eldre WebView der hele siden krymper med tastaturet).
+    window.addEventListener('resize', function() {
+        if (!isKeyboardOpeningElement(document.activeElement)) keyboardBaselineInnerHeight = window.innerHeight || 0;
+        scheduleApply();
     });
 
     // === Enkel tastatur-lukking i tette skjemaer ===
-    // I PWA krymper ikke viewporten når tastaturet åpnes → eneste pålitelige
-    // lukke-signal er at det fokuserte feltet får blur (focusout →
-    // _setKbdEditing(false) → body.kbd-editing fjernes → .toolbar fixed igjen).
-    // Skjemaene er så input-tette at det er vanskelig å treffe «tom plass» for
-    // å blurre. To native mønstre gjør et rent blur trivielt; begge gjenbruker
-    // den beviste focusout-stien (kaller bare blur()).
+    // Skjemaene er så input-tette at det er vanskelig å treffe «tom plass». To native mønstre (rulling og trykk
+    // utenfor et felt) kaller bare blur(); målingen i applyKeyboardLayout gjør resten når tastaturet går ned.
     var _kbdDismissGuardUntil = 0;
     var _kbdTouchStartY = 0;
     var _kbdScrollBlurred = false;
