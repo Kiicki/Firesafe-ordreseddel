@@ -6,6 +6,8 @@
 // Tastatur-test: realistisk tastatur-emulator.
 //  MODE=vk  : Android Chrome/PWA. navigator.virtualKeyboard finnes. overlaysContent=true → tastaturet legger seg OVER
 //             siden (visualViewport krymper IKKE, boundingRect + geometrychange). overlaysContent=false → vv krymper.
+//  MODE=vkbroken: API finnes, men overlaysContent virker ikke (visualViewport krymper) — brukerens telefon 06-12-2026.
+//  MODE=vkdpr: overlay virker, men høyden meldes i fysiske piksler.  MODE=none: telefonen melder ikke tastaturet (da sjekkes bare nye trykk — lukking kan ingen kode se).
 //  MODE=vv  : iPhone / nettleser uten VirtualKeyboard API → vv krymper.
 // Tastaturet åpner 60 ms etter fokus på tekstfelt, lukker 100 ms etter at fokus forsvinner (som en telefon).
 const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_npx/*/node_modules/playwright | head -1', {shell:'/bin/bash'}).toString().trim());
@@ -13,7 +15,7 @@ const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_np
   const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell' });
   const W = +(process.env.W||354), H = +(process.env.H||790), KB = +(process.env.KB||330), MODE = process.env.MODE || 'vk';
   const ONLY = process.env.ONLY || '';
-  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, isMobile: true, hasTouch: true,
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: (process.env.MODE === 'vkdpr' ? 2.625 : 1), isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36' });
   await ctx.addInitScript(([W,H,KB0,MODE]) => { let KB = KB0; window.__setKB = v => { KB = v; apply(); };
     const et = new EventTarget();
@@ -22,16 +24,17 @@ const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_np
     const KS = { open: false }; let overlays = false;
     const vk = new EventTarget();
     Object.defineProperty(vk, 'overlaysContent', { get() { return overlays; }, set(v) { v = !!v; if (v === overlays) return; overlays = v; window.__ocLog.push((v?'ON':'off') + '@' + Math.round(performance.now())); setTimeout(apply, 20); } });
-    Object.defineProperty(vk, 'boundingRect', { get() { return (KS.open && overlays) ? new DOMRect(0, H - KB, W, KB) : new DOMRect(0, 0, 0, 0); } });
+    const ovEff = () => (MODE === 'vk' || MODE === 'vkdpr') && overlays;
+    Object.defineProperty(vk, 'boundingRect', { get() { const f = MODE === 'vkdpr' ? 2.625 : 1; return (KS.open && ovEff()) ? new DOMRect(0, (H - KB) * f, W * f, KB * f) : new DOMRect(0, 0, 0, 0); } });
     vk.show = () => {}; vk.hide = () => {};
     window.__ocLog = [];
-    Object.defineProperty(navigator, 'virtualKeyboard', { value: MODE === 'vk' ? vk : undefined, configurable: true });
+    Object.defineProperty(navigator, 'virtualKeyboard', { value: /^vk/.test(MODE) ? vk : undefined, configurable: true });
     function apply() {
-      const shrink = KS.open && !(MODE === 'vk' && overlays);
+      const shrink = KS.open && !ovEff() && MODE !== 'none';
       const nh = shrink ? H - KB : H;
       const ch = vv.height !== nh; vv.height = nh;
       if (ch) { vv.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('resize')); }
-      if (MODE === 'vk') vk.dispatchEvent(new Event('geometrychange'));
+      if (/^vk/.test(MODE)) vk.dispatchEvent(new Event('geometrychange'));
     }
     window.__kbdSet = o => { if (KS.open === o) return; KS.open = o; apply(); };
     window.__kbdOpen = () => KS.open;
@@ -126,23 +129,47 @@ const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_np
         return out;
       }, [fi, k]);
       lastClose = res.close;
-      const okOpen = res.gap >= 8 && res.top >= 56;
+      const okOpen = (MODE === 'none' && res.how !== 'nytt trykk') || (res.gap >= 8 && res.top >= 56);
       let line = (okOpen ? '  ' : '✗ ') + (res.how + ':').padEnd(13) + res.f.padEnd(23) + 'luft ' + String(res.gap).padStart(4) + ' topp ' + String(res.top).padStart(4);
       if (res.close !== 'beholdt') {
-        const okClose = res.tbOK && !res.cls2 && !res.spacer && !res.tr && (Math.abs(res.move) < 3 || res.maxStep < Math.abs(res.move));
+        const okClose = MODE === 'none' || res.tbOK && !res.cls2 && !res.spacer && !res.tr && (Math.abs(res.move) < 3 || res.maxStep < Math.abs(res.move));
         line += ' | ' + res.close.padEnd(14) + ' flytt ' + String(res.move).padStart(4) + (Math.abs(res.move) >= 3 ? (res.maxStep < Math.abs(res.move) ? ' (glir)' : ' (HOPP)') : '') + (res.tbOK ? '' : ' VERKTØYLINJA IKKE NEDERST') + (res.cls2 ? ' KLASSER IGJEN ' + res.cls2 : '') + (res.spacer ? ' LUFT IGJEN ' + res.spacer : '') + (res.tr ? ' ' + res.tr : '');
         if (!okClose) line = '✗' + line.slice(1);
       }
       if (line.startsWith('✗')) bad.push(line);
       log.push(line);
     }
+    // Brukerens test 06-12-2026: siden står ØVERST, trykk hvert felt som synes (også de nederst på skjermen).
+    const top = await page.evaluate(async () => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const ov = Array.from(document.querySelectorAll('.picker-overlay.active')).pop();
+      const root = ov || document.querySelector('.view.active');
+      const out = [];
+      const vis = el => { if (el.offsetParent === null) return false; const r = el.getBoundingClientRect(); if (r.width < 5 || r.height < 5) return false; for (let p = el.parentElement; p && p !== root; p = p.parentElement) { if (p.offsetHeight === 0) return false; } return true; };
+      const fields = Array.from(root.querySelectorAll('input, textarea')).filter(i => window.__isText(i) && vis(i) && !i.disabled && !i.closest('.confirm-modal, .spec-popup-backdrop, .fakturaadresse-popup-backdrop'));
+      for (const el of fields) {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        window.__kbdSet(false); await sleep(450);
+        const sc = _findScrollableAncestor(el); if (sc === document.scrollingElement || sc === document.documentElement) scrollTo(0, 0); else sc.scrollTop = 0;
+        await sleep(100);
+        const tb = document.querySelector('.toolbar'); const tbTop = tb && getComputedStyle(tb).position === 'fixed' ? tb.getBoundingClientRect().top : innerHeight;
+        const r0 = el.getBoundingClientRect();
+        if (r0.bottom > tbTop || r0.top < 56) continue;   // synes ikke på skjermen uten å rulle
+        el.focus({ preventScroll: true }); await sleep(900);
+        const r = el.getBoundingClientRect(), kt = window.__kbTop();
+        out.push({ f: (el.id || el.placeholder || el.className.split(' ')[0]).slice(0, 26), y0: Math.round(r0.top), gap: Math.round(kt - r.bottom), top: Math.round(r.top) });
+      }
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); await sleep(400);
+      return out;
+    });
+    top.forEach(t => { const ok = t.gap >= 8 && t.top >= 56; const l = (ok ? '  ' : '✗ ') + 'fra toppen:  ' + t.f.padEnd(26) + 'y ' + String(t.y0).padStart(4) + ' → luft ' + String(t.gap).padStart(4) + ' topp ' + t.top; if (!ok) bad.push(l); log.push(l); });
     // Tastaturet blir høyere mens feltet er oppe (forslagslinje/emoji)
     const hi = await page.evaluate(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms));
       const el = document.querySelector('[data-kt="1"]'); if (document.activeElement !== el) { el.focus({preventScroll:true}); await sleep(900); }
       window.__setKB(window.__kbTop ? (innerHeight - window.__kbTop()) + 80 : 400); await sleep(800);
       const g = Math.round(window.__kbTop() - el.getBoundingClientRect().bottom); window.__setKB(innerHeight - window.__kbTop() - 80); el.blur(); await sleep(600); return g; });
-    const hl = (hi >= 8 ? '  ' : '✗ ') + 'tastaturet ble 80 px høyere: luft ' + hi;
-    if (hi < 8) bad.push(hl); log.push(hl);
+    const hl = (hi >= 8 || MODE === 'none' ? '  ' : '✗ ') + 'tastaturet ble 80 px høyere: luft ' + hi;
+    if (hl.startsWith('✗')) bad.push(hl); log.push(hl);
     totalBad += bad.length;
     console.log('\n== ' + name + (bad.length ? '  — ' + bad.length + ' FUNN' : '  — OK'));
     (process.env.V ? log : bad).forEach(l => console.log(l));

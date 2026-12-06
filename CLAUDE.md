@@ -188,11 +188,11 @@ Appen brukes mye på mobil og nettbrett. Når brukeren tapper på et input-felt 
 ### 0. GJELDENDE: ÉN TASTATURMÅLING SOM ALT FØLGER (06-12-2026)
 
 Bruker 06-12-2026: «jeg vil ha dette feilfritt … slik at jeg ikke lenger trenger å tenke på tastatur problemer … vi skal åpne og lukke tastatur flere ganger i samme skjema».
-- **Android-PWA-en: tastaturet legger seg OVER siden.** Appen slår selv på `navigator.virtualKeyboard.overlaysContent` på sidene. Da krymper visualViewport IKKE, og den eneste målingen er `boundingRect` + `geometrychange`. I vinduer slås det av (`_popupKbdActivate`), og da krymper visualViewport (som på iPhone). Før 06-12 gjettet sidene tastaturet ut fra fokus. Kommentarene sa «viewport krymper ikke i PWA», men det var appens egen innstilling. Det ga tre feil:
+- **Telefonene melder tastaturet på ULIKE måter — bruk ALLTID alle signalene.** Appen ber om `navigator.virtualKeyboard.overlaysContent` på sidene (av i vinduer, `_popupKbdActivate`). Der det virker, legger tastaturet seg over siden, og bare `boundingRect`/`geometrychange` ser det. På brukerens telefon (06-12-2026) virker det IKKE: `boundingRect` = 0, og visualViewport krymper i stedet. Første versjon av «én måling» brukte bare VK-rektangelet i overlay-modus → tastaturet ble aldri sett → Prosjektnavn lå bak tastaturet (bruker: «min første test, og du har allerede feilet»). `_kbdHeight()` = største av VK-rektangel (fysiske piksler regnes om), visualViewport-krymp og innerHeight-krymp. Ser ingen måling noen gang tastaturet, antas nedre 44 % (`_getKeyboardTop`). Anta aldri hvilken vei telefonen melder det. Før 06-12 gjettet sidene tastaturet ut fra fokus. Kommentarene sa «viewport krymper ikke i PWA», men det var appens egen innstilling. Det ga tre feil:
   - tilbake-sveip (feltet beholder fokus) → verktøylinja ble borte, og et stort tomrom lå igjen mellom «Vis/Last ned/Del» og verktøylinja;
   - samme felt trykket igjen → siden ble ikke flyttet;
   - annet felt etter lukking → siden ble ikke flyttet.
-- **`_kbdHeight()` / `_kbdVisibleBottom()` / `_getKeyboardTop()` (script-ui.js, blokken «TASTATUR — ÉN MÅLING»)** er den eneste målingen for sider. Den bruker VK-rektangelet i overlay-modus, ellers visualViewport, ellers innerHeight. Tastaturet regnes som oppe = målt OG tekstfelt i fokus (`updateKeyboardState`):
+- **`_kbdHeight()` / `_kbdVisibleBottom()` / `_getKeyboardTop()` (script-ui.js, blokken «TASTATUR — ÉN MÅLING»)** er den eneste målingen for sider (alle signalene, se over). Tastaturet regnes som oppe = målt OG tekstfelt i fokus (`updateKeyboardState`):
   - Blur → lukket med en gang.
   - Tastaturet skjult mens feltet har fokus → lukket etter 150 ms.
   - Fokus brukes bare som reserve før noen måling har sett tastaturet på enheten (`_kbdMeasured`).
@@ -210,7 +210,7 @@ Bruker 06-12-2026: «jeg vil ha dette feilfritt … slik at jeg ikke lenger tren
 - **Tastaturet går ned → innholdet glir** (`_kbdGlideView`, translate 0,24 s) i stedet for å hoppe når luften under forsvinner. Gjelder ikke når et vindu er åpent.
 - **Luft under et rulleområde fjernes når området ikke lenger går bak tastaturet ELLER ikke lenger er et rulleområde** (`_kbdSpacerRecheck`). Alt fjernes når tastaturet er nede.
 - **Helskjerms-sider og -overlays krympes / får luft etter MÅLT tastaturhøyde** (ikke `vv.height`, som er full høyde når tastaturet legger seg over siden).
-- **Test: `.claude/kbd-scroll-audit.js`** — runder med nytt trykk / tilbake-sveip / samme felt igjen / felt→felt / trykk utenfor / høyere tastatur, på alle skjemaer og Meny-sider. Kjør `MODE=vk` (Android) og `MODE=vv` (iPhone) ved 354×790 og `W=320 H=568 KB=260`, og få 0 funn før du sier ferdig på tastatur-endringer. De eldre testene (popup-audit, page-kbd, toolbar-kbd) emulerer en krympende visualViewport (= iPhone / Android i vinduer) og fjerner derfor `navigator.virtualKeyboard`.
+- **Test: `.claude/kbd-scroll-audit.js`** — runder med nytt trykk / tilbake-sveip / samme felt igjen / felt→felt / trykk utenfor / høyere tastatur, på alle skjemaer og Meny-sider. Kjør ALLE modusene — `vkbroken` (brukerens telefon: API finnes, men skjermen krymper), `vk` (tastaturet over siden), `vkdpr`, `vv` (iPhone), `none` (melder ingenting) — ved 354×790 og `W=320 H=568 KB=260`, og få 0 funn før du sier ferdig på tastatur-endringer. De eldre testene (popup-audit, page-kbd, toolbar-kbd) emulerer en krympende visualViewport (= iPhone / Android i vinduer) og fjerner derfor `navigator.virtualKeyboard`.
 
 ### Arkitektur — to lag
 

@@ -3,6 +3,8 @@
 // Tastatur-test: realistisk tastatur-emulator.
 //  MODE=vk  : Android Chrome/PWA. navigator.virtualKeyboard finnes. overlaysContent=true → tastaturet legger seg OVER
 //             siden (visualViewport krymper IKKE, boundingRect + geometrychange). overlaysContent=false → vv krymper.
+//  MODE=vkbroken: API finnes, men overlaysContent virker ikke (visualViewport krymper) — brukerens telefon 06-12-2026.
+//  MODE=vkdpr: overlay virker, men høyden meldes i fysiske piksler.  MODE=none: telefonen melder ikke tastaturet.
 //  MODE=vv  : iPhone / nettleser uten VirtualKeyboard API → vv krymper.
 // Tastaturet åpner 60 ms etter fokus på tekstfelt, lukker 100 ms etter at fokus forsvinner (som en telefon).
 const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_npx/*/node_modules/playwright | head -1', {shell:'/bin/bash'}).toString().trim());
@@ -19,16 +21,17 @@ const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_np
     const KS = { open: false }; let overlays = false;
     const vk = new EventTarget();
     Object.defineProperty(vk, 'overlaysContent', { get() { return overlays; }, set(v) { v = !!v; if (v === overlays) return; overlays = v; window.__ocLog.push((v?'ON':'off') + '@' + Math.round(performance.now())); setTimeout(apply, 20); } });
-    Object.defineProperty(vk, 'boundingRect', { get() { return (KS.open && overlays) ? new DOMRect(0, H - KB, W, KB) : new DOMRect(0, 0, 0, 0); } });
+    const ovEff = () => (MODE === 'vk' || MODE === 'vkdpr') && overlays;
+    Object.defineProperty(vk, 'boundingRect', { get() { const f = MODE === 'vkdpr' ? 2.625 : 1; return (KS.open && ovEff()) ? new DOMRect(0, (H - KB) * f, W * f, KB * f) : new DOMRect(0, 0, 0, 0); } });
     vk.show = () => {}; vk.hide = () => {};
     window.__ocLog = [];
-    Object.defineProperty(navigator, 'virtualKeyboard', { value: MODE === 'vk' ? vk : undefined, configurable: true });
+    Object.defineProperty(navigator, 'virtualKeyboard', { value: /^vk/.test(MODE) ? vk : undefined, configurable: true });
     function apply() {
-      const shrink = KS.open && !(MODE === 'vk' && overlays);
+      const shrink = KS.open && !ovEff() && MODE !== 'none';
       const nh = shrink ? H - KB : H;
       const ch = vv.height !== nh; vv.height = nh;
       if (ch) { vv.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('resize')); }
-      if (MODE === 'vk') vk.dispatchEvent(new Event('geometrychange'));
+      if (/^vk/.test(MODE)) vk.dispatchEvent(new Event('geometrychange'));
     }
     window.__kbdSet = o => { if (KS.open === o) return; KS.open = o; apply(); };
     window.__kbdOpen = () => KS.open;

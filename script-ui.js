@@ -12207,47 +12207,64 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         } catch (e) { /* ikke støttet — faller tilbake til visualViewport */ }
     }
-    function _vkOverlay() {
-        return _HAS_VKBD_API && navigator.virtualKeyboard.overlaysContent === true;
-    }
     // Hvile-gap mellom layout-viewport og visualViewport. Normalt ~0. I Firefox responsive mode (PC) emuleres
     // ikke visualViewport → gapet er en KONSTANT artefakt. Vi måler derfor relativt til minste observerte gap.
     var _minViewportGap = Infinity;
     // innerHeight før tastaturet (eldre WebView der hele siden krymper i stedet for visualViewport).
     var keyboardBaselineInnerHeight = window.innerHeight || 0;
     // Tastaturets høyde i px (0 = lukket). Den ENESTE tastaturmålingen for sider.
+    // ALLE signaler brukes — det som ser tastaturet, vinner. (06-12-2026, første versjon: i overlay-modus ble BARE
+    // VK-rektangelet brukt. På brukerens telefon er det 0 — innstillingen virker ikke der, visualViewport krymper
+    // i stedet — så tastaturet ble aldri sett og Prosjektnavn ble liggende bak det. Aldri anta hvilken vei
+    // telefonen melder tastaturet; spør alle.)
+    function _kbdVkRect() {
+        if (!_HAS_VKBD_API) return 0;
+        var br = navigator.virtualKeyboard.boundingRect, ih = window.innerHeight || 0;
+        var h = br ? br.height : 0;
+        // Noen nettlesere har meldt fysiske piksler i stedet for CSS-piksler → urimelig høyt; regn om.
+        var dpr = window.devicePixelRatio || 1;
+        if (h >= ih * 0.85 && dpr > 1) h = h / dpr;
+        return (h > KEYBOARD_THRESHOLD && h < ih * 0.85) ? Math.round(h) : 0;
+    }
+    function _kbdVvShrink() {
+        if (!window.visualViewport) return 0;
+        var vv = window.visualViewport, ih = window.innerHeight || 0;
+        var gap = ih - vv.height - vv.offsetTop;
+        if (gap >= 0 && gap < _minViewportGap) _minViewportGap = gap;
+        var d = gap - (_minViewportGap === Infinity ? 0 : _minViewportGap);
+        return (d > KEYBOARD_THRESHOLD && d < ih * 0.85) ? Math.round(d) : 0;
+    }
     function _kbdHeight() {
         var ih = window.innerHeight || 0;
         if (!ih) return 0;
-        if (_vkOverlay()) {
-            var br = navigator.virtualKeyboard.boundingRect;
-            return (br && br.height > KEYBOARD_THRESHOLD && br.height < ih * 0.85) ? Math.round(br.height) : 0;
-        }
-        if (window.visualViewport) {
-            var vv = window.visualViewport;
-            var gap = ih - vv.height - vv.offsetTop;
-            if (gap >= 0 && gap < _minViewportGap) _minViewportGap = gap;
-            var d = gap - (_minViewportGap === Infinity ? 0 : _minViewportGap);
-            if (d > KEYBOARD_THRESHOLD && d < ih * 0.85) return Math.round(d);
-        }
-        var lr = keyboardBaselineInnerHeight - ih;
-        return lr > KEYBOARD_THRESHOLD ? Math.round(lr) : 0;
+        var lr = keyboardBaselineInnerHeight - ih;   // eldre WebView: hele siden krymper
+        return Math.max(_kbdVkRect(), _kbdVvShrink(), lr > KEYBOARD_THRESHOLD ? Math.round(lr) : 0);
     }
     // Nederste synlige y (layout-koordinater, samme som getBoundingClientRect) — over tastaturet når det er oppe.
     function _kbdVisibleBottom() {
-        if (_vkOverlay()) return (window.innerHeight || 0) - _kbdHeight();
-        if (window.visualViewport) return window.visualViewport.offsetTop + window.visualViewport.height;
-        return window.innerHeight || 0;
+        var ih = window.innerHeight || 0, b = ih;
+        var vk = _kbdVkRect();
+        if (vk) b = Math.min(b, ih - vk);
+        if (window.visualViewport) b = Math.min(b, window.visualViewport.offsetTop + window.visualViewport.height);
+        return b;
     }
     function _kbdVisibleTop() {
-        return (!_vkOverlay() && window.visualViewport) ? window.visualViewport.offsetTop : 0;
+        return window.visualViewport ? Math.max(0, window.visualViewport.offsetTop) : 0;
     }
     // Tastaturets overkant, eller null når det ikke er oppe. Siste gode verdi brukes et øyeblikk hvis målingen
     // blinker 0 mens tastaturet regnes som oppe og et felt har fokus.
     var _lastValidKbdTop = null;
+    var _kbdFocusAt = 0;
     function _getKeyboardTop() {
         if (_kbdHeight() > 0) { _lastValidKbdTop = _kbdVisibleBottom(); return _lastValidKbdTop; }
-        if (_lastValidKbdTop !== null && stableKeyboardOpen && isKeyboardOpeningElement(document.activeElement)) return _lastValidKbdTop;
+        var ae = document.activeElement;
+        if (_lastValidKbdTop !== null && stableKeyboardOpen && isKeyboardOpeningElement(ae)) return _lastValidKbdTop;
+        // Siste sikring: en telefon der INGEN måling noen gang har sett tastaturet (ukjent nettleser/WebView).
+        // Da antas tastaturet å dekke nedre 44 % når et tekstfelt har hatt fokus en stund — feltet skal aldri
+        // bli liggende bak tastaturet bare fordi telefonen ikke melder det.
+        if (IS_TOUCH_DEVICE && !_kbdMeasured && isKeyboardOpeningElement(ae) && Date.now() - _kbdFocusAt > 250) {
+            return Math.round((window.innerHeight || 0) * 0.56);
+        }
         return null;
     }
 
@@ -13500,6 +13517,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (isKeyboardOpeningElement(e.target)) {
             // Husk siste tastatur-felt (glidning ved lukking, «vis feltet igjen» ved bytte av rulleflate).
             _lastKbdFocusedEl = e.target;
+            _kbdFocusAt = Date.now();
             // Ingen rulle-/trykk-lukking de første 350 ms: programmatisk rulling rett etter fokus skal ikke
             // lukke tastaturet igjen (blink).
             _kbdDismissGuardUntil = Date.now() + 350;
