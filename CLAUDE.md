@@ -188,7 +188,7 @@ Appen brukes mye på mobil og nettbrett. Når brukeren tapper på et input-felt 
 ### 0. GJELDENDE: ÉN TASTATURMÅLING SOM ALT FØLGER (06-12-2026)
 
 Bruker 06-12-2026: «jeg vil ha dette feilfritt … slik at jeg ikke lenger trenger å tenke på tastatur problemer … vi skal åpne og lukke tastatur flere ganger i samme skjema».
-- **Telefonene melder tastaturet på ULIKE måter — bruk ALLTID alle signalene.** Appen ber om `navigator.virtualKeyboard.overlaysContent` på sidene (av i vinduer, `_popupKbdActivate`). Der det virker, legger tastaturet seg over siden, og bare `boundingRect`/`geometrychange` ser det. På brukerens telefon (06-12-2026) virker det IKKE: `boundingRect` = 0, og visualViewport krymper i stedet. Første versjon av «én måling» brukte bare VK-rektangelet i overlay-modus → tastaturet ble aldri sett → Prosjektnavn lå bak tastaturet (bruker: «min første test, og du har allerede feilet»). `_kbdHeight()` = største av VK-rektangel (fysiske piksler regnes om), visualViewport-krymp og innerHeight-krymp. Ser ingen måling noen gang tastaturet, antas nedre 44 % (`_getKeyboardTop`). Anta aldri hvilken vei telefonen melder det. Før 06-12 gjettet sidene tastaturet ut fra fokus. Kommentarene sa «viewport krymper ikke i PWA», men det var appens egen innstilling. Det ga tre feil:
+- **Telefonene melder tastaturet på ULIKE måter — bruk ALLTID alle signalene.** Appen ber om `navigator.virtualKeyboard.overlaysContent` på sidene (av i vinduer, `_popupKbdActivate`). Der det virker, legger tastaturet seg over siden, og bare `boundingRect`/`geometrychange` ser det. På brukerens telefon (06-12-2026) virker det IKKE: `boundingRect` = 0, og visualViewport krymper i stedet. Første versjon av «én måling» brukte bare VK-rektangelet i overlay-modus → tastaturet ble aldri sett → Prosjektnavn lå bak tastaturet (bruker: «min første test, og du har allerede feilet»). `_kbdHeight()` = største av VK-rektangel (fysiske piksler regnes om), visualViewport-krymp og innerHeight-krymp. Ser ingen måling noen gang tastaturet, antas nedre 44 % (`_getKeyboardTop`) — BARE på telefon (`_kbdAssumeUnmeasured`, korteste skjermside < 600): nettbrett brukes ofte med fysisk tastatur, og da skal siden stå i ro. Flytende tastatur (VK-rektangel som ikke står nederst) flytter ingenting. Anta aldri hvilken vei telefonen melder det. **Gjelder ALLE enheter appen brukes på: telefon (stående + liggende), nettbrett (stående + liggende, også med fysisk tastatur), iPad, PC** — test alle, ikke bare brukerens telefon. Før 06-12 gjettet sidene tastaturet ut fra fokus. Kommentarene sa «viewport krymper ikke i PWA», men det var appens egen innstilling. Det ga tre feil:
   - tilbake-sveip (feltet beholder fokus) → verktøylinja ble borte, og et stort tomrom lå igjen mellom «Vis/Last ned/Del» og verktøylinja;
   - samme felt trykket igjen → siden ble ikke flyttet;
   - annet felt etter lukking → siden ble ikke flyttet.
@@ -210,7 +210,7 @@ Bruker 06-12-2026: «jeg vil ha dette feilfritt … slik at jeg ikke lenger tren
 - **Tastaturet går ned → innholdet glir** (`_kbdGlideView`, translate 0,24 s) i stedet for å hoppe når luften under forsvinner. Gjelder ikke når et vindu er åpent.
 - **Luft under et rulleområde fjernes når området ikke lenger går bak tastaturet ELLER ikke lenger er et rulleområde** (`_kbdSpacerRecheck`). Alt fjernes når tastaturet er nede.
 - **Helskjerms-sider og -overlays krympes / får luft etter MÅLT tastaturhøyde** (ikke `vv.height`, som er full høyde når tastaturet legger seg over siden).
-- **Test: `.claude/kbd-scroll-audit.js`** — runder med nytt trykk / tilbake-sveip / samme felt igjen / felt→felt / trykk utenfor / høyere tastatur, på alle skjemaer og Meny-sider. Kjør ALLE modusene — `vkbroken` (brukerens telefon: API finnes, men skjermen krymper), `vk` (tastaturet over siden), `vkdpr`, `vv` (iPhone), `none` (melder ingenting) — ved 354×790 og `W=320 H=568 KB=260`, og få 0 funn før du sier ferdig på tastatur-endringer. De eldre testene (popup-audit, page-kbd, toolbar-kbd) emulerer en krympende visualViewport (= iPhone / Android i vinduer) og fjerner derfor `navigator.virtualKeyboard`.
+- **Test: `.claude/kbd-scroll-audit.js`** — runder med nytt trykk / tilbake-sveip / samme felt igjen / felt→felt / trykk utenfor / høyere tastatur, på alle skjemaer og Meny-sider. Kjør ALLE modusene — `vkbroken` (brukerens telefon: API finnes, men skjermen krymper), `vk` (tastaturet over siden), `vkdpr`, `vv` (iPhone), `none` (melder ingenting) — ved 354×790 og `W=320 H=568 KB=260`, PLUSS `DEV=phone` liggende (790×354 KB=200, 568×320 KB=190), `DEV=tablet` (768×1024 KB=400, 1024×768 KB=360, og `MODE=none KB=0` = fysisk tastatur), `DEV=ipad MODE=vv` (820×1180) og `DEV=pc MODE=none KB=0` — testen inkluderer «siden øverst, trykk hvert felt» og ✓-tasten (siden skal gli, aldri hoppe) — og få 0 funn før du sier ferdig på tastatur-endringer. De eldre testene (popup-audit, page-kbd, toolbar-kbd) emulerer en krympende visualViewport (= iPhone / Android i vinduer) og fjerner derfor `navigator.virtualKeyboard`.
 
 ### Arkitektur — to lag
 
@@ -237,7 +237,7 @@ Resultat for form-views: body flyter naturlig som ett dokument. Sticky-headers (
    - **Layout viewport** (`window.innerHeight`) forblir full skjerm når tastatur åpnes
    - **Visual viewport** (`window.visualViewport.height`) krymper til området over tastaturet
    - `position: fixed`-element ankres mot **layout viewport** — så de dekker fortsatt hele skjermen, inkludert området bak tastaturet
-   - Lag-1-løsningen (static via body.keyboard-open) sidesteps dette ved å gjøre views ikke-fixed
+   - Lag-1-løsningen (static via body.kbd-editing) sidesteps dette ved å gjøre views ikke-fixed
 
 2. **CSS-prosenter er en felle:** `max-height: calc(100% - X)` på popup-content løses mot **layout viewport** (full skjerm), IKKE synlig område. En popup kan bli større enn synlig viewport selv med CSS max-height satt. Eneste robuste løsning for popups er **piksel-cap via JS** (`element.style.setProperty('max-height', px + 'px', 'important')`)
 
@@ -246,13 +246,13 @@ Resultat for form-views: body flyter naturlig som ett dokument. Sticky-headers (
 ÉN sentral funksjon eier all tastatur-respons. Hold det slik — ikke lag konkurrerende handlere.
 
 **Hva den gjør (idempotent):**
-1. Detekter keyboardOpen via `_kbdHeight()` (se punkt 0: VK-rektangel i overlay-modus, ellers `visualViewport`, ellers `window.innerHeight` mot baseline). Fokus på text-input brukes bare som reserve før en måling har sett tastaturet på enheten.
+1. Detekter keyboardOpen via `_kbdHeight()` (se punkt 0: største av VK-rektangel, `visualViewport`-krymp og `window.innerHeight` mot baseline). Fokus på text-input brukes bare som reserve før en måling har sett tastaturet på enheten.
 2. State-memo via signatur av (keyboardOpen + keyboard-focus + activeView + aktive popups + aktive overlays). Skip apply hvis logisk state er uendret. URL-bar-bevegelse under scroll blir filtrert bort siden den ikke endrer logisk state — momentum-scroll forstyrres ikke
-3. Toggle `body.keyboard-open` (Lag 1)
+3. Toggle `body.keyboard-open` (tastaturet oppe) og skjema-skriving `body.kbd-editing` + `keyboard-focus` (Lag 1, `_typingClasses`)
 4. Justere fullscreen-overlays + popup-content (Lag 2)
 
 **Triggers (alle gjennom `requestAnimationFrame`-debouncing — maks 1 apply per frame):**
-1. `visualViewport.resize` — tastatur åpnes/lukkes, orienterings-endring
+1. `navigator.virtualKeyboard` `geometrychange` + `visualViewport.resize` — tastatur åpnes/lukkes/endrer høyde, orienterings-endring (kjører også `scheduleKeyboardTargetVisibilityCheck`)
 2. **Settle-timer (250ms etter siste resize)** — forced apply som bypasser state-memo, fanger final vv-verdier etter tastatur-animasjon eller URL-bar-settle
 3. **`MutationObserver` på `document.body` (subtree)** — fanger BÅDE class-endringer på popup-backdrops OG dynamisk innsatte popups (childList). Filtrert til kun popup-backdrop-mutations for ytelse
 4. **`ResizeObserver` per aktiv popup-content** — re-kalkulerer translate når content vokser/krymper (tekst-ekspansjon, dynamisk innhold). Bruker `forceNextApply`-flagg så content-vekst bypasser state-memo
@@ -270,7 +270,7 @@ Resultat for form-views: body flyter naturlig som ett dokument. Sticky-headers (
 
 Da plukkes den AUTOMATISK opp av `applyKeyboardLayout` og MutationObserveren. Backdropen må toggle `.active`-klassen for å vises.
 
-**Ny view (full-skjerm scrollable):** Bruk `.view`-klassen og legg view-IDen til CSS-blokken `body.keyboard-open #din-view.view.active { ... }` så CSS-laget håndterer den.
+**Ny view (full-skjerm scrollable):** Bruk `.view`-klassen. Er det et skjema: legg view-IDen til `FORM_VIEW_IDS` (script-ui.js) og CSS-blokken `body.kbd-editing #din-view.view.active { ... }` så CSS-laget håndterer den.
 
 **Felt + knapp som hører sammen** (f.eks. AI-feltet + «Spør»): sett `data-kbd-reveal` på beholderen — da løfter `ensureKeyboardTargetVisible` hele beholderen over tastaturet, ikke bare feltet.
 

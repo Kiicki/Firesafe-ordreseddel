@@ -12178,16 +12178,17 @@ document.addEventListener('DOMContentLoaded', function() {
     // Bruker 06-12-2026: «jeg vil ha dette feilfritt og fungerende slik at jeg ikke lenger trenger å tenke på
     // tastatur problemer … vi skal åpne og lukke tastatur flere ganger i samme skjema så alt dette må fungere».
     //
-    // Android (Chrome/PWA): appen slår på VirtualKeyboard `overlaysContent` → tastaturet legger seg OVER siden,
-    // visualViewport krymper IKKE, og eneste måling er boundingRect + geometrychange. I vinduer slås det av
-    // (_popupKbdActivate) → der krymper visualViewport, som på iPhone.
+    // Telefonene melder tastaturet ULIKT: appen ber om VirtualKeyboard `overlaysContent` på sidene (av i vinduer,
+    // _popupKbdActivate). Der det virker, legger tastaturet seg over siden og bare boundingRect ser det; på
+    // brukerens telefon virker det ikke, og visualViewport krymper i stedet (som iPhone). Derfor brukes ALLE
+    // signalene (se _kbdHeight) — på telefon, nettbrett (også med fysisk tastatur) og PC.
     // Før denne datoen gjettet sidene tastaturet ut fra FOKUS (kommentarene sa «viewport krymper ikke i PWA» —
     // men det var appens egen innstilling). Det ga tre feil som brukeren så:
     //   • tastaturet skjult med tilbake-sveip (feltet beholder fokus) → appen trodde det var oppe: verktøylinja
     //     borte og et stort tomrom nederst (luften som ble lagt til mens tastaturet var oppe ble aldri fjernet);
     //   • tastaturet åpnet igjen / ble høyere uten ny fokus-hendelse → siden ble aldri flyttet;
     //   • trykk på et annet felt etter lukking → sjekken kjørte FØR tastaturet var oppe, og ingen kjørte etterpå.
-    // Nå: _kbdHeight() MÅLER (VK-rektangel i overlay-modus, ellers visualViewport, ellers innerHeight), og ALT
+    // Nå: _kbdHeight() MÅLER (største av VK-rektangel, visualViewport-krymp og innerHeight-krymp), og ALT
     // (skjema-layout, verktøylinja, lister, luft, rulling) følger målingen — hver gang tastaturet åpnes, lukkes
     // eller endrer høyde. Fokus brukes bare som reserve på en enhet der ingen måling ennå har sett tastaturet.
     // Test: .claude/kbd-scroll-audit.js (MODE=vk = Android, MODE=vv = iPhone; mange åpne/lukk-runder).
@@ -12223,7 +12224,10 @@ document.addEventListener('DOMContentLoaded', function() {
         var h = br ? br.height : 0;
         // Noen nettlesere har meldt fysiske piksler i stedet for CSS-piksler → urimelig høyt; regn om.
         var dpr = window.devicePixelRatio || 1;
-        if (h >= ih * 0.85 && dpr > 1) h = h / dpr;
+        var bottom = br ? br.bottom : 0;
+        if (h >= ih * 0.85 && dpr > 1) { h = h / dpr; bottom = bottom / dpr; }
+        // Flytende tastatur (Android) står ikke nederst — det dekker ikke bunnen av siden, så ingenting flyttes.
+        if (h > 0 && bottom < ih - 40) return 0;
         return (h > KEYBOARD_THRESHOLD && h < ih * 0.85) ? Math.round(h) : 0;
     }
     function _kbdVvShrink() {
@@ -12262,7 +12266,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Siste sikring: en telefon der INGEN måling noen gang har sett tastaturet (ukjent nettleser/WebView).
         // Da antas tastaturet å dekke nedre 44 % når et tekstfelt har hatt fokus en stund — feltet skal aldri
         // bli liggende bak tastaturet bare fordi telefonen ikke melder det.
-        if (IS_TOUCH_DEVICE && !_kbdMeasured && isKeyboardOpeningElement(ae) && Date.now() - _kbdFocusAt > 250) {
+        if (_kbdAssumeUnmeasured() && isKeyboardOpeningElement(ae) && Date.now() - _kbdFocusAt > 250) {
             return Math.round((window.innerHeight || 0) * 0.56);
         }
         return null;
@@ -12293,6 +12297,12 @@ document.addEventListener('DOMContentLoaded', function() {
         && (('ontouchstart' in window) || (navigator.maxTouchPoints > 0)
             || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches));
     // NB: `html.device-pc` settes i <head> (index.html) med samme UA-logikk.
+    // Reserve før noen måling har sett tastaturet: anta at det er oppe når et tekstfelt har fokus — BARE på
+    // telefon (korteste skjermside < 600). Nettbrett brukes ofte med fysisk tastatur (deksel/Bluetooth); da kommer
+    // skjermtastaturet aldri, og siden skal ikke flytte seg for et tastatur som ikke finnes. Nettbrett-nettleserne
+    // melder skjermtastaturet (visualViewport), så der ventes det på målingen.
+    var _IS_PHONE_SCREEN = Math.min(screen.width || 0, screen.height || 0) < 600;
+    function _kbdAssumeUnmeasured() { return IS_TOUCH_DEVICE && _IS_PHONE_SCREEN && !_kbdMeasured; }
 
     function isFormKeyboardTarget(el) {
         return !!(el && el.nodeType === 1 && isKeyboardOpeningElement(el) && el.closest
@@ -12528,7 +12538,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // nettbrett med fysisk tastatur) → fokus på et tekstfelt teller. Når målingen virker, bestemmer den alene
         // (tastatur skjult med tilbake-sveip = lukket, selv om feltet har fokus).
         var _kbdFieldFocused = isKeyboardOpeningElement(document.activeElement);
-        var kbdActive = keyboardOpen || (IS_TOUCH_DEVICE && !_kbdMeasured && _kbdFieldFocused);
+        var kbdActive = keyboardOpen || (_kbdAssumeUnmeasured() && _kbdFieldFocused);
         var wantTyping = _wantFormTyping(keyboardOpen);
         var activeView = document.querySelector('.view.active');
         var activeId = activeView ? activeView.id : null;

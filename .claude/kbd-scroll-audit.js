@@ -2,7 +2,7 @@
 // overlaysContent: siden krymper IKKE), MODE=vv = iPhone (visualViewport krymper). Pr. side: felt nederst → trykk →
 // luft over tastaturet ≥ 8 og toppen under headeren; lukk med tilbake-sveip (fokus blir) / trykk utenfor → verktøylinja
 // nederst, ingen klasser/luft igjen, innholdet glir; samme felt igjen etter tilbake-sveip; felt→felt; høyere tastatur.
-// Kjør: MODE=vk node .claude/kbd-scroll-audit.js   (også MODE=vv, og W=320 H=568 KB=260; V=1 viser alle runder)
+// Enheter: DEV=phone|tablet|ipad|pc (se under); DEV=tablet MODE=none = nettbrett med fysisk tastatur (siden skal stå i ro). Kjør: MODE=vk node .claude/kbd-scroll-audit.js   (også MODE=vv, og W=320 H=568 KB=260; V=1 viser alle runder)
 // Tastatur-test: realistisk tastatur-emulator.
 //  MODE=vk  : Android Chrome/PWA. navigator.virtualKeyboard finnes. overlaysContent=true → tastaturet legger seg OVER
 //             siden (visualViewport krymper IKKE, boundingRect + geometrychange). overlaysContent=false → vv krymper.
@@ -15,8 +15,14 @@ const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_np
   const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell' });
   const W = +(process.env.W||354), H = +(process.env.H||790), KB = +(process.env.KB||330), MODE = process.env.MODE || 'vk';
   const ONLY = process.env.ONLY || '';
-  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: (process.env.MODE === 'vkdpr' ? 2.625 : 1), isMobile: true, hasTouch: true,
-    userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36' });
+  // DEV=phone (standard) | tablet (Android-nettbrett) | ipad | pc (ingen skjermtastatur — siden skal stå i ro)
+  const DEV = process.env.DEV || 'phone';
+  const UAS = { phone: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36',
+    tablet: 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 Chrome/130.0 Safari/537.36',
+    ipad: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1',
+    pc: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36' };
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, screen: { width: W, height: H }, deviceScaleFactor: (process.env.MODE === 'vkdpr' ? 2.625 : 1), isMobile: DEV !== 'pc', hasTouch: DEV !== 'pc',
+    userAgent: UAS[DEV] });
   await ctx.addInitScript(([W,H,KB0,MODE]) => { let KB = KB0; window.__setKB = v => { KB = v; apply(); };
     const et = new EventTarget();
     const vv = { height: H, width: W, offsetTop: 0, offsetLeft: 0, scale: 1, pageTop: 0, addEventListener: et.addEventListener.bind(et), removeEventListener: et.removeEventListener.bind(et), dispatchEvent: et.dispatchEvent.bind(et) };
@@ -46,7 +52,7 @@ const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_np
     document.addEventListener('focusout', () => { setTimeout(() => { if (window.__auto && !isText(document.activeElement)) window.__kbdSet(false); }, 100); }, true);
     // Bilde-for-bilde-sporing av et elements skjerm-posisjon
     window.__track = (el) => { const arr = []; let on = true; const f = () => { if (!on) return; arr.push(Math.round(el.getBoundingClientRect().top)); requestAnimationFrame(f); }; requestAnimationFrame(f); return () => { on = false; return arr; }; };
-  }, [W,H,KB,MODE]);
+  }, [W,H,(DEV === 'pc' ? 0 : KB),(DEV === 'pc' ? 'none' : MODE)]);
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('PAGEERR', e.message.slice(0,150)));
   await page.goto('file:///mnt/c/Users/Igor/Desktop/Firesafe-ordreseddel/index.html'); await page.waitForTimeout(2500);
@@ -64,7 +70,7 @@ const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_np
   ];
   const CYC = +(process.env.CYC || 10);
   let totalBad = 0;
-  console.log('MODE=' + MODE + ' ' + W + '×' + H + ' tastatur ' + KB + ' → topp ' + (H-KB) + ', ' + CYC + ' runder pr. side');
+  console.log('DEV=' + DEV + ' MODE=' + MODE + ' ' + W + '×' + H + ' tastatur ' + KB + ' → topp ' + (H-KB) + ', ' + CYC + ' runder pr. side');
   for (const [name, js] of PAGES) {
     if (ONLY && !name.includes(ONLY)) continue;
     await page.goto('file:///mnt/c/Users/Igor/Desktop/Firesafe-ordreseddel/index.html'); await page.waitForTimeout(2200);
@@ -157,18 +163,47 @@ const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_np
         if (r0.bottom > tbTop || r0.top < 56) continue;   // synes ikke på skjermen uten å rulle
         el.focus({ preventScroll: true }); await sleep(900);
         const r = el.getBoundingClientRect(), kt = window.__kbTop();
-        out.push({ f: (el.id || el.placeholder || el.className.split(' ')[0]).slice(0, 26), y0: Math.round(r0.top), gap: Math.round(kt - r.bottom), top: Math.round(r.top) });
+        // Skriv litt, så ✓ (Enter): tastaturet lukkes — feltet skal gli, aldri hoppe.
+        let jump = 0, moved = 0;
+        if (el.tagName === 'INPUT') {
+          // Som Chrome når man skriver i et dekket felt: rull nærmeste rulleflate akkurat så langt at feltet er over tastaturet.
+          const rr = el.getBoundingClientRect();
+          if (kt < innerHeight && rr.bottom > kt) {
+            let sc = el.parentElement; while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if ((o === 'auto' || o === 'scroll') && sc.scrollHeight > sc.clientHeight) break; sc = sc.parentElement; }
+            const d = Math.ceil(rr.bottom - kt);
+            if (sc && sc !== document.body) sc.scrollTop += d; else window.scrollBy(0, d);
+            await sleep(200);
+          }
+          const yBefore = el.getBoundingClientRect().top;
+          const stop = window.__track(el);
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          await sleep(700);
+          const arr = stop();
+          let prev = yBefore; arr.forEach(y => { jump = Math.max(jump, Math.abs(y - prev)); prev = y; });
+          moved = Math.round(el.getBoundingClientRect().top - yBefore);
+        }
+        out.push({ f: (el.id || el.placeholder || el.className.split(' ')[0]).slice(0, 26), y0: Math.round(r0.top), gap: Math.round(kt - r.bottom), top: Math.round(r.top), pc: !window.__kbdOpen() && kt >= innerHeight, jump, moved });
       }
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); await sleep(400);
       return out;
     });
-    top.forEach(t => { const ok = t.gap >= 8 && t.top >= 56; const l = (ok ? '  ' : '✗ ') + 'fra toppen:  ' + t.f.padEnd(26) + 'y ' + String(t.y0).padStart(4) + ' → luft ' + String(t.gap).padStart(4) + ' topp ' + t.top; if (!ok) bad.push(l); log.push(l); });
+    top.forEach(t => {
+      // PC: ingen skjermtastatur → feltet skal stå der det stod. Ellers: luft over tastaturet og under headeren.
+      const noKbd = DEV === 'pc' || (MODE === 'none' && DEV !== 'phone');   // PC, eller nettbrett med fysisk tastatur
+      const okPos = noKbd ? Math.abs(t.top - t.y0) < 2 : (t.gap >= 8 && t.top >= 56);
+      const okJump = t.jump <= 40;   // ✓: glidning (små steg pr. bilde), aldri et hopp
+      const l = (okPos && okJump ? '  ' : '✗ ') + 'fra toppen:  ' + t.f.padEnd(26) + 'y ' + String(t.y0).padStart(4) + ' → luft ' + String(t.gap).padStart(4) + ' topp ' + String(t.top).padStart(4) + ' | ✓: flytt ' + String(t.moved).padStart(4) + ' største steg ' + t.jump + (okJump ? '' : ' HOPP');
+      if (!(okPos && okJump)) bad.push(l); log.push(l); });
     // Tastaturet blir høyere mens feltet er oppe (forslagslinje/emoji)
-    const hi = await page.evaluate(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms));
+    let hi = await page.evaluate(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms));
       const el = document.querySelector('[data-kt="1"]'); if (document.activeElement !== el) { el.focus({preventScroll:true}); await sleep(900); }
-      window.__setKB(window.__kbTop ? (innerHeight - window.__kbTop()) + 80 : 400); await sleep(800);
-      const g = Math.round(window.__kbTop() - el.getBoundingClientRect().bottom); window.__setKB(innerHeight - window.__kbTop() - 80); el.blur(); await sleep(600); return g; });
-    const hl = (hi >= 8 || MODE === 'none' ? '  ' : '✗ ') + 'tastaturet ble 80 px høyere: luft ' + hi;
+      // Høyere tastatur (forslagsrad, emoji): +80 px, men aldri så høyt at header (56) + feltet + luft ikke får plass
+      // over (liggende telefon: 354 px høy skjerm — et tastatur på 80 % av skjermen finnes ikke).
+      const kb0 = innerHeight - window.__kbTop(), grow = Math.max(0, Math.min(80, innerHeight - kb0 - 56 - el.offsetHeight - 20));
+      window.__setKB(kb0 + grow); await sleep(800);
+      const g = Math.round(window.__kbTop() - el.getBoundingClientRect().bottom); window.__setKB(kb0); el.blur(); await sleep(600); return [g, grow]; });
+    const grow = Array.isArray(hi) ? hi[1] : 80; if (Array.isArray(hi)) hi = hi[0];
+    const hl = (hi >= 8 || MODE === 'none' ? '  ' : '✗ ') + 'tastaturet ble ' + grow + ' px høyere: luft ' + hi;
     if (hl.startsWith('✗')) bad.push(hl); log.push(hl);
     totalBad += bad.length;
     console.log('\n== ' + name + (bad.length ? '  — ' + bad.length + ' FUNN' : '  — OK'));

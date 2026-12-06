@@ -1,4 +1,4 @@
-const CACHE_NAME = 'firesafe-v2610';
+const CACHE_NAME = 'firesafe-v2612';
 const ASSETS = [
     '/Firesafe-ordreseddel/',
     '/Firesafe-ordreseddel/index.html',
