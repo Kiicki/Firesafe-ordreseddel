@@ -51,7 +51,7 @@
     })();
     </script>
     <link rel="preload" href="fonts/roboto-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="styles.css?v=1393">
+    <link rel="stylesheet" href="styles.css?v=1407">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" defer></script>
     <!-- PDF.js: brukes til å vise («Vis») den ekte tekst-PDF-en i appen -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" defer></script>
@@ -91,13 +91,10 @@
             <div class="modal-header" id="form-header">
                 <button class="header-back-btn" onclick="navigateBack()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
                 <span id="form-header-title" data-i18n="form_title">Ordreseddel</span>
-                <button class="header-save-btn" id="header-save-btn" onclick="saveForm()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span data-i18n="toolbar_save">Lagre</span></button>
+                <button class="header-save-btn" id="header-save-btn" onclick="saveForm()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span data-i18n="toolbar_save">Lagre</span></button><button class="header-save-btn header-edit-btn" id="header-edit-btn" onclick="_fsReopen('own')" style="display:none"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg><span data-i18n="btn_edit_form">Rediger</span></button>
             </div>
 
-            <div id="sent-banner" class="sent-banner" style="display:none;">
-                <span data-i18n="sent_banner_text">Dette skjemaet er sendt</span>
-                <span class="sent-banner-hint" data-i18n="sent_banner_hint">Trykk «Lagre» for å flytte til lagrede skjemaer</span>
-            </div>
+            <div id="sent-banner" class="sent-banner fs-banner--sendt" style="display:none;"><div class="fs-banner-row"><span class="status-dot s-sent"></span><span class="fs-banner-text"><span class="fs-banner-title" data-i18n="fs_banner_sendt">Lukket</span><span class="sent-banner-hint" data-i18n="fs_hint_sendt">Sendt til kunden</span></span><button type="button" class="fs-banner-btn" onclick="_fsReopenClosed('own')" data-i18n="fs_reopen_btn">Gjenåpne</button></div></div>
 
         <!-- Mobile-friendly input form -->
         <div class="mobile-form" id="mobile-form">
@@ -188,7 +185,8 @@
                     <label data-i18n="label_kundens_underskrift">Kundens underskrift</label>
                     <div class="signature-preview" id="mobile-signature-preview">
                         <img id="signature-preview-img" style="display:none">
-                        <span class="signature-placeholder" data-i18n="signature_not_signed">Ikke signert</span>
+                        <span class="signature-placeholder" data-i18n="signature_sign_in_preview">Ikke signert · signeres i Vis</span>
+                            <span class="fakturaadresse-chevron">›</span>
                     </div>
                     <input type="hidden" id="mobile-kundens-underskrift">
                 </div>
@@ -204,14 +202,18 @@
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                     <span data-i18n="btn_download">Last ned</span>
                 </button>
-                <button type="button" class="form-action-btn btn-form-export" onclick="formShare('own')">
+                <button type="button" class="form-action-btn btn-form-export" data-st="ferdig sendt" onclick="formShare('own')">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                     <span data-i18n="btn_share">Del</span>
                 </button>
                 <!-- Som Kappeskjema/Servicebil: to statuser (Lagret → Sendt); knappen skjules når skjemaet er sendt -->
-                <button type="button" class="form-action-btn btn-form-sent" id="btn-form-sent" onclick="_formMarkStatus('sendt')">
+                <button type="button" class="form-action-btn btn-form-ferdig" data-st="lagret" onclick="_fsFerdig('own')">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="8 12.5 11 15.5 16.5 9.5"/></svg>
+                    <span data-i18n="btn_fs_ferdig">Ferdig</span>
+                </button>
+                <button type="button" class="form-action-btn btn-form-sent" data-st="ferdig" id="btn-form-sent" onclick="_formMarkStatus('sendt')">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-                    <span data-i18n="btn_mark_sent">Merk sendt</span>
+                    <span data-i18n="btn_mark_sent">Merk lukket</span>
                 </button>
             </div>
 
@@ -351,6 +353,7 @@
     <div class="confirm-modal" id="confirm-modal" onclick="closeConfirmModal(false)">
         <div class="confirm-modal-content" onclick="event.stopPropagation()">
             <div class="confirm-modal-text" id="confirm-modal-text">Er du sikker?</div>
+            <div class="confirm-modal-body" id="confirm-modal-body" style="display:none"></div>
             <div class="confirm-modal-buttons">
                 <button class="confirm-btn-cancel" onclick="closeConfirmModal(false)" data-i18n="btn_cancel">Avbryt</button>
                 <button class="confirm-btn-ok" id="confirm-btn-ok" onclick="closeConfirmModal(true)">Fjern</button>
@@ -1341,15 +1344,13 @@
             <div class="modal-header" id="service-header">
                 <button class="header-back-btn" onclick="navigateBack()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
                 <span data-i18n="servicebil_title">Servicebil</span>
-                <button class="header-save-btn" id="service-save-btn" onclick="saveServicebilForm()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span data-i18n="toolbar_save">Lagre</span></button>
+                <button class="header-save-btn" id="service-save-btn" onclick="saveServicebilForm()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span data-i18n="toolbar_save">Lagre</span></button><button class="header-save-btn header-edit-btn" id="service-edit-btn" onclick="_fsReopen('service')" style="display:none"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg><span data-i18n="btn_edit_form">Rediger</span></button>
             </div>
             <div class="servicebil-mode-toggle" id="servicebil-mode-toggle">
                 <button type="button" class="mode-btn active" data-mode="inntak" onclick="_setServicebilMode('inntak')" data-i18n="servicebil_inntak">Inntak</button>
                 <button type="button" class="mode-btn" data-mode="uttak" onclick="_setServicebilMode('uttak')" data-i18n="servicebil_uttak">Uttak</button>
             </div>
-            <div id="service-sent-banner" class="sent-banner servicebil-uttak-only" style="display:none;">
-                <span data-i18n="sent_banner_text">Dette skjemaet er sendt</span>
-            </div>
+            <div id="service-sent-banner" class="sent-banner fs-banner--sendt servicebil-uttak-only" style="display:none;"><div class="fs-banner-row"><span class="status-dot s-sent"></span><span class="fs-banner-text"><span class="fs-banner-title" data-i18n="fs_banner_sendt">Lukket</span><span class="sent-banner-hint" data-i18n="fs_hint_sendt">Sendt til kunden</span></span><button type="button" class="fs-banner-btn" onclick="_fsReopenClosed('service')" data-i18n="fs_reopen_btn">Gjenåpne</button></div></div>
             <div class="mobile-form" id="service-form">
                 <!-- Inntak-modus seksjon: material-picker auto-åpnes ved Inntak-modus -->
                 <div class="mobile-section servicebil-inntak-only">
@@ -1380,7 +1381,8 @@
                         <label data-i18n="service_label_signatur">Signatur</label>
                         <div class="signature-preview" id="service-signature-preview">
                             <img id="service-signature-preview-img" style="display:none">
-                            <span class="signature-placeholder" data-i18n="signature_not_signed">Ikke signert</span>
+                            <span class="signature-placeholder" data-i18n="signature_sign_in_preview">Ikke signert · signeres i Vis</span>
+                            <span class="fakturaadresse-chevron">›</span>
                         </div>
                     </div>
                 </div>
@@ -1394,13 +1396,17 @@
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                         <span data-i18n="btn_download">Last ned</span>
                     </button>
-                    <button type="button" class="form-action-btn btn-form-export" onclick="formShare('service')">
+                    <button type="button" class="form-action-btn btn-form-export" data-st="ferdig sendt" onclick="formShare('service')">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                         <span data-i18n="btn_share">Del</span>
                     </button>
-                    <button type="button" class="form-action-btn btn-form-sent" id="btn-service-sent" onclick="markServiceAsSent()">
+                    <button type="button" class="form-action-btn btn-form-ferdig" data-st="lagret" onclick="_fsFerdig('service')">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="8 12.5 11 15.5 16.5 9.5"/></svg>
+                    <span data-i18n="btn_fs_ferdig">Ferdig</span>
+                </button>
+                <button type="button" class="form-action-btn btn-form-sent" data-st="ferdig" id="btn-service-sent" onclick="markServiceAsSent()">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-                        <span data-i18n="btn_mark_sent">Merk sendt</span>
+                        <span data-i18n="btn_mark_sent">Merk lukket</span>
                     </button>
                 </div>
             </div>
@@ -1414,11 +1420,9 @@
             <div class="modal-header" id="kappe-header">
                 <button class="header-back-btn" onclick="navigateBack()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
                 <span data-i18n="kappe_title">Kappeskjema</span>
-                <button class="header-save-btn" id="kappe-save-btn" onclick="saveKappeForm()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span data-i18n="toolbar_save">Lagre</span></button>
+                <button class="header-save-btn" id="kappe-save-btn" onclick="saveKappeForm()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span data-i18n="toolbar_save">Lagre</span></button><button class="header-save-btn header-edit-btn" id="kappe-edit-btn" onclick="_fsReopen('kappe')" style="display:none"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg><span data-i18n="btn_edit_form">Rediger</span></button>
             </div>
-            <div id="kappe-sent-banner" class="sent-banner" style="display:none;">
-                <span data-i18n="sent_banner_text">Dette skjemaet er sendt</span>
-            </div>
+            <div id="kappe-sent-banner" class="sent-banner fs-banner--sendt" style="display:none;"><div class="fs-banner-row"><span class="status-dot s-sent"></span><span class="fs-banner-text"><span class="fs-banner-title" data-i18n="fs_banner_sendt">Lukket</span><span class="sent-banner-hint" data-i18n="fs_hint_sendt">Sendt til kunden</span></span><button type="button" class="fs-banner-btn" onclick="_fsReopenClosed('kappe')" data-i18n="fs_reopen_btn">Gjenåpne</button></div></div>
             <div class="mobile-form" id="kappe-form">
                                 <div class="mobile-section">
                     <div class="mobile-section-title" data-i18n="kappe_section_project">Prosjekt</div>
@@ -1520,13 +1524,17 @@
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                         <span data-i18n="btn_download">Last ned</span>
                     </button>
-                    <button type="button" class="form-action-btn btn-form-export" onclick="formShare('kappe')">
+                    <button type="button" class="form-action-btn btn-form-export" data-st="ferdig sendt" onclick="formShare('kappe')">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                         <span data-i18n="btn_share">Del</span>
                     </button>
-                    <button type="button" class="form-action-btn btn-form-sent" id="btn-kappe-sent" onclick="markKappeAsSent()">
+                    <button type="button" class="form-action-btn btn-form-ferdig" data-st="lagret" onclick="_fsFerdig('kappe')">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="8 12.5 11 15.5 16.5 9.5"/></svg>
+                    <span data-i18n="btn_fs_ferdig">Ferdig</span>
+                </button>
+                <button type="button" class="form-action-btn btn-form-sent" data-st="ferdig" id="btn-kappe-sent" onclick="markKappeAsSent()">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-                        <span data-i18n="btn_mark_sent">Merk sendt</span>
+                        <span data-i18n="btn_mark_sent">Merk lukket</span>
                     </button>
                 </div>
             </div>
@@ -1600,7 +1608,7 @@
                 <button class="header-save-btn" id="kvittering-save-btn" onclick="saveKvitteringForm()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span data-i18n="toolbar_save">Lagre</span></button>
             </div>
             <div id="kvittering-sent-banner" class="sent-banner" style="display:none;">
-                <span data-i18n="sent_banner_text">Dette skjemaet er sendt</span>
+                <span data-i18n="sent_banner_text">Dette skjemaet er lukket</span>
             </div>
             <div class="mobile-form" id="kvittering-form">
                                 <div class="mobile-section">
@@ -1673,7 +1681,7 @@
                     </button>
                     <button type="button" class="form-action-btn btn-form-sent" id="btn-kvittering-sent" onclick="markKvitteringAsSent()">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-                        <span data-i18n="btn_mark_sent">Merk sendt</span>
+                        <span data-i18n="btn_mark_sent">Merk lukket</span>
                     </button>
                 </div>
             </div>
@@ -2323,6 +2331,7 @@
         <div class="signature-overlay-content">
             <div class="signature-overlay-header">
                 <button class="signature-overlay-btn" onclick="closeSignatureOverlay()">Avbryt</button>
+                <div class="signature-overlay-what" id="signature-overlay-what" hidden></div>
                 <div class="signature-overlay-actions">
                     <button class="signature-overlay-clear-btn" onclick="clearSignatureCanvas()">Nullstill</button>
                     <button class="signature-overlay-btn signature-overlay-confirm" onclick="confirmSignature()">OK</button>
@@ -2334,16 +2343,17 @@
 
     <!-- Preview overlay -->
     <div class="preview-overlay" id="preview-overlay">
+        <!-- Samme header som alle sider (06-12-2026): tilbake-pil + tittel + oransje knapp (som «Lagre»). -->
         <div class="preview-overlay-header">
-            <button class="preview-close-btn" onclick="closePreview()">&#10005; Lukk</button>
-            <button class="preview-sign-btn" onclick="previewSign()">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-                Signer
-            </button>
+            <button class="header-back-btn preview-close-btn" onclick="closePreview()" aria-label="Tilbake"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
+            <span class="preview-title" id="preview-title"></span>
+            <button class="header-save-btn preview-sign-btn" onclick="previewSign()"></button>
         </div>
         <div class="preview-scroll" id="preview-scroll">
             <!-- form-container appended here by JS -->
         </div>
+        <!-- Last ned · Del · Merk sendt (samme rad som nederst i skjemaet) — _previewActionsFromForm/_previewActionsForList -->
+        <div class="preview-actions" id="preview-actions" hidden></div>
     </div>
 
     <!-- Instant view routing - runs before any external scripts load -->
@@ -2388,6 +2398,19 @@
             ve.classList.add('active');
             if (b) document.body.classList.add(b);
         }
+        // OPPSTART: en side som fylles av appen, vises først når den er ferdig tegnet (bruker 06-12-2026:
+        // ved oppdatering viste skjemaet oransje «Velg prosjekt»/tomme felt et øyeblikk før riktig innhold).
+        // HTML-en alene er bare et tomt skall (skjema uten data, lista uten tittel/rader, Meny uten profil) —
+        // derfor skjules siden (grå bakgrunn + verktøylinja, som Timebok/Dokumenter allerede gjør) til
+        // oppstartens gjenoppretting er ferdig. Hjem og innlogging er riktige fra HTML-en og vises med en gang.
+        // Fjernes rett etter DOMContentLoaded (alle oppstarts-handlere er da kjørt), med 4 s reserve.
+        if (v && v !== 'template-modal' && v !== 'login-view') {
+            var hroot = document.documentElement;
+            hroot.classList.add('app-booting');
+            var unboot = function () { hroot.classList.remove('app-booting'); };
+            document.addEventListener('DOMContentLoaded', function () { setTimeout(unboot, 0); });
+            setTimeout(unboot, 4000);
+        }
         // Restore settings sub-page title immediately to avoid flash
         var st = sessionStorage.getItem('firesafe_settings_title');
         if (st && v === 'settings-modal') {
@@ -2395,14 +2418,32 @@
             if (te) te.textContent = st;
         }
         // Activate correct state immediately to avoid flash
-        if (v === 'view-form') {
-            if (sessionStorage.getItem('firesafe_current_sent') === '1') {
-                var sb = document.getElementById('sent-banner');
-                if (sb) sb.style.display = 'block';
-                var bfs = document.getElementById('btn-form-sent');
-                if (bfs) bfs.style.display = 'none';
+        // Skjema-status (Lagret/Ferdig/Lukket) slik den sist ble vist (_fsApplyUi husker den): statuslinja,
+        // Lagre/Rediger, knapperaden nederst og låsen står riktig fra første tegning ved oppdatering.
+        var fsKind = { 'view-form': 'own', 'service-view': 'service', 'kappe-view': 'kappe' }[v];
+        var fsIds = { own: ['sent-banner', 'header-save-btn', 'header-edit-btn'], service: ['service-sent-banner', 'service-save-btn', 'service-edit-btn'], kappe: ['kappe-sent-banner', 'kappe-save-btn', 'kappe-edit-btn'] }[fsKind];
+        var fsUi = null;
+        try { fsUi = fsKind ? JSON.parse(sessionStorage.getItem('firesafe_fs_ui_' + fsKind) || 'null') : null; } catch (e) {}
+        if (fsUi && fsUi.st && ve) {
+            var fsSt = fsUi.st;
+            ve.setAttribute('data-fs-status', fsSt);
+            [].forEach.call(ve.querySelectorAll('.form-actions [data-st]'), function (x) {
+                x.style.display = (' ' + x.getAttribute('data-st') + ' ').indexOf(' ' + fsSt + ' ') !== -1 ? '' : 'none';
+            });
+            var fsBan = document.getElementById(fsIds[0]), fsSave = document.getElementById(fsIds[1]), fsEdit = document.getElementById(fsIds[2]);
+            if (fsSave) fsSave.style.display = fsSt === 'lagret' ? '' : 'none';
+            if (fsEdit) fsEdit.style.display = fsSt === 'ferdig' ? '' : 'none';
+            if (fsSt !== 'lagret') {
+                ve.classList.add('form-locked');
+                if (fsBan) {
+                    fsBan.classList.toggle('fs-banner--ferdig', fsSt === 'ferdig');
+                    fsBan.classList.toggle('fs-banner--sendt', fsSt === 'sendt');
+                    if (fsUi.html) fsBan.innerHTML = fsUi.html;
+                    fsBan.style.display = 'block';
+                }
             }
-        } else if (v === 'saved-modal') {
+        }
+        if (v === 'saved-modal') {
             var ht = sessionStorage.getItem('firesafe_hent_tab');
             var mt = document.querySelectorAll('#saved-modal .modal-tab');
             if (mt.length) mt[ht === 'service' ? 1 : 0].classList.add('active');
@@ -2969,9 +3010,9 @@
     </div>
     <script>(function () { try { var n = window._sugBadgeEarly; if (!n) return; var d = document.getElementById('menu-pending-dot'); d.textContent = n; d.hidden = false; } catch (e) {} })();</script>
 
-    <script src="lang.js?v=594"></script>
-    <script src="script.js?v=693"></script>
-    <script src="script-ui.js?v=1666"></script>
+    <script src="lang.js?v=602"></script>
+    <script src="script.js?v=700"></script>
+    <script src="script-ui.js?v=1675"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('service-worker.js');

@@ -927,7 +927,9 @@ body:has(:is(
     background: #f0f0f0;
 }
 
-.btn-form-sent {
+/* Neste steg er oransje: «Ferdig» (Lagret) og «Merk sendt» (Ferdig) — STATUS: LAGRET → FERDIG → SENDT */
+.btn-form-sent,
+.btn-form-ferdig {
     border-color: #E8501A;
     color: #E8501A;
 }
@@ -2580,9 +2582,13 @@ body.kbd-editing .toolbar:not(.toolbar--inflow) {
     margin-bottom: 12px;
 }
 
-.mobile-field:last-child {
+.mobile-field:last-child,
+/* Siste SYNLIGE felt: skjulte felt etter det (f.eks. signaturen i Servicebil) teller ikke (06-12-2026). */
+.mobile-field:not(:has(~ :not(input[type="hidden"], script, template))) {
     margin-bottom: 0;
 }
+/* Tekstfelt står ikke på tekstlinja (ga 3 px ekstra luft under, som under bokstaver med «hale»). */
+.mobile-field textarea { vertical-align: top; }
 
 .mobile-field label {
     display: block;
@@ -3761,11 +3767,12 @@ div.tw-row { cursor: default; }
    dermed mørkere enn all tekst i raden. Umettet, så den konkurrerer ikke med
    gult om oppmerksomheten. */
 .status-dot.s-draft { background: #F5A623; }
-.status-dot.s-sent { background: #2D7FF9; }
+.status-dot.s-sent { background: #8E8E93; }   /* «Lukket» — siste steg, grå = avsluttet (06-12-2026) */
+.status-dot.s-ferdig { background: #34A853; }   /* Ferdig (låst, kan signeres/sendes) — _STATUS_COLORS.ferdig */
 .status-dot.s-done { background: #3a3a3c; }
 /* «Merk neste status»-knapp i lista. Samme farger som prikkene over — mark-ferdig
    sto igjen som grønn gjennom to palett-endringer fordi den ble glemt. */
-.saved-item-action-btn.mark-sent { color: #2D7FF9; }
+.saved-item-action-btn.mark-sent { color: #8E8E93; }
 .saved-item-action-btn.mark-ferdig { color: #3a3a3c; }
 
 
@@ -5160,10 +5167,14 @@ body.picker-active .confirm-modal {
 
 .confirm-modal-text {
     margin-bottom: 16px;
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 700;
-    color: #222;
+    color: #1a1a1a;
+    line-height: 1.3;
 }
+/* Spørsmål med forklaring: fet tittel + vanlig grå tekst under — samme som «Ulagrede endringer» (06-12-2026). */
+#confirm-modal .confirm-modal-text:has(+ .confirm-modal-body:not([style*="none"])) { margin-bottom: 8px; }
+.confirm-modal-body { font-size: 15px; font-weight: 400; color: #555; line-height: 1.4; margin-bottom: 18px; }
 
 .confirm-modal-buttons {
     display: flex;
@@ -5238,7 +5249,7 @@ body.picker-active .confirm-modal {
 }
 
 /* Ulagrede endringer (Avbryt / Forkast / Lagre) */
-.unsaved-modal-title { font-size: 18px; font-weight: 700; color: #1a1a1a; margin-bottom: 8px; }
+.unsaved-modal-title { font-size: 17px; font-weight: 700; color: #1a1a1a; line-height: 1.3; margin-bottom: 8px; }   /* = .confirm-modal-text */
 .unsaved-modal-text { font-size: 15px; color: #555; line-height: 1.4; margin-bottom: 18px; }
 .confirm-btn-ok.unsaved-btn-save { background: #2196F3; }   /* samme blå som «sendt»-status */
 .confirm-btn-ok.unsaved-btn-save:active { background: #1976D2; }
@@ -7100,48 +7111,7 @@ html:not(.device-pc) select:not([multiple]):not([data-native]) { pointer-events:
     margin: 0 auto;
     flex-shrink: 0;
 }
-.preview-close-btn {
-    background: none;
-    border: 1px solid rgba(255,255,255,0.3);
-    color: #fff;
-    font-size: 13px;
-    padding: 4px 14px;
-    border-radius: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-}
-.preview-close-btn:active {
-    opacity: 0.6;
-}
-.preview-close-btn.done {
-    background: #E8501A;
-    border: none;
-}
-.preview-sign-btn {
-    background: #E8501A;
-    border: none;
-    color: #fff;
-    font-size: 13px;
-    padding: 4px 14px;
-    border-radius: 14px;
-    cursor: pointer;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-}
-.preview-sign-btn:active {
-    background: #C94615;
-}
-.preview-sign-btn.signed {
-    background: #4CAF50;
-}
-.preview-sign-btn.signed:active {
-    background: #43A047;
-}
+/* .preview-close-btn / .preview-sign-btn: se blokken «SIGNERING I «VIS»» nederst (samme header som alle sider). */
 .preview-scroll {
     flex: 1;
     min-height: 0;
@@ -13882,7 +13852,7 @@ body.settings-modal-open #settings-modal .modal-body { background: var(--page-bg
 #kvittering-view > .modal-content, #sjekkliste-view > .modal-content { background: var(--page-bg); }
 :is(#view-form, #service-view, #kappe-view, #kvittering-view) .mobile-section {
     background: var(--card-bg); border-radius: var(--card-radius); box-shadow: var(--card-shadow);
-    padding: 14px 14px 2px; margin-bottom: 12px;
+    padding: 14px; margin-bottom: 12px;   /* lik luft øverst og nederst (06-12-2026: 2 px under siste felt — «altfor tett») */
 }
 :is(#view-form, #service-view, #kappe-view, #kvittering-view) .mobile-section .mobile-section {
     background: none; box-shadow: none; padding: 0; border-radius: 0;
@@ -13903,7 +13873,7 @@ body.settings-modal-open #settings-modal .modal-body { background: var(--page-bg
 #sjekkliste-view, #sj-pane-form, #sj-pane-list { background: var(--page-bg); }
 #sj-pane-form .sj-sec {
     background: var(--card-bg); border-radius: var(--card-radius); box-shadow: var(--card-shadow);
-    padding: 14px 14px 8px; margin-bottom: 12px;
+    padding: 14px 14px 12px; margin-bottom: 12px;   /* + radens 2 px = 14 nederst, som øverst og som de andre skjemaene */
 }
 #sj-pane-form .sj-sec .sj-sec-title { font-size: 15px; font-weight: 600; color: var(--text); margin: 0 0 2px; padding: 0; border-bottom: none; }
 /* Sjekkliste-oversikten (prosjekter) og hull-lista = samme kort-liste som Lagret. */
@@ -14746,9 +14716,11 @@ body.bulk-select-active #saved-new-btn, .header-add-btn--held { visibility: hidd
 .list-status-seg .tb-seg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .list-group-count { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .list-status-seg .tb-seg-btn.active .list-group-count { color: #E8501A; }
-.modal-body[data-list-tab="lagret"] > .list-group[data-group="sendt"],
-.modal-body[data-list-tab="sendt"] > .list-group[data-group="lagret"],
-.modal-body[data-list-tab="lagret"] > .load-more-btn { display: none; }
+.modal-body[data-list-tab="lagret"] > .list-group:not([data-group="lagret"]),
+.modal-body[data-list-tab="ferdig"] > .list-group:not([data-group="ferdig"]),
+.modal-body[data-list-tab="sendt"] > .list-group:not([data-group="sendt"]),
+.modal-body[data-list-tab="lagret"] > .load-more-btn,
+.modal-body[data-list-tab="ferdig"] > .load-more-btn { display: none; }
 .modal-body[data-list-tab="alle"] > .list-group:has(> .list-group-empty) { display: none; }   /* tom gruppe i «Alle»: ingen tomt kort / mellomrom */
 .list-group + .list-group { margin-top: 12px; }   /* Lagret- og Sendt-kortet i «Alle»/søk */
 .list-group-empty { padding: 28px 8px; }
@@ -15178,3 +15150,144 @@ body.preview-active .bulk-action-bar { display: none !important; }
     border-radius: var(--control-radius); border-color: var(--control-border);
 }
 
+
+/* ════ TOMT VALG-FELT (06-12-2026) ════
+   Felt som fylles ut i et vindu (Materialer, Etasje og område, Arbeidstid og montører — ordreseddel, servicebil,
+   sjekkliste). TOMT = oransje «+ Legg til»-knapp, samme som «+ Legg til bestilling» (.add-btn); UTFYLT = knappen
+   forsvinner og innholdet vises i grå boks med ›. Oransje = ikke fylt ut ennå.
+   Historikk: før stod «+ Materialer» under etiketten «Materialer» (bruker: «hver knapp har en header som sier det
+   samme som knappen») → prøvd grå boks med grått «Legg til ›» samme dag; forkastet (bruker: «alt er svart / grått
+   gjør det enkelt å overse de 3 feltene … ser du orange så visste du at det ikke var utfylt»). Teksten er nå bare
+   «+ Legg til» — etiketten over sier hva.
+   Markup: _pickEmptyHtml() (script.js) + klassen .pick-empty. Høy spesifisitet: overstyrer de gamle knappereglene. */
+.pick-empty.pick-empty.pick-empty:is(.mobile-add-mat-btn, .mobile-plan-btn, .mobile-arbeidstid-btn, .sj-soft-btn),
+#sj-pane-form #sj-mat-btn.pick-empty {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    width: 100%; min-height: var(--control-h); height: auto; margin: 0; padding: 6px 14px; box-sizing: border-box;   /* samme høyde som feltene (36 px) */
+    background: #fff; border: 1px solid #e4e4e9; border-radius: var(--control-radius); box-shadow: none;
+    font-size: 14px; font-weight: 500; color: #E8501A; text-align: center;
+    -webkit-tap-highlight-color: transparent;
+}
+.pick-empty.pick-empty.pick-empty:is(.mobile-add-mat-btn, .mobile-plan-btn, .mobile-arbeidstid-btn, .sj-soft-btn):active,
+#sj-pane-form #sj-mat-btn.pick-empty:active { background: var(--press-bg); }
+.pick-empty.pick-empty.pick-empty:is(.mobile-add-mat-btn, .mobile-plan-btn, .mobile-arbeidstid-btn, .sj-soft-btn).has-materials,
+#sj-pane-form #sj-mat-btn.pick-empty.has-materials { display: none; }
+
+/* ════ SIGNERING I «VIS» (06-12-2026) ════
+   Kunden signerer det ferdige dokumentet i «Vis», ikke skjemaet (underskrift-feltet i skjemaet åpner «Vis»).
+   Flere skjemaer i «Vis» fra lista: hvert skjema har en signeringslinje under seg (navn + Signer / ✓ Signert);
+   headeren har «Signer alle» / «Signer resten». Signaturvinduet viser hva som signeres (#signature-overlay-what).
+
+   HEADEREN = samme som alle sider (bruker: «header og knapper har annen stil og størrelse»): 56 px, #333,
+   oransje tilbake-pil (.header-back-btn) til venstre, tittel 17/600, «Signer» = .header-save-btn (som «Lagre»).
+   Signert = rolig knapp med ramme (ingen grønn, ingen «Ferdig»). Samme knapp i signeringslinja under skjemaene. */
+.preview-overlay .preview-overlay-header {
+    position: relative; justify-content: flex-start; gap: 10px;
+    height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 10px 0 52px;
+    background: #333; color: #fff; font-size: 17px; font-weight: 600;
+}
+.preview-overlay .preview-overlay-header .header-back-btn { top: env(safe-area-inset-top); }
+.preview-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-overlay .preview-sign-btn.signed,
+.pv-sign-btn.signed {
+    background: transparent; color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+.preview-overlay .preview-sign-btn.signed:active { background: rgba(255, 255, 255, 0.1); opacity: 1; }
+.pv-form, .pv-form-pages { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; }
+.pv-sign-bar {
+    display: flex; align-items: center; gap: 10px; width: calc(100% - 16px); max-width: 800px; box-sizing: border-box;
+    padding: 10px 10px 10px 14px; margin-bottom: 10px; background: var(--card-bg); border-radius: var(--card-radius); box-shadow: var(--card-shadow);
+}
+.pv-sign-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+/* Samme knapp som «Signer» i headeren (.header-save-btn: 36 px, 14/600, radius 18) */
+.pv-sign-btn {
+    flex-shrink: 0; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px;
+    border: none; border-radius: 18px; background: #E8501A; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.pv-sign-btn:active { opacity: 0.6; }
+.pv-sign-btn.signed { color: var(--text); box-shadow: inset 0 0 0 1px #e4e4e9; }
+.pv-sign-btn.signed:active { background: var(--press-bg); opacity: 1; }
+.signature-overlay-what {
+    flex: 1; min-width: 0; padding: 0 10px; text-align: center; font-size: 13px; font-weight: 500; color: #555;
+    overflow-wrap: anywhere; line-height: 1.3;
+}
+.signature-overlay-what[hidden] { display: none; }
+/* Underskrift-feltet i skjemaet: viser status og ÅPNER «Vis» → samme oppbygning som Fakturaadresse
+   (felt med tekst til venstre og › til høyre), ikke et tomt tekstfelt med sentrert tekst. */
+.mobile-field .signature-preview {
+    justify-content: flex-start; gap: 10px; height: auto; min-height: var(--control-h);
+    padding: 2px 12px; border-radius: var(--control-radius);
+}
+.mobile-field .signature-preview:active { background: #f8f8f8; }
+.mobile-field .signature-preview img { height: 30px; max-width: calc(100% - 30px); object-fit: contain; object-position: left center; }
+.mobile-field .signature-preview .signature-placeholder { flex: 1; min-width: 0; text-align: left; font-size: 16px; color: #999; }
+.mobile-field .signature-preview img[style*="block"] ~ .signature-placeholder { display: none; }
+/* Knapperad nederst i «Vis» (Last ned · Del · Merk sendt) — samme .form-actions/.form-action-btn som nederst
+   i skjemaet, på en lys stripe under dokumentet. Bredde som headeren (800 px på PC). */
+.preview-actions {
+    flex-shrink: 0; background: var(--page-bg); box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.08);
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+}
+.preview-actions[hidden] { display: none; }
+.preview-actions .form-actions { padding: 0; max-width: 800px; margin: 0 auto; }
+
+
+/* ═══ STATUS: LAGRET → FERDIG → SENDT (06-12-2026) ═══
+   Bruker: «lagre betyr lagre hvor vi fortsatt kan redigere. vi kan ikke sende før den er ferdig og når det
+   sendes blir det merket som sendt / lukket». Banneret over skjemaet viser Ferdig (grønn) / Sendt (blå),
+   samme farger som prikkene i lista. Låst skjema: felt er av (JS), knapper som endrer noe stoppes (JS,
+   «_fsLock»); åpne/lukke kort, «Vis», knapperaden nederst og headeren virker. */
+/* Statuslinja øverst i et Ferdig/Lukket skjema = et vanlig hvitt kort (DESIGNSTANDARD): prikk i listefargen,
+   status (15/600) + én grå linje, «Gjenåpne» til høyre på Lukket. Erstatter den fargede stripa (06-12-2026). */
+.sent-banner.fs-banner--ferdig,
+.sent-banner.fs-banner--sendt {
+    background: var(--card-bg); color: var(--text);
+    border: none; border-radius: var(--card-radius); box-shadow: var(--card-shadow);
+    padding: 12px 14px; text-align: left;
+    width: auto; margin: 12px 15px 0;
+}
+.fs-banner-row { display: flex; align-items: center; gap: 12px; }
+.sent-banner.fs-banner--ferdig .status-dot,
+.sent-banner.fs-banner--sendt .status-dot { width: 10px; height: 10px; flex-shrink: 0; margin: 0; align-self: flex-start; margin-top: 6px; }   /* på linje med statusordet */
+.fs-banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fs-banner-title { font-size: 15px; font-weight: 600; line-height: 1.25; }
+.sent-banner.fs-banner--ferdig .sent-banner-hint,
+.sent-banner.fs-banner--sendt .sent-banner-hint { margin: 0; font-size: 12.5px; font-weight: 400; color: var(--text-2); opacity: 1; }
+.fs-banner-btn {
+    flex-shrink: 0; height: 36px; padding: 0 14px;
+    background: var(--card-bg); color: #E8501A; border: 1px solid #E8501A; border-radius: var(--control-radius, 6px);
+    font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
+}
+.fs-banner-btn:active { background: var(--press-bg); }
+/* Sperret = ser sperret ut, likt som et deaktivert felt (#f0f0f0 / #999). JS merker med data-fs-off
+   (samme regel som klikk-sperren): «box» = felt/knapp med flate (prosjekt, fakturaadresse, materialer,
+   etasje, arbeidstid, «+ Legg til», «+ Legg til bestilling» …), «plain» = ikon/tekst uten flate
+   (søppelkasse, ×, modusvalg). Hvitt = kan fortsatt trykkes (åpne/lukke, «Vis», underskrift, «Ført uke»). */
+.view.form-locked [data-fs-off] { cursor: default; }
+.view.form-locked [data-fs-off="box"] {
+    background: #f0f0f0 !important;
+    border-color: #e4e4e9 !important;
+    color: #999 !important;
+    box-shadow: none !important;
+    filter: grayscale(1);
+}
+.view.form-locked [data-fs-off="box"] * { color: #999 !important; }
+.view.form-locked [data-fs-off="box"] [data-fs-off="box"] { background: transparent !important; border-color: transparent !important; }
+.view.form-locked [data-fs-off="plain"] { filter: grayscale(1); opacity: .4; }
+/* Valgt i en bryter (Inntak | Uttak o.l.) forblir synlig valgt — hvit flate, grå tekst — så man ser HVA som er valgt. */
+.view.form-locked [data-fs-off].active { background: var(--card-bg) !important; color: #999 !important; filter: none; opacity: 1; }
+.view.form-locked input:disabled,
+.view.form-locked textarea:disabled,
+.view.form-locked select:disabled { background: #f0f0f0; color: #999; }
+/* OPPSTART (index.html, «Instant view routing»): siden vises først når appen har tegnet den ferdig — aldri
+   det tomme HTML-skallet (oransje «Velg prosjekt», tomme felt, feil tittel) et øyeblikk. */
+html.app-booting .view.active { visibility: hidden; }
+/* Første tegning ved oppdatering: oppstartsskriptet setter .form-locked før JS rekker å slå av feltene —
+   feltene er grå med en gang (ingen hvit → grå-blink). */
+.view.form-locked .mobile-form :is(input:not([type=checkbox]):not([type=radio]), textarea, select) { background: #f0f0f0; color: #999; }
+/* Blokkert valg (ikke ferdig): synlig, men grått — trykk forklarer hvorfor (aldri «sendt halvveis»). */
+.form-action-btn.is-blocked,
+.bulk-export-icon.is-blocked,
+.bulk-status-option.is-blocked { opacity: .4; }
+.pv-sign-note { font-size: 13px; color: var(--text-2); white-space: nowrap; }

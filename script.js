@@ -2139,8 +2139,25 @@ function safeSetItem(key, value) {
     catch(e) { console.error('localStorage quota exceeded:', key); }
 }
 
+// Firestore godtar ikke lister i lister, og signaturstrekene er det (signaturePaths = [[{x,y}…]…]).
+// Før 06-12-2026 ble derfor HELE skjemaet avvist av Firebase så snart det var signert («Nested arrays are
+// not supported») — signerte skjemaer kom aldri til andre enheter. I Firebase lagres strekene nå som
+// [{p:[{x,y}…]}…]; appen og den lokale cachen bruker listeformen. _sigPathsIn leser begge formene.
+function _fsSafeSig(data) {
+    if (!data || !Array.isArray(data.signaturePaths) || !data.signaturePaths.some(Array.isArray)) return data;
+    var out = Object.assign({}, data);
+    out.signaturePaths = data.signaturePaths.map(function (p) { return Array.isArray(p) ? { p: p } : p; });
+    return out;
+}
+function _sigPathsIn(v) {
+    if (!Array.isArray(v)) return [];
+    return v.map(function (p) { return Array.isArray(p) ? p : (p && Array.isArray(p.p) ? p.p : []); })
+        .filter(function (p) { return p.length; });
+}
+
 function enqueueUserDocSet(collectionName, docId, data, context, options) {
     if (!currentUser || !db || !docId) return;
+    data = _fsSafeSig(data);
     if (!window._pendingFirestoreOps) window._pendingFirestoreOps = Promise.resolve();
     window._pendingFirestoreOps = window._pendingFirestoreOps.then(function() {
         var ref = db.collection('users').doc(currentUser.uid).collection(collectionName).doc(docId);
@@ -2164,6 +2181,7 @@ function enqueueUserDocDelete(collectionName, docId, context) {
 
 function enqueueUserDocMove(targetCollection, sourceCollection, docId, data, context) {
     if (!currentUser || !db || !docId) return;
+    data = _fsSafeSig(data);
     if (!window._pendingFirestoreOps) window._pendingFirestoreOps = Promise.resolve();
     window._pendingFirestoreOps = window._pendingFirestoreOps.then(function() {
         return db.collection('users').doc(currentUser.uid).collection(targetCollection).doc(docId).set(data);
@@ -2194,7 +2212,7 @@ function enqueueUserDocMoveBatch(ops, context) {
         return Promise.all(chunks.map(function(chunk) {
             var batch = db.batch();
             chunk.forEach(function(op) {
-                batch.set(userRef.collection(op.target).doc(op.id), op.data);
+                batch.set(userRef.collection(op.target).doc(op.id), _fsSafeSig(op.data));
                 if (op.source && op.source !== op.target) {
                     batch.delete(userRef.collection(op.source).doc(op.id));
                 }
@@ -2783,9 +2801,20 @@ function getServiceFormDataSnapshot() {
 // Confirmation modal
 let pendingConfirmAction = null;
 
+// Spørsmål = fet kort TITTEL + vanlig grå forklaring under (som varslene på iPhone/Android og «Ulagrede
+// endringer»; bruker 06-12-2026: hele meldingen fet ble tungt). Generisk: teksten deles etter det første
+// spørsmålstegnet som har mer tekst etter seg («Gjenåpne skjemaet? Det blir Lagret …» → tittel + forklaring).
+// Uten «? …» vises hele meldingen som tittel, som før. Skriv nye spørsmål slik: «Spørsmål? Forklaring.»
+function _confirmSplit(message) {
+    var s = String(message == null ? '' : message);
+    var m = s.match(/^([\s\S]*?\?)\s+(\S[\s\S]*)$/);
+    return m ? { title: m[1], body: m[2] } : { title: s, body: '' };
+}
 function showConfirmModal(message, onConfirm, buttonText, buttonColor) {
-
-    document.getElementById('confirm-modal-text').textContent = message;
+    var parts = _confirmSplit(message);
+    document.getElementById('confirm-modal-text').textContent = parts.title;
+    var bodyEl = document.getElementById('confirm-modal-body');
+    if (bodyEl) { bodyEl.textContent = parts.body; bodyEl.style.display = parts.body ? '' : 'none'; }
     const okBtn = document.getElementById('confirm-btn-ok');
     okBtn.textContent = buttonText || t('btn_remove');
     okBtn.style.backgroundColor = buttonColor || '#e74c3c';
@@ -2974,6 +3003,14 @@ window.addEventListener('resize', function () { _isMobileW = null; });
 function isMobile() {
     if (_isMobileW == null) _isMobileW = window.innerWidth;   // == null: også før linjen over er kjørt
     return _isMobileW <= 1024;
+}
+
+// TOMT VALG-FELT (06-12-2026): felt som fylles ut i et vindu (Materialer, Etasje og område, Arbeidstid og
+// montører) = oransje «+ Legg til» (som «+ Legg til bestilling») — oransje viser at det ikke er fylt ut. Etiketten
+// over sier hva (før: «+ Materialer» under «Materialer» = samme ord to ganger). Utfylt: knappen skjules og
+// innholdet vises. CSS: .pick-empty (blokken «TOMT VALG-FELT»). Ny slik seksjon → bruk denne + klassen.
+function _pickEmptyHtml() {
+    return '+ ' + escapeHtml(t('btn_add'));
 }
 
 // Auto-resize textarea to fit content (maxLines caps visible lines)
@@ -3401,7 +3438,7 @@ function createOrderCard(orderData, expanded) {
             <div class="mobile-order-materials-section${cachedRequiredSettings && cachedRequiredSettings.save && cachedRequiredSettings.save.materialer ? ' field-required' : ''}">
                 <label class="mobile-order-sublabel" data-i18n="order_materials_label">${t('order_materials_label')}</label>
                 <div class="mobile-order-materials" onclick="openMaterialPicker(this)"></div>
-                <button type="button" class="mobile-add-mat-btn" onclick="openMaterialPicker(this)">+ ${t('order_add_material')}</button>
+                <button type="button" class="mobile-add-mat-btn pick-empty" onclick="openMaterialPicker(this)">${_pickEmptyHtml()}</button>
                 <button type="button" class="section-skip-link" onclick="toggleOrderSkip(this, 'materier')" data-i18n="order_skip_materialer">${t('order_skip_materialer')}</button>
                 <div class="section-skip-status" hidden>
                     <span class="section-skip-icon">✓</span>
@@ -3415,7 +3452,7 @@ function createOrderCard(orderData, expanded) {
                  velgeren med Område-feltet nederst. Arbeidstid-vinduet har nå bare timer + montører. -->
             <div class="mobile-field mobile-order-plan-field">
                 <label data-i18n="order_plan_omrade">${t('order_plan_omrade')}</label>
-                <button type="button" class="mobile-plan-btn" onclick="openPlanPicker(this)">+ ${t('order_plan_omrade')}</button>
+                <button type="button" class="mobile-plan-btn pick-empty" onclick="openPlanPicker(this)">${_pickEmptyHtml()}</button>
                 <div class="plan-display" onclick="openPlanPicker(this)">
                     <span class="plan-display-text"></span>
                     <span class="fakturaadresse-chevron">›</span>
@@ -3423,7 +3460,7 @@ function createOrderCard(orderData, expanded) {
             </div>
             <div class="mobile-field mobile-order-arbeidstid-section${cachedRequiredSettings && cachedRequiredSettings.save && cachedRequiredSettings.save.dager ? ' field-required' : ''}">
                 <label data-i18n="order_days_section">${t('order_days_section')}</label>
-                <button type="button" class="mobile-arbeidstid-btn" onclick="openDagTimerModal(this)">+ ${t('order_days_section')}</button>
+                <button type="button" class="mobile-arbeidstid-btn pick-empty" onclick="openDagTimerModal(this)">${_pickEmptyHtml()}</button>
                 <div class="dag-timer-display" onclick="openDagTimerModal(this)">
                     <span class="dag-timer-display-text"></span>
                     <span class="fakturaadresse-chevron">›</span>
@@ -4018,7 +4055,7 @@ function _updateAddMatBtnState(matContainer) {
     if (!btn) return;
     var hasMat = !!matContainer.querySelector('.mobile-material-row');
     btn.classList.toggle('has-materials', hasMat);
-    btn.textContent = '+ ' + t('order_add_material');
+    btn.innerHTML = _pickEmptyHtml();
 }
 
 function getMaterialsFromContainer(matContainer) {
@@ -8409,7 +8446,7 @@ function createServiceEntryCard(entryData, expanded) {
             '<div class="mobile-order-materials-section' + matReq + '">' +
                 '<label class="mobile-order-sublabel" data-i18n="order_materials_label">' + t('order_materials_label') + '</label>' +
                 '<div class="mobile-order-materials" onclick="openMaterialPicker(this)"></div>' +
-                '<button type="button" class="mobile-add-mat-btn" onclick="openMaterialPicker(this)">+ ' + t('order_add_material') + '</button>' +
+                '<button type="button" class="mobile-add-mat-btn pick-empty" onclick="openMaterialPicker(this)">' + _pickEmptyHtml() + '</button>' +
                 '<button type="button" class="section-skip-link" onclick="toggleOrderSkip(this, \'materier\')" data-i18n="order_skip_materialer">' + t('order_skip_materialer') + '</button>' +
                 '<div class="section-skip-status" hidden>' +
                     '<span class="section-skip-icon">✓</span>' +
@@ -8534,7 +8571,7 @@ function setServiceFormData(data) {
     if (ukeEl) ukeEl.value = data.uke || '';
 
     // Restore signature
-    window._serviceSignaturePaths = data.signaturePaths || [];
+    window._serviceSignaturePaths = _sigPathsIn(data.signaturePaths);
     var sigInput = document.getElementById('service-signatur');
     if (sigInput) sigInput.value = data.signatureImage || '';
     var srvPreviewImg = document.getElementById('service-signature-preview-img');
@@ -8904,7 +8941,21 @@ async function openSignatureOverlay() {
     document.addEventListener('touchmove', _blockSignatureGestures, { passive: false });
     document.addEventListener('gesturestart', _blockSignatureGestures, { passive: false });
     currentPath = [];
-    if (signatureTarget === 'service') {
+    // Hva som signeres står i signaturvinduet (kunden ser hvilke skjemaer signaturen gjelder —
+    // viktig når én signatur brukes på flere skjemaer, «Signer alle» i Vis).
+    var whatEl = document.getElementById('signature-overlay-what');
+    if (whatEl) { whatEl.textContent = window._sigWhatText || ''; whatEl.hidden = !window._sigWhatText; }
+    if (signatureTarget === 'list') {
+        // Signering fra «Vis» i skjemalista (_pvSign* i script-ui.js): skjemaet er ikke åpent, så
+        // signaturen hentes fra/leveres til _listSigCtx. Det åpne skjemaets signatur legges til side
+        // og settes tilbake etterpå (_listSigRestore).
+        var ls = window._listSigCtx || {};
+        ls.prevPaths = signaturePaths; ls.prevAspect = canvasAspectRatio; ls.cleared = false;
+        signaturePaths = JSON.parse(JSON.stringify(ls.paths || []));
+        signaturePathsBackup = JSON.parse(JSON.stringify(signaturePaths));
+        window._signatureImageBackup = ls.image || '';
+        if (ls.aspect) canvasAspectRatio = ls.aspect;
+    } else if (signatureTarget === 'service') {
         signaturePaths = window._serviceSignaturePaths || [];
         signaturePathsBackup = JSON.parse(JSON.stringify(signaturePaths));
         window._signatureImageBackup = document.getElementById('service-signatur').value || '';
@@ -8922,7 +8973,8 @@ async function openSignatureOverlay() {
             // Fallback: if no stroke data but signature image exists (old saved forms),
             // draw the existing image onto the canvas
             if (signaturePaths.length === 0) {
-                var sigData = signatureTarget === 'service'
+                var sigData = signatureTarget === 'list' ? ((window._listSigCtx || {}).image || '')
+                    : signatureTarget === 'service'
                     ? document.getElementById('service-signatur').value
                     : document.getElementById('mobile-kundens-underskrift').value;
                 if (sigData && sigData.startsWith('data:image')) {
@@ -8952,6 +9004,7 @@ function cleanupSignatureOverlay() {
     var overlay = document.getElementById('signature-overlay');
     overlay.classList.remove('active');
     document.body.classList.remove('signature-active');
+    window._sigWhatText = '';
     _restoreScrollPositions(window._signatureSavedScroll);
     window._signatureSavedScroll = null;
     overlay.style.width = '';
@@ -8970,7 +9023,23 @@ function cleanupSignatureOverlay() {
     }
 }
 
+// Signering fra «Vis» i lista: sett det åpne skjemaets signatur tilbake (se openSignatureOverlay).
+function _listSigRestore() {
+    var ls = window._listSigCtx;
+    if (!ls) return;
+    signaturePaths = ls.prevPaths || [];
+    signaturePathsBackup = JSON.parse(JSON.stringify(signaturePaths));
+    if (ls.prevAspect) canvasAspectRatio = ls.prevAspect;
+    window._listSigCtx = null;
+}
+
 function closeSignatureOverlay() {
+    if (signatureTarget === 'list') {
+        cleanupSignatureOverlay();
+        signatureTarget = 'form';
+        _listSigRestore();
+        return;
+    }
     signaturePaths = signaturePathsBackup;
     canvasAspectRatio = window._canvasAspectRatioBackup || canvasAspectRatio;
     // Restore image values in case Nullstill cleared them
@@ -9141,6 +9210,7 @@ function clearSignatureCanvas() {
         _drawSignatureBaseline(signatureCtx, w, h);
         signaturePaths = [];
         currentPath = [];
+        if (signatureTarget === 'list') { if (window._listSigCtx) window._listSigCtx.cleared = true; return; }
         // Also clear existing image so OK after Nullstill actually removes signature
         document.getElementById('mobile-kundens-underskrift').value = '';
         document.getElementById('kundens-underskrift').value = '';
@@ -9210,6 +9280,22 @@ function generateSVG(targetHeight, strokeWidth) {
 function confirmSignature() {
     const hasSignature = signaturePaths.length > 0;
 
+    if (signatureTarget === 'list') {
+        var lctx = window._listSigCtx || {};
+        var res = null;
+        if (hasSignature) {
+            var lsvg = generateSVG(400, 18);
+            if (lsvg) res = { image: lsvg, paths: JSON.parse(JSON.stringify(signaturePaths)), aspect: canvasAspectRatio };
+        } else if (lctx.cleared) {
+            res = { image: '', paths: [], aspect: canvasAspectRatio };   // Nullstill + OK = fjern signaturen
+        }
+        cleanupSignatureOverlay();
+        signatureTarget = 'form';
+        _listSigRestore();
+        if (res && typeof lctx.done === 'function') lctx.done(res);
+        return;
+    }
+
     if (signatureTarget === 'service') {
         var hasExistingServiceImage = !!document.getElementById('service-signatur').value;
         if (!hasSignature) {
@@ -9240,9 +9326,10 @@ function confirmSignature() {
             if (srvPlaceholder) srvPlaceholder.style.display = '';
         }
 
-        // Signert fra service-preview → regenerer PDF-preview med ny signatur.
+        // Signert fra service-preview → lagre (signaturen skal aldri gå tapt) + regenerer PDF-preview.
         if (window._signedFromServicePreview) {
             window._signedFromServicePreview = false;
+            if (typeof _afterPreviewSign === 'function') _afterPreviewSign('service');
             updatePreviewHeaderState(hasSignature);
             if (typeof openServicePreview === 'function') openServicePreview();
         }
@@ -9277,9 +9364,10 @@ function confirmSignature() {
     signaturePathsBackup = JSON.parse(JSON.stringify(signaturePaths));
     cleanupSignatureOverlay();
 
-    // Signert fra ordreseddel-preview → regenerer PDF-preview med ny signatur.
+    // Signert fra ordreseddel-preview → lagre (signaturen skal aldri gå tapt) + regenerer PDF-preview.
     if (window._signedFromPreview) {
         window._signedFromPreview = false;
+        if (typeof _afterPreviewSign === 'function') _afterPreviewSign('form');
         updatePreviewHeaderState(hasSignature);
         if (typeof openPreview === 'function') openPreview();
     }
@@ -9908,7 +9996,7 @@ function setFormData(data) {
     setVal('kundens-underskrift', data.kundensUnderskrift);
 
     // Restore signature stroke data (for re-editing)
-    signaturePaths = data.signaturePaths || [];
+    signaturePaths = _sigPathsIn(data.signaturePaths);
     signaturePathsBackup = JSON.parse(JSON.stringify(signaturePaths));
     if (data.canvasAspectRatio) canvasAspectRatio = data.canvasAspectRatio;
 
@@ -9972,7 +10060,11 @@ function setFormData(data) {
 }
 
 // Validering av påkrevde felter (konfigurerbar via innstillinger)
-function validateRequiredFields() {
+// opts.skipSignature: sjekken før kunden signerer i «Vis» (signaturen kommer jo etterpå).
+// window._validationFailEl = feltet som mangler (der det er ett felt), så «Vis» kan vise fram feltet.
+function validateRequiredFields(opts) {
+    opts = opts || {};
+    window._validationFailEl = null;
     const settings = cachedRequiredSettings || getDefaultRequiredSettings();
     const saveReqs = settings.save || {};
 
@@ -9994,6 +10086,7 @@ function validateRequiredFields() {
         if (!saveReqs[settingKey]) continue;
         const el = document.getElementById(fieldInfo.id);
         if (!el || !el.value.trim()) {
+            window._validationFailEl = el || null;
             showNotificationModal(t('required_field', t(fieldInfo.key)));
             return false;
         }
@@ -10010,6 +10103,7 @@ function validateRequiredFields() {
             const descInput = orderCards[i].querySelector('.mobile-order-desc');
             const descVal = descInput.value;
             if (!descVal.trim()) {
+                window._validationFailEl = descInput;
                 showNotificationModal(t('required_description', i + 1));
                 return false;
             }
@@ -10073,7 +10167,7 @@ function validateRequiredFields() {
     }
 
     // Validate signature
-    if (saveReqs.signatur) {
+    if (saveReqs.signatur && !opts.skipSignature) {
         const sigVal = document.getElementById('mobile-kundens-underskrift').value;
         if (!sigVal || !sigVal.trim()) {
             showNotificationModal(t('required_field', t('validation_signatur')));
@@ -10084,13 +10178,16 @@ function validateRequiredFields() {
     return true;
 }
 
-function validateServiceRequiredFields() {
+function validateServiceRequiredFields(opts) {
+    opts = opts || {};
+    window._validationFailEl = null;
     var req = cachedRequiredSettings ? cachedRequiredSettings.service : getDefaultRequiredSettings().service;
 
     // Montør
     if (req.montor !== false) {
         var montor = document.getElementById('service-montor');
         if (!montor || !montor.value.trim()) {
+            window._validationFailEl = montor || null;
             showNotificationModal(t('required_field', t('validation_montor')));
             return false;
         }
@@ -10140,7 +10237,7 @@ function validateServiceRequiredFields() {
     }
 
     // Signature
-    if (req.signatur) {
+    if (req.signatur && !opts.skipSignature) {
         var sigInput = document.getElementById('service-signatur');
         if (!sigInput || !sigInput.value) {
             showNotificationModal(t('required_field', t('validation_signatur')));
@@ -10250,7 +10347,13 @@ function _ownSwapApply(id, newNr, oldNr) {
     loadedForms = [];
 }
 
-async function saveForm() {
+// opts.quiet: lagring rett etter at kunden har signert i «Vis» — samme lagring, men «Vis» blir stående
+// (ingen hopp til lista) og meldingen er «Signert og lagret».
+// opts: quiet (ingen navigering — «Vis»/Ferdig/Rediger), ferdig (lagres med status 'ferdig', se STATUS i
+// script-ui.js), msg (melding i stedet for «Lagret»), onSaved(data) (kalles når lagringen er gjort).
+async function saveForm(opts) {
+    var _quiet = !!(opts && opts.quiet);
+    var _msg = (opts && opts.msg) || t('sig_saved');
     if (!validateRequiredFields()) return;
 
     // Validate order number against registered ranges (use cache for instant validation)
@@ -10271,6 +10374,7 @@ async function saveForm() {
 
     try {
         const data = getFormData();
+        if (opts && opts.ferdig) data.status = 'ferdig';
 
         const formsCollection = 'forms';
         const archiveCollection = 'archive';
@@ -10331,16 +10435,17 @@ async function saveForm() {
                 _clearSentStateAfterSave();
                 _lastLocalSaveTs = Date.now();
                 _afterSave();
-                showNotificationModal(t(wasSent ? 'update_success' : 'save_success'), true);
+                showNotificationModal(_quiet ? _msg : t(wasSent ? 'update_success' : 'save_success'), true);
                 // Navigér til lagrede-listen uansett, slik at sendt → utkast-flyten ender
                 // på samme sted som vanlig lagring (i stedet for å bli stående på skjemaet).
-                showSavedForms();
+                if (!_quiet) showSavedForms();
 
                 if (archivedIdx !== -1) {
                     enqueueUserDocMove(formsCollection, archiveCollection, data.id, data, 'Firestore save');
                 } else {
                     enqueueUserDocSet(formsCollection, data.id, data, 'Firestore save');
                 }
+                if (opts && opts.onSaved) opts.onSaved(data);
             };
             if (isSent) {
                 // Sendt → utkast-konvertering er en state-endring som fortjener bekreftelse.
@@ -10375,14 +10480,15 @@ async function saveForm() {
             _clearSentStateAfterSave();
             _lastLocalSaveTs = Date.now();
             _afterSave();
-            showNotificationModal(t('save_success'), true);
-            if (!wasSent2) showSavedForms();
+            showNotificationModal(_quiet ? _msg : t('save_success'), true);
+            if (!wasSent2 && !_quiet) showSavedForms();
 
             if (archivedIdx !== -1) {
                 enqueueUserDocMove(formsCollection, archiveCollection, data.id, data, 'Firestore save');
             } else {
                 enqueueUserDocSet(formsCollection, data.id, data, 'Firestore save');
             }
+            if (opts && opts.onSaved) opts.onSaved(data);
         }
     } finally {
         if (saveBtn) saveBtn.disabled = false;

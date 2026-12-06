@@ -659,21 +659,28 @@ function updateToolbarState() {
     // No toolbar buttons need disabling anymore — save/export are in the form view itself
 }
 
-// Status-prikk-klasse for et lagret skjema. ALLE skjematyper har TO tilstander
-// (ordreseddel også fra 27-11-2026 — bruker: «Lukket» ble for tungvint, ble nesten
-// aldri satt, så oversikten over godkjent/ikke godkjent stemte uansett ikke):
-//   s-draft (gul) = Lagret — under arbeid (forms-samlingen)
-//   s-sent  (blå) = Sendt  — delt med kunden (archive-samlingen)
-// Avgjøres av SAMLINGEN (_isSent), ikke status-feltet: gamle ordresedler med
-// status 'ferdig' / 'ikke_godkjent' (Lukket) vises derfor som Sendt uten migrering.
-// `tab` brukes ikke lenger, men kallerne sender den fortsatt.
+// Status for et lagret skjema — TRE tilstander (06-12-2026, bruker: «lagre betyr lagre hvor vi fortsatt kan
+// redigere. vi kan ikke sende før den er ferdig og når det sendes blir det merket som sendt / lukket»):
+//   lagret (gul)  = under arbeid, kan endres            (utkast-samlingen: forms/kappeforms/serviceforms)
+//   ferdig (grønn) = låst, kan signeres og sendes        (utkast-samlingen + status:'ferdig')
+//   sendt  (blå)  = levert, lukket                       (arkiv-samlingen: archive/kappeArchive/serviceArchive)
+// Sendt avgjøres av SAMLINGEN (_isSent), ikke status-feltet: gamle ordresedler i arkivet med status
+// 'ferdig' / 'ikke_godkjent' (det gamle «Lukket») er derfor fortsatt Sendt. Ferdig gjelder bare i utkast-
+// samlingen. Kvittering (skjult skjema, bare eldre) har bare Lagret/Sendt. `tab` brukes ikke.
+function _formStatusOf(item) {
+    if (!item) return 'lagret';
+    if (item._isSent) return 'sendt';
+    return item.status === 'ferdig' ? 'ferdig' : 'lagret';
+}
 function _statusDotClass(item, tab) {
-    return (item && item._isSent) ? 's-sent' : 's-draft';
+    var st = _formStatusOf(item);
+    return st === 'sendt' ? 's-sent' : st === 'ferdig' ? 's-ferdig' : 's-draft';
 }
 
-// Sorterings-rang for status-gruppering i lista: Lagret (under arbeid) øverst, så Sendt.
+// Sorterings-rang for status-gruppering i lista: Lagret øverst, så Ferdig, så Sendt.
 function _statusSortRank(item) {
-    return _statusDotClass(item) === 's-draft' ? 0 : 1;
+    var st = _formStatusOf(item);
+    return st === 'lagret' ? 0 : st === 'ferdig' ? 1 : 2;
 }
 
 // Delt sammenligner for lagrede ordresedler: status-gruppe først, nyeste først
@@ -744,6 +751,7 @@ function showSavedItemMenu(savedItem) {
     if (form) {
         opts.push({ icon: _menuExportIcon, label: t('btn_download'), onClick: function() { closeActionPopup(); _singleFormExport(form, tab, false); } });
         opts.push({ icon: _menuShareIcon, label: t('btn_share'), onClick: function() {
+            if (!_fsSendAllowed([form], tab)) { closeActionPopup(); return; }
             _singleExportCtx = { savedItem: savedItem, form: form, tab: tab };
             if (tab === 'kappe') { _showKappeShareMenu(true); return; }   // kappe: PDF eller tekst
             closeActionPopup();
@@ -781,40 +789,18 @@ function _showSingleStatusMenu(savedItem) {
     if (titleEl) titleEl.textContent = t('bulk_mark_btn');
     var tab = _savedItemTab(savedItem);
     document.getElementById('action-popup-buttons').innerHTML =
-        '<div class="bulk-status-menu">' +
-            _statusOptionsForTab(tab).map(function(target) {
-                return '<button class="bulk-status-option" data-target="' + target + '">' +
-                    '<span class="bulk-status-option-dot" style="background:' + _STATUS_COLORS[target] + '"></span>' + t(_STATUS_LABEL_KEYS[target]) + '</button>';
-            }).join('') +
-        '</div>';
+        '<div class="bulk-status-menu">' + _statusMenuOptionsHtml(tab, [form]) + '</div>';
     var popup = document.getElementById('action-popup');
     popup.querySelectorAll('.bulk-status-option').forEach(function(b) {
         b.addEventListener('click', function() {
             closeActionPopup();
-            var target = b.getAttribute('data-target');
-            if (_isTwoStateTab(tab)) {
-                try { _applyTwoStateStatus(form, tab, target); } catch (e) { console.error('Single status (' + tab + '):', e); }
-                _lastLocalSaveTs = Date.now();
-                _showSavedFormsDirectly(tab);
-                showNotificationModal(t('bulk_marked', 1, t(_STATUS_LABEL_KEYS[target]).toLowerCase()), true);
-                return;
-            }
-            _applySingleStatus(form, target);
+            _fsListSetStatus([form], tab, b.getAttribute('data-target'));
         });
     });
     popup.classList.add('active');
 }
 function _applySingleStatus(form, target) {
-    var saved = safeParseJSON(STORAGE_KEY, []);
-    var archived = safeParseJSON(ARCHIVE_KEY, []);
-    try { _applyFormStatus(form, target, saved, archived); } catch (e) { console.error('Single status:', e); }
-    safeSetItem(STORAGE_KEY, JSON.stringify(saved));
-    safeSetItem(ARCHIVE_KEY, JSON.stringify(archived));
-    _lastLocalSaveTs = Date.now();
-    loadedForms = [];
-    _showSavedFormsDirectly();
-    var labelKey = target === 'sendt' ? 'status_sendt' : 'status_lagret';
-    showNotificationModal(t('bulk_marked', 1, t(labelKey).toLowerCase()), true);
+    _fsListSetStatus([form], 'own', target);
 }
 
 // ── Eksport av ÉN lagret skjema (fra 3-prikker-menyen) ──────────────────────
@@ -844,6 +830,7 @@ async function _buildPdfForTab(form, tab) {
 
 
 async function _singleFormExport(form, tab, share) {
+    if (share && !_fsSendAllowed([form], tab)) return;
     var loading = document.getElementById('loading');
     if (loading) loading.classList.add('active');
     var type = _tabFormType(tab);
@@ -987,9 +974,14 @@ function _toggleSavedItemDetails(item) {
 // «Velg alle» tar bare det som vises (_getSelectableItems). Brukes av Ordreseddel, Kappeskjema
 // og Kvittering; Servicebil-historikken (inntak/uttak-logg) grupperes ikke.
 var _LIST_SEARCH_IDS = { 'saved-list': 'saved-search', 'kappe-list': 'kappe-search', 'kvittering-list': 'kvittering-search' };
-var _LIST_TAB_KEY = 'firesafe_list_tab';   // { listId: 'alle' | 'lagret' | 'sendt' }
+var _LIST_TAB_KEY = 'firesafe_list_tab';   // { listId: 'alle' | 'lagret' | 'ferdig' | 'sendt' }
+// Lister med Ferdig-fanen (Lagret → Ferdig → Sendt). Kvittering (skjult skjema) har bare Lagret/Sendt.
+var _LIST_HAS_FERDIG = { 'saved-list': true, 'kappe-list': true };
 function _listTabGet(listId) {
-    try { var v = (JSON.parse(localStorage.getItem(_LIST_TAB_KEY) || '{}') || {})[listId]; return (v === 'lagret' || v === 'sendt') ? v : 'alle'; } catch (e) { return 'alle'; }
+    try {
+        var v = (JSON.parse(localStorage.getItem(_LIST_TAB_KEY) || '{}') || {})[listId];
+        return (v === 'lagret' || v === 'sendt' || (v === 'ferdig' && _LIST_HAS_FERDIG[listId])) ? v : 'alle';
+    } catch (e) { return 'alle'; }
 }
 function _listTabSave(listId, tab) {
     try { var o = JSON.parse(localStorage.getItem(_LIST_TAB_KEY) || '{}') || {}; o[listId] = tab; localStorage.setItem(_LIST_TAB_KEY, JSON.stringify(o)); } catch (e) {}
@@ -997,7 +989,7 @@ function _listTabSave(listId, tab) {
 // Lagrede først, så sendte — stabil (rekkefølgen innen hver gruppe beholdes).
 function _draftsFirst(forms) {
     return (forms || []).map(function (f, i) { return { f: f, i: i }; })
-        .sort(function (a, b) { return ((a.f && a.f._isSent) ? 1 : 0) - ((b.f && b.f._isSent) ? 1 : 0) || a.i - b.i; })
+        .sort(function (a, b) { return _statusSortRank(a.f) - _statusSortRank(b.f) || a.i - b.i; })
         .map(function (x) { return x.f; });
 }
 // === EKSAKT ANTALL I LISTENE (Alle · Lagret · Sendt) ===
@@ -1017,8 +1009,10 @@ function _listCountCache() {
     } catch (e) {}
     return null;
 }
-function _listCountShown(listId, key, loaded) {
-    if (loaded < 50) return loaded;   // hele gruppa er lastet → eksakt
+// key: 'lagret' | 'ferdig' | 'sendt'. Lagret og Ferdig ligger i SAMME samling (utkast), så «hele gruppa er
+// lastet» avgjøres av utkast-samlingen samlet (loadedColl = lastede utkast totalt), ikke av én gruppe.
+function _listCountShown(listId, key, loaded, loadedColl) {
+    if ((loadedColl != null ? loadedColl : loaded) < 50) return loaded;   // hele samlingen er lastet → eksakt
     var c = _listCountCache(), v = c && c.lists[listId] && c.lists[listId][key];
     return (typeof v === 'number' && v >= loaded) ? v : loaded;
 }
@@ -1029,9 +1023,11 @@ function _listCountsApply(listId) {
     if (!seg) return;
     var items = Array.prototype.filter.call(listEl.querySelectorAll('.saved-item'), function (el) { return !!el._formData; });
     var se = items.filter(function (el) { return el._formData._isSent; }).length;
-    var dr = _listCountShown(listId, 'lagret', items.length - se), sn = _listCountShown(listId, 'sendt', se);
+    var fe = _LIST_HAS_FERDIG[listId] ? items.filter(function (el) { return _formStatusOf(el._formData) === 'ferdig'; }).length : 0;
+    var dCol = items.length - se;
+    var dr = _listCountShown(listId, 'lagret', dCol - fe, dCol), fr = _listCountShown(listId, 'ferdig', fe, dCol), sn = _listCountShown(listId, 'sendt', se);
     var set = function (k, n) { var el = seg.querySelector('[data-count="' + k + '"]'); if (el && el.textContent !== String(n)) el.textContent = n; };
-    set('lagret', dr); set('sendt', sn); set('alle', dr + sn);
+    set('lagret', dr); set('ferdig', fr); set('sendt', sn); set('alle', dr + fr + sn);
 }
 function _listCountsFetch(listId, loadedDrafts, loadedSent) {
     var cols = _LIST_COUNT_COLS[listId];
@@ -1046,10 +1042,14 @@ function _listCountsFetch(listId, loadedDrafts, loadedSent) {
         return currentUser.getIdToken().then(function (tok) {
             var url = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(firebaseConfig.projectId) +
                 '/databases/(default)/documents/users/' + encodeURIComponent(uid) + ':runAggregationQuery';
-            return Promise.all(cols.map(function (col) {
+            // [utkast totalt, sendt, (ferdig = utkast med status 'ferdig')]. Lagret = utkast − ferdig.
+            var qs = cols.map(function (col) { return { from: [{ collectionId: col }] }; });
+            if (_LIST_HAS_FERDIG[listId]) qs.push({ from: [{ collectionId: cols[0] }],
+                where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'ferdig' } } } });
+            return Promise.all(qs.map(function (sq) {
                 return fetch(url, {
                     method: 'POST', headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: col }] }, aggregations: [{ alias: 'n', count: {} }] } })
+                    body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: sq, aggregations: [{ alias: 'n', count: {} }] } })
                 }).then(function (r) { if (!r.ok) throw new Error('count ' + r.status); return r.json(); }).then(function (j) {
                     var f = j && j[0] && j[0].result && j[0].result.aggregateFields && j[0].result.aggregateFields.n;
                     var n = f ? parseInt(f.integerValue, 10) : NaN;
@@ -1062,7 +1062,8 @@ function _listCountsFetch(listId, loadedDrafts, loadedSent) {
             var c = _listCountCache() || {};
             if (c.uid !== uid) c = { uid: uid, lists: {} };
             c.uid = uid; c.lists = c.lists || {};
-            c.lists[listId] = { lagret: ns[0], sendt: ns[1] };
+            var nf = ns.length > 2 ? ns[2] : 0;
+            c.lists[listId] = { lagret: Math.max(0, ns[0] - nf), ferdig: nf, sendt: ns[1] };
             try { localStorage.setItem(_LIST_COUNT_KEY, JSON.stringify(c)); } catch (e) {}
             _listCountsApply(listId);
         }).catch(function (e) { console.warn('Antall i lista:', e && e.message); });
@@ -1083,7 +1084,7 @@ function _listExpandables(listEl) {
     var tab = listEl.getAttribute('data-list-tab');
     return Array.prototype.filter.call(listEl.querySelectorAll('.saved-item'), function (el) {
         if (!el.querySelector('.saved-item-details')) return false;
-        if (tab === 'lagret' || tab === 'sendt') {
+        if (tab === 'lagret' || tab === 'ferdig' || tab === 'sendt') {
             var g = el.closest('.list-group');
             if (g && g.getAttribute('data-group') !== tab) return false;
         }
@@ -1129,26 +1130,32 @@ function _listGroupStatus(listEl, hasMore) {
     if (!items.length) return;
     var search = document.getElementById(_LIST_SEARCH_IDS[listEl.id] || '');
     var searching = !!(search && String(search.value || '').trim());
-    var drafts = items.filter(function (el) { return !(el._formData && el._formData._isSent); });
-    var sent = items.filter(function (el) { return el._formData && el._formData._isSent; });
+    var hasF = !!_LIST_HAS_FERDIG[listEl.id];
+    var stOf = function (el) { var s = _formStatusOf(el._formData); return (!hasF && s === 'ferdig') ? 'lagret' : s; };
+    var drafts = items.filter(function (el) { return stOf(el) === 'lagret'; });
+    var done = items.filter(function (el) { return stOf(el) === 'ferdig'; });
+    var sent = items.filter(function (el) { return stOf(el) === 'sendt'; });
     var more = listEl.querySelector(':scope > .load-more-btn');
     var tab = _listTabGet(listEl.id);
     // Tallene = HELE antallet (ikke bare det som er lastet inn). Lista henter 50 om gangen; før stod
     // det «50+» når det fantes flere, og «+» kom først etter innhentingen (bruker 29-11-2026: «hva
     // betyr den "+" … det står først alle 61 og så alle 61+»). Nå: eksakt antall fra serveren
     // (_listCountsFetch), husket på enheten så tallet står riktig med en gang ved oppdatering.
-    var nDr = _listCountShown(listEl.id, 'lagret', drafts.length);
+    var dCol = drafts.length + done.length;
+    var nDr = _listCountShown(listEl.id, 'lagret', drafts.length, dCol);
+    var nFe = hasF ? _listCountShown(listEl.id, 'ferdig', done.length, dCol) : 0;
     var nSe = _listCountShown(listEl.id, 'sendt', sent.length);
     var cnt = function (k, n) { return ' <span class="list-group-count" data-count="' + k + '">' + n + '</span>'; };
+    var tabBtn = function (k, label, n) {
+        return '<button type="button" class="tb-seg-btn' + (tab === k ? ' active' : '') + '" onclick="_listSetTab(this,\'' + k + '\')">' + escapeHtml(label) + cnt(k, n) + '</button>';
+    };
     if (!searching) {
         var seg = document.createElement('div');
         seg.className = 'tb-seg list-status-seg';
-        seg.innerHTML =
-            '<button type="button" class="tb-seg-btn' + (tab === 'alle' ? ' active' : '') + '" onclick="_listSetTab(this,\'alle\')">' + escapeHtml(t('list_all')) + cnt('alle', nDr + nSe) + '</button>' +
-            '<button type="button" class="tb-seg-btn' + (tab === 'lagret' ? ' active' : '') + '" onclick="_listSetTab(this,\'lagret\')">' + escapeHtml(t('status_lagret')) + cnt('lagret', nDr) + '</button>' +
-            '<button type="button" class="tb-seg-btn' + (tab === 'sendt' ? ' active' : '') + '" onclick="_listSetTab(this,\'sendt\')">' + escapeHtml(t('status_sendt')) + cnt('sendt', nSe) + '</button>';
+        seg.innerHTML = tabBtn('alle', t('list_all'), nDr + nFe + nSe) + tabBtn('lagret', t('status_lagret'), nDr) +
+            (hasF ? tabBtn('ferdig', t('status_ferdig'), nFe) : '') + tabBtn('sendt', t('status_sendt'), nSe);
         listEl.insertBefore(seg, listEl.firstChild);
-        _listCountsFetch(listEl.id, drafts.length, sent.length);
+        _listCountsFetch(listEl.id, dCol, sent.length);
     }
     var mk = function (key, list) {
         if (searching && !list.length) return;
@@ -1158,10 +1165,11 @@ function _listGroupStatus(listEl, hasMore) {
         group.className = 'list-group';
         group.setAttribute('data-group', key);
         if (list.length) list.forEach(function (el) { group.appendChild(el); });
-        else group.innerHTML = '<div class="no-saved list-group-empty">' + escapeHtml(t(key === 'sendt' ? 'list_no_sent' : 'list_no_drafts')) + '</div>';
+        else group.innerHTML = '<div class="no-saved list-group-empty">' + escapeHtml(t(key === 'sendt' ? 'list_no_sent' : key === 'ferdig' ? 'list_no_ferdig' : 'list_no_drafts')) + '</div>';
         listEl.insertBefore(group, more);
     };
     mk('lagret', drafts);
+    if (hasF) mk('ferdig', done);
     mk('sendt', sent);
     listEl.setAttribute('data-list-tab', searching ? 'alle' : tab);
     _listAddExpandRow(listEl);
@@ -1761,21 +1769,52 @@ function _unanchorMenu(modalId) {
 
 // ─── Preview overlay ────────────────────────────────────────────────────────
 
-function updatePreviewHeaderState(hasSig) {
-    var closeBtn = document.querySelector('.preview-close-btn');
+// «Vis»-headeren = samme som alle sider (06-12-2026, bruker: «header og knapper har annen stil og størrelse»):
+// tilbake-pil (lukker «Vis»), tittel, og «Signer» i samme stil som «Lagre». Signert = rolig knapp med ramme
+// («✓ Signert», trykk = signer på nytt) — ingen grønn knapp og ingen «Ferdig» (tilbake-pila lukker).
+var _PV_PEN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
+var _PV_CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+function _pvBtnHtml(signed, label) { return (signed ? _PV_CHECK : _PV_PEN) + '<span>' + escapeHtml(label) + '</span>'; }
+function updatePreviewHeaderState(hasSig, label) {
     var signBtn = document.querySelector('.preview-sign-btn');
-    if (hasSig) {
-        closeBtn.textContent = t('btn_done');
-        closeBtn.classList.add('done');
-        signBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> ' + t('btn_signed');
-        signBtn.classList.add('signed');
-    } else {
-        closeBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> ' + t('btn_close');
-        closeBtn.classList.remove('done');
-        signBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> ' + t('btn_sign');
-        signBtn.classList.remove('signed');
-    }
+    if (!signBtn) return;
+    signBtn.innerHTML = _pvBtnHtml(hasSig, label || t(hasSig ? 'btn_signed' : 'btn_sign'));
+    signBtn.classList.toggle('signed', !!hasSig);
 }
+function _previewSetTitle(txt) {
+    var el = document.getElementById('preview-title');
+    if (el) el.textContent = txt || '';
+}
+// ── «VIS» ER ET STED: telefonens/nettleserens tilbake lukker «Vis» (og først signaturvinduet hvis det er
+// åpent) — ikke skjemaet bak (CLAUDE.md «Tilbakeknappen»). Samme mønster som kameraet i Sjekkliste:
+// ett historikk-steg med samme adresse mens «Vis» er åpen; lukkes den med pila, fjernes steget stille.
+var _pvHistOn = false, _pvHistIgnore = false;
+function _previewHistOpen() {
+    if (_pvHistOn) return;
+    _pvHistOn = true;
+    history.pushState(Object.assign({}, history.state || {}, { _previewLayer: true }), '', location.href);
+}
+function _previewHistClose() {
+    if (!_pvHistOn) return;
+    _pvHistOn = false;
+    if (history.state && history.state._previewLayer) { _pvHistIgnore = true; history.back(); }
+}
+window.addEventListener('popstate', function () {
+    if (_pvHistIgnore) { _pvHistIgnore = false; _navDir = 'fwd'; return; }
+    if (!_pvHistOn) return;
+    // Et vindu over «Vis» (spørsmål som «Merk ferdig») eier dette steget: tilbake lukker vinduet, og når vinduet
+    // lukkes med knapp, fjernes steget stille (_popHistIgnore). Ellers ble signaturvinduet som åpnes rett etter
+    // et slikt spørsmål lukket igjen av det stille tilbake-steget.
+    if (_popHistIgnore || _popHistOn) return;
+    _navDir = 'fwd';   // samme adresse — ikke et sidebytte
+    if (document.body.classList.contains('signature-active')) {
+        closeSignatureOverlay();   // som «Avbryt»; «Vis» blir stående
+        history.pushState(Object.assign({}, history.state || {}, { _previewLayer: true }), '', location.href);
+        return;
+    }
+    _pvHistOn = false;
+    closePreview();
+});
 
 // Pinch-to-zoom for preview overlay (mobile only)
 function initPreviewPinchZoom(scrollEl, fcEl, baseScale) {
@@ -2114,6 +2153,7 @@ var _NAV_FORM_VIEW = { skjema: 'view-form', service: 'service-view', kappe: 'kap
 window.addEventListener('popstate', function () {
     if (_navDir !== 'back') return;
     if (_popHistOn || _popHistIgnore) return;   // tilbake lukket et vindu (se «TILBAKE LUKKER VINDUET ØVERST»)
+    if (_pvHistOn || _pvHistIgnore) return;     // tilbake lukket «Vis» (se «VIS» ER ET STED)
     var k = window.location.hash.slice(1), top = _navStack[_navStack.length - 1];
     if (k !== _navLoc || !top || top === k || _navBase(top) !== k) return;
     var go = _navOpenFn(top);
@@ -2381,7 +2421,13 @@ async function _showPdfInPreview(doc) {
     overlay.classList.add('active');
     document.body.style.overflow = 'hidden';
     document.body.classList.add('preview-active');
+    _previewHistOpen();
+    if (!window._listPreviewActive) { window._pvList = null; _previewActionsFromForm(); }
 
+    await _pdfRenderInto(wrap, doc);
+}
+// Tegner sidene i en jsPDF-doc som canvas (PDF.js) inn i `wrap`. Brukes av «Vis» (ett eller flere skjemaer).
+async function _pdfRenderInto(wrap, doc) {
     var blob = doc.output('blob');
     var lib = window.pdfjsLib;
     if (!lib) {
@@ -2413,6 +2459,8 @@ function openPreview() {
     syncMobileToOriginal();
     var hasSig = !!document.getElementById('mobile-kundens-underskrift').value;
     updatePreviewHeaderState(hasSig);
+    var _nr = (document.getElementById('ordreseddel-nr') || {}).value || '';
+    _previewSetTitle(_nr ? t('sig_what_own', _nr) : t('form_title'));
     var signBtn = document.querySelector('.preview-sign-btn');
     if (signBtn) signBtn.style.display = '';   // ordreseddel kan signeres
     window._previewSavedScroll = _saveScrollPositions();
@@ -2504,16 +2552,26 @@ function closePreview() {
 
     cleanupPreviewPinchZoom();
     document.getElementById('preview-overlay').classList.remove('active');
+    _previewHistClose();
+    _previewActionsSet('');
+    window._pvList = null;
 
     // Restore body scroll
     document.body.style.overflow = '';
     document.body.classList.remove('preview-active');
     _restoreScrollPositions(window._previewSavedScroll);
     window._previewSavedScroll = null;
+    // Et skjema ble merket Ferdig i «Vis» fra lista (signering) → lista bak viser ny status (prikk/fane).
+    if (window._pvListDirty) {
+        var _dirtyTab = window._pvListDirty; window._pvListDirty = null;
+        if (_dirtyTab === 'own') loadedForms = [];
+        if (!_selectMode) _showSavedFormsDirectly(_dirtyTab);
+    }
 
     if (window._listPreviewActive) {
         // «Vis» fra lista: ingen skjema-container ble flyttet; vis signer-knappen igjen.
         window._listPreviewActive = false;
+        window._pvSign = null;
         var lsb = document.querySelector('.preview-sign-btn');
         if (lsb) lsb.style.display = '';
     } else if (window._servicePreviewActive) {
@@ -2590,18 +2648,128 @@ function closePreview() {
 }
 
 function previewSign() {
+    if (window._pvSign) { _pvSignFromHeader(); return; }   // «Vis» fra skjemalista
+    // Kunden signerer bare et FERDIG skjema (STATUS: LAGRET → FERDIG → SENDT). «Ferdig» har sjekket påkrevde
+    // felt og låst skjemaet, så signeringen trenger ingen egen sjekk. Lagret: «Merk ferdig» først (samme
+    // sjekk + lås), så åpnes signaturvinduet. Sendt (lukket): ingen signering (knappen er skjult).
+    var svc = !!window._servicePreviewActive;
+    var fsKind = svc ? 'service' : 'own';
+    var fsSt = _fsCurStatus(fsKind);
+    if (fsSt === 'sendt') return;
+    if (fsSt === 'lagret') {
+        showConfirmModal(t('fs_need_ferdig_sign'), function () { _fsFerdig(fsKind, previewSign); }, t('btn_mark_ferdig'), '#E8501A');
+        return;
+    }
+    window._sigBefore = {
+        clean: svc ? (!!_serviceLastSavedData && getServiceFormDataSnapshot() === _serviceLastSavedData)
+                   : (lastSavedData !== null && getFormDataSnapshot() === lastSavedData),
+        image: svc ? document.getElementById('service-signatur').value : document.getElementById('mobile-kundens-underskrift').value
+    };
     if (window._servicePreviewActive) {
+        var su = (document.getElementById('service-uke') || {}).value || '';
+        window._sigWhatText = t('sig_signing', t('sig_what_service', su ? t('sig_week', su) : '').trim());
         // Service preview: open signature for service
         signatureTarget = 'service';
         openSignatureOverlay();
         window._signedFromServicePreview = true;
     } else {
         // Regular form preview
+        var nr = (document.getElementById('ordreseddel-nr') || {}).value || '';
+        window._sigWhatText = nr ? t('sig_signing', t('sig_what_own', nr)) : '';
         openSignatureOverlay();
         window._signedFromPreview = true;
     }
 }
 
+
+// Kunden har trykket OK i signaturvinduet (åpnet fra «Vis» i et ÅPENT skjema): signaturen lagres med en
+// gang, så den aldri kan gå tapt (bruker 06-12-2026 godkjente unntaket fra «lagres bare ved Lagre»).
+// Skjemaet er Ferdig (låst) → bare signaturen skrives inn i det lagrede skjemaet; status og innhold uendret.
+function _afterPreviewSign(kind) {
+    var before = window._sigBefore || {}; window._sigBefore = null;
+    var svc = kind === 'service';
+    var img = svc ? document.getElementById('service-signatur').value : document.getElementById('mobile-kundens-underskrift').value;
+    if (img === before.image) return;   // OK uten endring
+    var sent = sessionStorage.getItem(svc ? 'firesafe_service_sent' : 'firesafe_current_sent') === '1';
+    var stored = null;
+    if (svc) {
+        stored = safeParseJSON(sent ? SERVICE_ARCHIVE_KEY : SERVICE_STORAGE_KEY, []).find(function (f) { return f.id === _serviceCurrentId; }) || null;
+    } else {
+        var nr = (document.getElementById('ordreseddel-nr') || {}).value || '';
+        var sv = safeParseJSON(STORAGE_KEY, []), ar = safeParseJSON(ARCHIVE_KEY, []);
+        var own = _ownResolve(nr, sv, ar);
+        if (sent && own.aIdx !== -1) stored = ar[own.aIdx];
+        else if (!sent && own.sIdx !== -1) stored = sv[own.sIdx];
+    }
+    if (stored) {
+        var d = svc ? getServiceFormData() : getFormData();
+        _listFormSetSignature(Object.assign(stored, { _isSent: sent }), svc ? 'service' : 'own',
+            { image: img, paths: d.signaturePaths || [], aspect: d.canvasAspectRatio });
+        if (svc) _serviceLastSavedData = getServiceFormDataSnapshot(); else lastSavedData = getFormDataSnapshot();
+        showNotificationModal(t('sig_saved'), true);
+        return;
+    }
+    if (svc) saveServiceForm({ quiet: true }); else saveForm({ quiet: true });   // reserve (skal ikke skje)
+}
+window._afterPreviewSign = _afterPreviewSign;
+
+// ── KNAPPERAD NEDERST I «VIS» (06-12-2026): Last ned · Del · Merk sendt ──
+// Etter signering er neste steg å sende — ikke å gå tilbake. ÅPENT skjema: samme rad som nederst i skjemaet
+// (klonet fra skjemaets .form-actions, uten «Vis»; samme funksjoner og samme skjult/synlig-tilstand).
+// Fra LISTA: Last ned / Del som i lista (ett skjema = rett på; flere = samlet eller separate), og Merk sendt.
+function _previewActionsSet(html) {
+    var bar = document.getElementById('preview-actions');
+    if (!bar) return;
+    bar.innerHTML = html ? '<div class="form-actions">' + html + '</div>' : '';
+    bar.hidden = !html;
+}
+function _previewActionsFromForm() {
+    var src = document.querySelector('.view.active .form-actions');
+    if (!src) { _previewActionsSet(''); return; }
+    var c = src.cloneNode(true);
+    c.querySelectorAll('[id]').forEach(function (el) { el.removeAttribute('id'); });
+    c.querySelectorAll('button').forEach(function (b) {
+        if (/Preview\(\)/.test(b.getAttribute('onclick') || '')) b.remove();
+    });
+    _previewActionsSet(c.innerHTML);
+}
+var _PV_ICON_DL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
+var _PV_ICON_SHARE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>';
+var _PV_ICON_SENT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>';
+function _previewActionsForList(forms, tab) {
+    window._pvList = { forms: forms, tab: tab || 'own' };
+    _previewActionsForListSync();
+}
+// Del / Merk sendt er grå (men trykkbare — trykket forklarer) så lenge et av skjemaene ikke er ferdig.
+// Kjøres på nytt når et skjema merkes ferdig i «Vis» (signering).
+function _previewActionsForListSync() {
+    var L = window._pvList; if (!L) return;
+    var forms = L.forms, tab = L.tab;
+    var anyUnsent = forms.some(function (f) { return !f._isSent; });
+    var blk = _fsNotFerdigCount(forms, tab) > 0 ? ' is-blocked' : '';
+    _previewActionsSet(
+        '<button type="button" class="form-action-btn" onclick="_pvListAction(\'download\')">' + _PV_ICON_DL + '<span>' + escapeHtml(t('btn_download')) + '</span></button>' +
+        '<button type="button" class="form-action-btn' + blk + '" onclick="_pvListAction(\'share\')">' + _PV_ICON_SHARE + '<span>' + escapeHtml(t('btn_share')) + '</span></button>' +
+        (anyUnsent ? '<button type="button" class="form-action-btn btn-form-sent' + blk + '" onclick="_pvListAction(\'sent\')">' + _PV_ICON_SENT + '<span>' + escapeHtml(t('btn_mark_sent')) + '</span></button>' : ''));
+}
+function _pvListAction(kind) {
+    var L = window._pvList; if (!L) return;
+    var forms = L.forms, tab = L.tab, form = forms[0];
+    if (kind !== 'download' && !_fsSendAllowed(forms, tab)) return;   // «Vis» blir stående
+    if (kind === 'sent') {
+        closePreview();
+        if (forms.length > 1 && _selectMode) { bulkSetStatus('sendt'); return; }
+        _fsListSetStatus([form], tab, 'sendt');
+        return;
+    }
+    var share = kind === 'share';
+    if (forms.length > 1 && _selectMode) { bulkAction(share ? 'share' : 'download'); return; }
+    if (!share) { _singleFormExport(form, tab, false); return; }
+    _singleExportCtx = { savedItem: null, form: form, tab: tab };
+    if (tab === 'kappe') { _showKappeShareMenu(true); return; }
+    _shareGuard(function () { _singleFormExport(form, tab, true); });
+}
+window._pvListAction = _pvListAction;
 
 var _filterTimeout = null;
 var _searchVersion = 0;
@@ -2788,7 +2956,7 @@ function _updateFormStatusButtons() {
 }
 
 // Status-farger på ETT sted. Må holdes i synk med .status-dot-reglene i styles.css.
-var _STATUS_COLORS = { lagret: '#F5A623', sendt: '#2D7FF9' };
+var _STATUS_COLORS = { lagret: '#F5A623', ferdig: '#34A853', sendt: '#8E8E93' };   // sendt = «Lukket» (grå, 06-12-2026)
 
 function _formMarkStatus(target) {
     if (!validateRequiredFields()) return;
@@ -2842,6 +3010,493 @@ function _promoteListFormToSent(form, tab) {
     return true;
 }
 window._promoteListFormToSent = _promoteListFormToSent;
+
+
+// ════ STATUS: LAGRET → FERDIG → SENDT (06-12-2026) ═══════════════════════════════════════════════════════
+// Bruker: «lagre betyr lagre hvor vi fortsatt kan redigere. vi kan ikke sende før den er ferdig og når det
+// sendes blir det merket som sendt / lukket». Gjelder ordreseddel, kappeskjema og servicebil (alle med «send»).
+//   Lagret  = kan endres. Header «Lagre». Nederst: Vis · Last ned · Ferdig. Kan IKKE sendes eller signeres.
+//   Ferdig  = låst. Header «Rediger» (→ Lagret, signaturen fjernes etter varsel). Nederst: Vis · Last ned ·
+//             Del · Merk sendt. Kunden kan signere (ordreseddel/servicebil, i «Vis»).
+//   Sendt   = lukket/låst. Nederst: Vis · Last ned · Del (sende på nytt). Tilbake til Lagret/Ferdig bare via
+//             «Merk som» i lista (signaturen fjernes ved Lagret).
+// Lagring: Ferdig = utkast-samlingen + status:'ferdig'; Sendt = arkiv-samlingen (_formStatusOf). «Ferdig»
+// sjekker påkrevde felt (samme som «Lagre»), så signering/sending trenger ingen egen sjekk.
+// Det ÅPNE skjemaets status: sendt = sessionStorage-nøkkelen som før; ferdig = 'ferdig:<id>' pr. type, så et
+// nytt skjema / duplikat (ingen id / ny id) aldri arver låsen. Knappene nederst har data-st="…" (statusene der
+// de vises) — ny knapp i .form-actions uten data-st vises alltid.
+var _FS = {
+    own:     { view: 'view-form',    banner: 'sent-banner',         save: 'header-save-btn',  edit: 'header-edit-btn',  sentKey: 'firesafe_current_sent', sig: true },
+    service: { view: 'service-view', banner: 'service-sent-banner', save: 'service-save-btn', edit: 'service-edit-btn', sentKey: 'firesafe_service_sent', sig: true },
+    kappe:   { view: 'kappe-view',   banner: 'kappe-sent-banner',   save: 'kappe-save-btn',   edit: 'kappe-edit-btn',   sentKey: 'firesafe_kappe_sent',   sig: false }
+};
+var _FS_FERDIG_KEY = 'firesafe_ferdig_';
+function _fsCurId(kind) {
+    if (kind === 'service') return (typeof _serviceCurrentId !== 'undefined' && _serviceCurrentId) || null;
+    if (kind === 'kappe') return (typeof _kappeCurrentId !== 'undefined' && _kappeCurrentId) || null;
+    try { return (JSON.parse(sessionStorage.getItem(OWN_ORIG_KEY) || 'null') || {}).id || null; } catch (e) { return null; }
+}
+function _fsCurStatus(kind) {
+    var c = _FS[kind]; if (!c) return 'lagret';
+    if (kind === 'service' && document.body.classList.contains('servicebil-inntak-mode')) return 'lagret';   // inntak har ingen status
+    if (sessionStorage.getItem(c.sentKey) === '1') return 'sendt';
+    var id = _fsCurId(kind);
+    return (id && sessionStorage.getItem(_FS_FERDIG_KEY + kind) === 'ferdig:' + id) ? 'ferdig' : 'lagret';
+}
+function _fsSetFerdig(kind, id) {
+    if (id) sessionStorage.setItem(_FS_FERDIG_KEY + kind, 'ferdig:' + id);
+    else sessionStorage.removeItem(_FS_FERDIG_KEY + kind);
+}
+function _fsKindOfView(viewId) {
+    for (var k in _FS) if (_FS[k].view === viewId) return k;
+    return null;
+}
+function _fsActiveKind() {
+    var v = document.querySelector('.view.active');
+    return v ? _fsKindOfView(v.id) : null;
+}
+window._fsCurStatus = _fsCurStatus;
+
+// ── Lås: felt av + knapper som endrer noe stoppes; åpne/lukke kort, «Vis», signaturfeltet (åpner «Vis»),
+// knapperaden nederst og headeren virker. Generisk for alle tre skjemaene (ingen liste over felt).
+var _FS_SKIP = '.modal-header, .form-actions, .sent-banner';
+var _FS_EDIT_SEL = 'button, input, select, textarea, a[href], [onclick], [role="button"], .proj-field, .mobile-order-materials, .mobile-material-row';
+// Virker i et låst skjema (bare ser/åpner, endrer ingenting): åpne/lukke kort, «Vis», «Ført uke»-oversikten
+// (bare lesing), kopier nummer.
+var _FS_ALLOW_ONCLICK = /^\s*(event\.stopPropagation\(\);\s*)?(toggleOrder|toggleServiceEntry|toggleKappeDeliverySection|_toggleGroupCard|_listExpandAll|open\w*Preview|openWeekTimerOverview|copyOrderNumber)\(/;
+var _FS_ONLY_STOP = /^\s*event\.stopPropagation\(\);?\s*$/;   // bare en «ikke send trykket videre»-omslag, ingen knapp
+// Det som er sperret, SER sperret ut (bruker 06-12-2026: «hvorfor vises ikke alle felt som disabled? prosjekt er
+// fortsatt hvit …»): samme regel som klikk-sperren (_fsIsBlocked) merker hver sperret ting med data-fs-off —
+// felt/bokser blir grå som et deaktivert felt, rene ikon-/tekstknapper blir grå og svake (CSS i blokken
+// «STATUS: LAGRET → FERDIG → SENDT»). Det som fortsatt virker (åpne/lukke, «Vis», underskrift-feltet,
+// «Ført uke», kopier) står som før — hvitt = kan trykkes. En MutationObserver merker det som tegnes etter låsingen.
+function _fsIsBlocked(el, view) {
+    if (!el || !view.contains(el) || el.closest(_FS_SKIP)) return false;
+    if (el.closest('.signature-preview, .collapse-all-btn')) return false;
+    var oc = el.getAttribute('onclick') || '';
+    if (_FS_ALLOW_ONCLICK.test(oc)) return false;
+    return true;
+}
+function _fsMark(view) {
+    view.querySelectorAll('input, textarea, select').forEach(function (el) {
+        if (el.closest(_FS_SKIP)) return;
+        if (!el.disabled) { el.disabled = true; el.setAttribute('data-fs-dis', ''); }
+    });
+    view.querySelectorAll(_FS_EDIT_SEL).forEach(function (el) {
+        if (el.hasAttribute('data-fs-off') || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+        if (_FS_ONLY_STOP.test(el.getAttribute('onclick') || '')) return;
+        if (!_fsIsBlocked(el, view)) return;
+        var bg = getComputedStyle(el).backgroundColor;
+        var plain = !bg || bg === 'transparent' || /rgba\(.*,\s*0\)$/.test(bg);
+        el.setAttribute('data-fs-off', plain ? 'plain' : 'box');
+    });
+}
+function _fsUnmark(view) {
+    view.querySelectorAll('[data-fs-dis]').forEach(function (el) { el.disabled = false; el.removeAttribute('data-fs-dis'); });
+    view.querySelectorAll('[data-fs-off]').forEach(function (el) { el.removeAttribute('data-fs-off'); });
+}
+function _fsLock(kind, on) {
+    var view = document.getElementById(_FS[kind].view); if (!view) return;
+    view.classList.toggle('form-locked', !!on);
+    if (on) {
+        _fsMark(view);
+        if (!view._fsObs) {
+            var pend = false;
+            view._fsObs = new MutationObserver(function () {
+                if (pend) return; pend = true;
+                requestAnimationFrame(function () { pend = false; if (view.classList.contains('form-locked')) _fsMark(view); });
+            });
+        }
+        view._fsObs.observe(view, { childList: true, subtree: true });
+    } else {
+        if (view._fsObs) view._fsObs.disconnect();
+        _fsUnmark(view);
+    }
+}
+function _fsBlockedView(target) {
+    var view = target && target.closest && target.closest('.view.form-locked');
+    if (!view || target.closest(_FS_SKIP)) return null;
+    var el = target.closest(_FS_EDIT_SEL);
+    if (!el || !_fsIsBlocked(el, view)) return null;
+    return view;
+}
+var _fsHintAt = 0;
+document.addEventListener('click', function (e) {
+    var view = _fsBlockedView(e.target);
+    if (!view) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    if (Date.now() - _fsHintAt < 1800) return;
+    _fsHintAt = Date.now();
+    var kind = _fsKindOfView(view.id);
+    // Tekstmelding (ikke ✓-varianten, som skjuler teksten og ser ut som «lagret»).
+    showNotificationModal(t(_fsCurStatus(kind) === 'sendt' ? 'fs_locked_sendt' : 'fs_locked_ferdig'), false);
+}, true);
+document.addEventListener('focusin', function (e) {
+    var el = e.target;
+    if (!el || !(/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
+    var view = el.closest && el.closest('.view.form-locked');
+    if (view && !el.closest(_FS_SKIP)) el.blur();   // felt som ble tegnet etter låsingen
+}, true);
+
+// ── Knapper, header og banner for det åpne skjemaet etter status ──
+// Kappe/servicebil: HVILKET skjema som er åpent (id) huskes i økten, så en oppdatering åpner det samme
+// lagrede skjemaet igjen (før 06-12-2026 ble id-en borte ved oppdatering → «Lagre» laget en kopi, og
+// Ferdig-låsen kunne ikke finnes igjen). Ordreseddelen har sin egen (OWN_ORIG_KEY).
+var _FS_ID_KEY = 'firesafe_fs_id_';
+function _fsRememberId(kind) {
+    if (kind === 'own') return;
+    var id = _fsCurId(kind);
+    // Bare SETT her: oppstarten viser siden før id-en er gjenopprettet. Nytt/duplikat/lukk fjerner den (krokene).
+    if (id) sessionStorage.setItem(_FS_ID_KEY + kind, id);
+}
+function _fsForgetId(kind) { sessionStorage.removeItem(_FS_ID_KEY + kind); }
+function _fsApplyUi(kind) {
+    var c = _FS[kind]; var view = c && document.getElementById(c.view);
+    if (!view) return;
+    _fsRememberId(kind);
+    var st = _fsCurStatus(kind);
+    view.setAttribute('data-fs-status', st);
+    view.querySelectorAll('.form-actions [data-st]').forEach(function (b) {
+        b.style.display = (' ' + b.getAttribute('data-st') + ' ').indexOf(' ' + st + ' ') !== -1 ? '' : 'none';
+    });
+    var save = document.getElementById(c.save), edit = document.getElementById(c.edit);
+    if (save) save.style.display = st === 'lagret' ? '' : 'none';
+    if (edit) edit.style.display = st === 'ferdig' ? '' : 'none';
+    var ban = document.getElementById(c.banner);
+    if (ban) {
+        ban.classList.toggle('fs-banner--ferdig', st === 'ferdig');
+        ban.classList.toggle('fs-banner--sendt', st === 'sendt');
+        if (st === 'lagret') ban.style.display = 'none';
+        else {
+            // Statuslinje i kort-stil (bruker 06-12-2026: «den toppen i blått. kan det gjøres bedre?»): prikk i
+            // samme farge som i lista + status + én kort linje; «Låst» skrives ikke (de grå feltene viser det).
+            // Lukket har «Gjenåpne» (→ Lagret etter varsel), så man slipper å gå via lista.
+            var head = st === 'ferdig' ? 'fs_banner_ferdig' : 'fs_banner_sendt';
+            var hint = st === 'ferdig' ? (c.sig ? 'fs_hint_ferdig_sign' : 'fs_hint_ferdig') : 'fs_hint_sendt';
+            ban.innerHTML = '<div class="fs-banner-row"><span class="status-dot ' + (st === 'ferdig' ? 's-ferdig' : 's-sent') + '"></span>' +
+                '<span class="fs-banner-text"><span class="fs-banner-title" data-i18n="' + head + '">' + escapeHtml(t(head)) + '</span>' +
+                '<span class="sent-banner-hint" data-i18n="' + hint + '">' + escapeHtml(t(hint)) + '</span></span>' +
+                (st === 'sendt' ? '<button type="button" class="fs-banner-btn" onclick="_fsReopenClosed(\'' + kind + '\')" data-i18n="fs_reopen_btn">' + escapeHtml(t('fs_reopen_btn')) + '</button>' : '') + '</div>';
+            ban.style.display = 'block';
+        }
+    }
+    _fsLock(kind, st !== 'lagret');
+    // Husk hvordan det så ut, så oppstartsskriptet i index.html («Instant view routing») kan tegne statuslinja,
+    // Lagre/Rediger, knapperaden og låsen ALLEREDE i første tegning ved oppdatering (bruker 06-12-2026: så
+    // «Dette skjemaet er lukket» et øyeblikk før riktig status).
+    try { sessionStorage.setItem('firesafe_fs_ui_' + kind, JSON.stringify({ st: st, html: st === 'lagret' || !ban ? '' : ban.innerHTML })); } catch (e) {}
+    // «Vis» åpen for dette skjemaet: knapperaden (klonet fra skjemaet) og «Signer» følger statusen.
+    if (document.body.classList.contains('preview-active') && !window._listPreviewActive && _fsActiveKind() === kind) {
+        if (typeof _previewActionsFromForm === 'function') _previewActionsFromForm();
+        _fsPvHeaderSync(kind);
+    }
+}
+window._fsApplyUi = _fsApplyUi;
+// «Signer» i «Vis» for et åpent skjema: skjult når det er sendt (lukket). Lagret: knappen står, men trykket
+// ber om «Merk ferdig» først (previewSign).
+function _fsPvHeaderSync(kind) {
+    var btn = document.querySelector('.preview-sign-btn');
+    if (!btn || !_FS[kind] || !_FS[kind].sig) return;
+    btn.style.display = _fsCurStatus(kind) === 'sendt' ? 'none' : '';
+}
+
+function _fsValidate(kind) {
+    if (kind === 'service') return validateServiceRequiredFields();
+    if (kind === 'kappe') return validateKappeRequiredFields();
+    return validateRequiredFields();
+}
+function _fsSave(kind, opts) {
+    if (kind === 'service') return saveServiceForm(opts);
+    if (kind === 'kappe') return saveKappeForm(opts);
+    return saveForm(opts);
+}
+function _fsSigImg(kind) {
+    var el = document.getElementById(kind === 'service' ? 'service-signatur' : 'mobile-kundens-underskrift');
+    return el ? el.value : '';
+}
+function _fsClearSigDom(kind) {
+    if (kind === 'service') {
+        document.getElementById('service-signatur').value = '';
+        window._serviceSignaturePaths = [];
+        var img = document.getElementById('service-signature-preview-img');
+        if (img) { img.style.display = 'none'; img.src = ''; }
+        var ph = document.querySelector('#service-signature-preview .signature-placeholder');
+        if (ph) ph.style.display = '';
+        return;
+    }
+    document.getElementById('mobile-kundens-underskrift').value = '';
+    document.getElementById('kundens-underskrift').value = '';
+    signaturePaths = [];
+    clearSignaturePreview();
+}
+
+// «Ferdig»: påkrevde felt → lagre med status ferdig → lås. Skjemaet blir stående (neste steg er signering /
+// sending). Mangler noe: meldingen + feltet vises (lukker «Vis» om knappen ble trykket der).
+function _fsFerdig(kind, after) {
+    if (_fsCurStatus(kind) !== 'lagret') { if (after) after(); return; }
+    var inPv = document.body.classList.contains('preview-active');
+    window._validationFailEl = null;
+    if (!_fsValidate(kind)) {
+        var ae = document.activeElement;
+        var bad = window._validationFailEl || (ae && ae !== document.body ? ae : null);
+        if (inPv) closePreview();
+        if (bad && bad.scrollIntoView) setTimeout(function () { try { bad.scrollIntoView({ block: 'center' }); } catch (e) {} }, 60);
+        return;
+    }
+    _fsSave(kind, { quiet: true, ferdig: true, msg: t('fs_marked_ferdig'), onSaved: function (data) {
+        _fsSetFerdig(kind, (data && data.id) || _fsCurId(kind));
+        _fsApplyUi(kind);
+        if (after) after();
+    } });
+}
+window._fsFerdig = _fsFerdig;
+// «Rediger»: Ferdig → Lagret. Signaturen gjelder ikke lenger når skjemaet kan endres (bruker 06-12-2026:
+// «om vi må gjøre en endring så burde signatur være ugyldig og slettes»).
+function _fsReopen(kind) {
+    if (_fsCurStatus(kind) !== 'ferdig') return;
+    var signed = _FS[kind].sig && !!_fsSigImg(kind);
+    showConfirmModal(t('fs_reopen_confirm') + (signed ? ' ' + t('fs_reopen_sig') : ''), function () {
+        // Bare statusen (og signaturen) endres på det lagrede skjemaet — ingen ny feltsjekk, så «Rediger»
+        // virker alltid (låst skjema = det lagrede). Samme vei som «Merk som › Lagret» i lista.
+        var id = _fsCurId(kind);
+        var key = kind === 'own' ? STORAGE_KEY : kind === 'kappe' ? KAPPE_STORAGE_KEY : SERVICE_STORAGE_KEY;
+        var rec = id ? safeParseJSON(key, []).find(function (f) { return f && f.id === id; }) : null;
+        if (signed) _fsClearSigDom(kind);
+        _fsSetFerdig(kind, null);
+        _fsApplyUi(kind);
+        if (rec) {
+            _setFormStatusData(rec, kind, 'lagret');
+            _lastLocalSaveTs = Date.now();
+            if (kind === 'own') lastSavedData = getFormDataSnapshot();
+            else if (kind === 'kappe') _kappeLastSavedData = getKappeFormDataSnapshot();
+            else _serviceLastSavedData = getServiceFormDataSnapshot();
+            showNotificationModal(t('fs_reopened'), true);
+        } else _fsSave(kind, { quiet: true, msg: t('fs_reopened') });   // reserve: ikke i lokal cache
+    }, t('btn_edit_form'), '#E8501A');
+}
+window._fsReopen = _fsReopen;
+// «Gjenåpne» på et LUKKET skjema (statuslinja øverst): samme som «Merk som › Lagret» i lista — skjemaet flyttes
+// fra arkivet til lagrede (lokalt + Firebase), signaturen fjernes (varsel), og det åpne skjemaet blir Lagret.
+function _fsReopenClosed(kind) {
+    if (_fsCurStatus(kind) !== 'sendt') return;
+    var keys = kind === 'own' ? [STORAGE_KEY, ARCHIVE_KEY] : kind === 'kappe' ? [KAPPE_STORAGE_KEY, KAPPE_ARCHIVE_KEY] : [SERVICE_STORAGE_KEY, SERVICE_ARCHIVE_KEY];
+    var id = _fsCurId(kind), arch = safeParseJSON(keys[1], []);
+    var nr = kind === 'own' ? ((document.getElementById('mobile-ordreseddel-nr') || {}).value || '') : '';
+    var rec = arch.find(function (f) { return f && id && f.id === id; }) ||
+              (nr ? arch.find(function (f) { return f && f.ordreseddelNr === nr; }) : null);
+    var signed = _FS[kind].sig && !!_fsSigImg(kind);
+    showConfirmModal(t('fs_reopen_closed_confirm') + (signed ? ' ' + t('fs_reopen_sig') : ''), function () {
+        if (!rec) { showNotificationModal(t('fs_reopen_missing'), false); return; }
+        rec._isSent = true;
+        _setFormStatusData(rec, kind, 'lagret');   // flytter + fjerner signaturen; rec = det lagrede skjemaet nå
+        sessionStorage.setItem(_FS[kind].sentKey, '');
+        _fsSetFerdig(kind, null);
+        try {
+            if (kind === 'own') {
+                sessionStorage.setItem('firesafe_current_status', '');
+                setFormData(rec); _ownOrigSet(rec);
+                if (typeof _setSigneringDatoToday === 'function') _setSigneringDatoToday();
+                lastSavedData = getFormDataSnapshot();
+                sessionStorage.setItem('firesafe_current', JSON.stringify(getFormData()));
+                if (typeof _updateFormStatusButtons === 'function') _updateFormStatusButtons();
+            } else if (kind === 'kappe') {
+                _kappeCurrentId = rec.id; setKappeFormData(rec); _kappeLastSavedData = getKappeFormDataSnapshot();
+            } else {
+                _serviceCurrentId = rec.id; setServiceFormData(rec); _serviceLastSavedData = getServiceFormDataSnapshot();
+            }
+        } catch (e) { console.error('Status: gjenåpne', e); }
+        _lastLocalSaveTs = Date.now();
+        _fsApplyUi(kind);
+        showNotificationModal(t('fs_reopened'), true);
+    }, t('fs_reopen_btn'), '#E8501A');
+}
+window._fsReopenClosed = _fsReopenClosed;
+
+// ── Kroker på eksisterende funksjoner (lasting, nytt/duplikat, lagring, sending, «Vis») ──
+(function () {
+    function wrap(name, before, after) {
+        var o = window[name];
+        if (typeof o !== 'function') { console.warn('Status: mangler ' + name); return; }
+        window[name] = function () {
+            var args = arguments;
+            if (before && before.apply(this, args) === false) return;
+            var r = o.apply(this, args);
+            if (after) {
+                var run = function () { try { after.apply(null, args); } catch (e) { console.error('Status (' + name + '):', e); } };
+                if (r && typeof r.then === 'function') r.then(run, run); else run();
+            }
+            return r;
+        };
+    }
+    var fromData = function (kind) {
+        return function (formData) {
+            var f = formData || {};
+            _fsSetFerdig(kind, (!f._isSent && f.status === 'ferdig' && f.id) ? f.id : null);
+            _fsApplyUi(kind);
+        };
+    };
+    wrap('loadFormDirect', null, fromData('own'));
+    wrap('loadServiceFormDirect', null, fromData('service'));
+    wrap('loadKappeFormDirect', null, fromData('kappe'));
+    // Nytt skjema / duplikat: ingen id (eller ny id) → Lagret av seg selv; bare knapper/lås oppdateres.
+    wrap('showView', null, function (viewId) { var k = _fsKindOfView(viewId); if (k) _fsApplyUi(k); });
+    wrap('duplicateFormDirect', null, function () { _fsApplyUi('own'); });
+    wrap('duplicateServiceForm', null, function () { _fsForgetId('service'); _fsApplyUi('service'); });
+    wrap('duplicateKappeForm', null, function () { _fsForgetId('kappe'); _fsApplyUi('kappe'); });
+    wrap('openNewKappeForm', null, function () { _fsForgetId('kappe'); _fsApplyUi('kappe'); });
+    wrap('openNewServiceForm', null, function () { _fsForgetId('service'); _fsApplyUi('service'); });
+    wrap('closeKappeView', null, function () { _fsForgetId('kappe'); });
+    wrap('closeServiceView', null, function () { _fsForgetId('service'); });
+    // Lagre: bare et Lagret skjema (Ferdig/Sendt er låst; «Lagre» er skjult der).
+    var saveGuard = function (kind) { return function () { return _fsCurStatus(kind) === 'lagret'; }; };
+    wrap('saveForm', saveGuard('own'));
+    wrap('saveServiceForm', saveGuard('service'));
+    wrap('saveKappeForm', saveGuard('kappe'));
+    // Sende / merke sendt: bare et Ferdig skjema (sendt fra før: Del = sende på nytt).
+    var sendGuard = function (kind) {
+        return function () {
+            if (_fsCurStatus(kind) !== 'lagret') return true;
+            showNotificationModal(t('fs_need_ferdig_send'));
+            return false;
+        };
+    };
+    var afterSent = function (kind) { return function () { if (_fsCurStatus(kind) === 'sendt') _fsSetFerdig(kind, null); _fsApplyUi(kind); }; };
+    wrap('markCurrentFormAsSent', sendGuard('own'), afterSent('own'));
+    wrap('markServiceAsSent', sendGuard('service'), afterSent('service'));
+    wrap('markKappeAsSent', sendGuard('kappe'), afterSent('kappe'));
+    wrap('formShare', function (kind) { var k = kind || 'own'; return _FS[k] ? sendGuard(k)() : true; });
+    // «Vis» i et åpent skjema: «Signer» skjult når sendt.
+    wrap('openPreview', null, function () { _fsPvHeaderSync('own'); });
+    wrap('openServicePreview', null, function () { _fsPvHeaderSync('service'); });
+})();
+
+// ── Lista: «Merk som» Lagret / Ferdig / Sendt (ett eller flere skjemaer) ──
+// Sendt krever at ALLE er ferdige (eller sendt fra før) — ellers skjer ingenting, og meldingen sier hvorfor
+// (bruker 06-12-2026: «kun ferdige må være valgt for å kunne sende … folk … tror at alt blir sendt»).
+// Ferdig fra lista sjekker ikke felt på nytt: et lagret skjema har allerede bestått «Lagre»-sjekken.
+function _fsNotFerdigCount(forms, tab) {
+    if (!_tabHasFerdig(tab)) return 0;
+    return (forms || []).filter(function (f) { return _formStatusOf(f) === 'lagret'; }).length;
+}
+function _fsSendAllowed(forms, tab) {
+    var n = _fsNotFerdigCount(forms, tab);
+    if (!n) return true;
+    showNotificationModal((forms || []).length === 1 ? t('fs_need_ferdig_send') : t('fs_bulk_not_ferdig', n));
+    return false;
+}
+function _statusMenuOptionsHtml(tab, forms, bulk) {
+    var blockSend = _fsNotFerdigCount(forms, tab) > 0;
+    return _statusOptionsForTab(tab).map(function (target) {
+        var blk = target === 'sendt' && blockSend;
+        return '<button class="bulk-status-option' + (blk ? ' is-blocked' : '') + '" data-target="' + target + '"' +
+            (bulk ? ' onclick="closeActionPopup(); bulkSetStatus(\'' + target + '\')"' : '') + '>' +
+            '<span class="bulk-status-option-dot" style="background:' + _STATUS_COLORS[target] + '"></span>' + escapeHtml(t(_STATUS_LABEL_KEYS[target])) + '</button>';
+    }).join('');
+}
+function _fsFormSigImg(f, tab) { return tab === 'service' ? f.signatureImage : tab === 'own' ? f.kundensUnderskrift : ''; }
+function _fsStore(tab) {
+    return tab === 'own' ? { local: STORAGE_KEY, arch: ARCHIVE_KEY, coll: 'forms', archColl: 'archive' } : _twoStateStore(tab);
+}
+// Flytt/merk ETT lagret skjema (lokalt + Firebase). ops = samle-array for én atomisk batch.
+function _setFormStatusData(form, tab, target, ops) {
+    if (!_tabHasFerdig(tab)) return _applyTwoStateStatus(form, tab, target, ops);
+    var cur = _formStatusOf(form);
+    if (cur === target) return false;
+    var st = _fsStore(tab), own = tab === 'own';
+    var data = JSON.parse(JSON.stringify(form));
+    delete data._isSent; delete data.status;
+    if (!data.id) data.id = _newFormId();
+    if (target === 'lagret' && tab !== 'kappe') {   // kan endres igjen → signaturen gjelder ikke lenger
+        if (tab === 'service') data.signatureImage = ''; else data.kundensUnderskrift = '';
+        data.signaturePaths = [];
+    }
+    if (target === 'ferdig') data.status = 'ferdig';
+    if (target === 'sendt') { if (own) data.status = 'sendt'; data.savedAt = new Date().toISOString(); }
+    var fromArch = cur === 'sendt', toArch = target === 'sendt';
+    var match = function (f) { return f && (f.id === data.id || (own && !form.id && f.ordreseddelNr === data.ordreseddelNr)); };
+    var fromKey = fromArch ? st.arch : st.local, toKey = toArch ? st.arch : st.local;
+    if (fromKey !== toKey) {
+        var from = safeParseJSON(fromKey, []);
+        var fi = from.findIndex(match);
+        if (fi !== -1) { from.splice(fi, 1); safeSetItem(fromKey, JSON.stringify(from)); }
+    }
+    var to = safeParseJSON(toKey, []);
+    var ti = to.findIndex(match);
+    if (ti !== -1) to[ti] = data; else to.unshift(data);
+    safeSetItem(toKey, JSON.stringify(to));
+    var toColl = toArch ? st.archColl : st.coll;
+    var srcColl = (fromArch !== toArch) ? (fromArch ? st.archColl : st.coll) : null;
+    var ctx = 'Status → ' + target + ' (' + tab + ')';
+    if (ops) ops.push({ target: toColl, source: srcColl, id: data.id, data: data });
+    else if (srcColl) enqueueUserDocMove(toColl, srcColl, data.id, data, ctx);
+    else enqueueUserDocSet(toColl, data.id, data, ctx);
+    if (own) addToOrderNumberIndex(data.ordreseddelNr);
+    // Lista (og «Vis») holder samme objekt.
+    form._isSent = toArch; form.id = data.id;
+    if (data.status) form.status = data.status; else delete form.status;
+    if (target === 'lagret' && tab !== 'kappe') {
+        form.signaturePaths = [];
+        if (tab === 'service') form.signatureImage = ''; else form.kundensUnderskrift = '';
+    }
+    return true;
+}
+function _fsListSetStatus(forms, tab, target, done) {
+    tab = (tab === 'servicebil') ? 'service' : (tab || 'own');
+    forms = (forms || []).filter(Boolean);
+    if (!forms.length) return;
+    if (target === 'sendt' && !_fsSendAllowed(forms, tab)) return;
+    var sigN = (target === 'lagret')
+        ? forms.filter(function (f) { return _formStatusOf(f) !== 'lagret' && _fsFormSigImg(f, tab); }).length : 0;
+    var run = function () {
+        var ops = [];
+        forms.forEach(function (f) {
+            try { _setFormStatusData(f, tab, target, ops); } catch (e) { console.error('Status → ' + target + ' (' + tab + '):', e); }
+        });
+        if (ops.length) enqueueUserDocMoveBatch(ops, 'Status → ' + target + ' (' + tab + ')');
+        _lastLocalSaveTs = Date.now();
+        if (done) done();
+        if (tab === 'own') loadedForms = [];
+        _showSavedFormsDirectly(tab);
+        showNotificationModal(t('bulk_marked', forms.length, t(_STATUS_LABEL_KEYS[target]).toLowerCase()), true);
+    };
+    if (sigN) showConfirmModal(t('fs_to_lagret_sig', sigN), run, t('status_lagret'), '#E8501A');
+    else run();
+}
+window._fsListSetStatus = _fsListSetStatus;
+
+// ── Oppdatering (refresh) med et Ferdig/Sendt skjema åpent ──
+// Oppstarten gjenoppretter skjemaet fra økten og tømmer signaturen («må signeres på nytt» — gjelder et skjema
+// under arbeid). Et Ferdig/Sendt skjema er låst og identisk med det lagrede, så det hentes i stedet fra det
+// lagrede skjemaet (MED signaturen) — ellers ville «Vis»/Del etter en oppdatering mangle kundens signatur
+// (CLAUDE.md «Ingenting skal mangle etter oppdatering»). Kjøres etter alle oppstarts-handlerne.
+function _fsRestoreAfterReload() {
+    var kind = _fsActiveKind();
+    if (!kind) return;
+    var keptId = kind !== 'own' ? sessionStorage.getItem(_FS_ID_KEY + kind) : null;
+    if (keptId && !_fsCurId(kind)) {
+        if (kind === 'kappe') _kappeCurrentId = keptId; else _serviceCurrentId = keptId;
+    }
+    var st = _fsCurStatus(kind), id = _fsCurId(kind);
+    if (st !== 'lagret' && id) {
+        var keys = kind === 'own' ? [STORAGE_KEY, ARCHIVE_KEY] : kind === 'kappe' ? [KAPPE_STORAGE_KEY, KAPPE_ARCHIVE_KEY] : [SERVICE_STORAGE_KEY, SERVICE_ARCHIVE_KEY];
+        var rec = safeParseJSON(st === 'sendt' ? keys[1] : keys[0], []).find(function (f) { return f && f.id === id; });
+        if (rec) {
+            try {
+                if (kind === 'own') { setFormData(rec); lastSavedData = getFormDataSnapshot(); }
+                else if (kind === 'kappe') { setKappeFormData(rec); _kappeLastSavedData = getKappeFormDataSnapshot(); }
+                else { setServiceFormData(rec); _serviceLastSavedData = getServiceFormDataSnapshot(); }
+            } catch (e) { console.error('Status: gjenoppretting', e); }
+        }
+    }
+    _fsApplyUi(kind);
+}
+// Kalles på slutten av oppstartens gjenoppretting (DOMContentLoaded-blokken med «hash === 'skjema'»), i SAMME
+// steg — før 06-12-2026 kom det i en setTimeout etterpå, og ved oppdatering blinket den gamle teksten
+// («Dette skjemaet er lukket») / «Lagre» og ulåste felt et øyeblikk. Reserven under fanger oppstart uten den blokken.
+var _fsRestoreDone = false;
+function _fsRestoreOnce() { if (_fsRestoreDone) return; _fsRestoreDone = true; _fsRestoreAfterReload(); }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(_fsRestoreOnce, 0); });
+else setTimeout(_fsRestoreOnce, 0);
 
 
 
@@ -4290,8 +4945,14 @@ function closeSettingsModal() {
 // fra Google/Microsoft), innloggings-e-post og Admin-merke.
 function _renderSettingsProfileCard() {
     var mi = getMinInfo();
-    var name = ((mi.fornavn || '') + ' ' + (mi.etternavn || '')).trim() || (currentUser && currentUser.displayName) || '';
     var email = (currentUser && currentUser.email) || localStorage.getItem('firesafe_email') || '';
+    // Navnet fra Google/Microsoft er først kjent når innloggingen er klar (1–2 s etter oppdatering) — husk det
+    // lokalt (bare et visningsbuffer av innloggingsnavnet, knyttet til e-posten, så en annen bruker aldri ser
+    // det), ellers står e-posten der et øyeblikk før navnet («Ingenting skal mangle etter refresh»).
+    var authName = currentUser && currentUser.displayName;
+    if (authName && email) { try { localStorage.setItem('firesafe_auth_name', JSON.stringify({ e: email, n: authName })); } catch (e) {} }
+    if (!authName) { var c = safeParseJSON('firesafe_auth_name', null); if (c && c.e === email) authName = c.n; }
+    var name = ((mi.fornavn || '') + ' ' + (mi.etternavn || '')).trim() || authName || '';
     var initials = String(name || email).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(function (x) { return x[0].toUpperCase(); }).join('');
     var av = document.getElementById('set-profile-avatar');
     var nm = document.getElementById('set-profile-name');
@@ -9221,6 +9882,10 @@ function updateSelectionUI() {
     var viewBtn = document.getElementById('bulk-view-btn');
     if (viewBtn) viewBtn.disabled = count === 0;
     ['bulk-download-btn', 'bulk-share-btn'].forEach(function (id) { var b = document.getElementById(id); if (b) b.disabled = count === 0; });
+    // Del: bare når ALLE valgte er ferdige (eller sendt fra før). Ellers grå, og et trykk forklarer hvorfor —
+    // aldri «bare noen ble sendt» (bruker 06-12-2026: folk overser en melding og tror alt ble sendt).
+    var shareB = document.getElementById('bulk-share-btn');
+    if (shareB) shareB.classList.toggle('is-blocked', count > 0 && _fsNotFerdigCount(_getSelectedForms(), _selectTab) > 0);
 
     // «Merk som»-menyen gjelder ALLE skjematyper: ordreseddel får 3 statuser,
     // kappe/servicebil sine 2 (Lagret/Sendt — se _statusOptionsForTab).
@@ -9289,12 +9954,7 @@ function showBulkStatusMenu() {
     var titleEl = document.getElementById('action-popup-title');
     if (titleEl) titleEl.textContent = t('bulk_mark_btn');
     document.getElementById('action-popup-buttons').innerHTML =
-        '<div class="bulk-status-menu">' +
-            _statusOptionsForTab(_selectTab).map(function(target) {
-                return '<button class="bulk-status-option" onclick="closeActionPopup(); bulkSetStatus(\'' + target + '\')">' +
-                    '<span class="bulk-status-option-dot" style="background:' + _STATUS_COLORS[target] + '"></span>' + t(_STATUS_LABEL_KEYS[target]) + '</button>';
-            }).join('') +
-        '</div>';
+        '<div class="bulk-status-menu">' + _statusMenuOptionsHtml(_selectTab, _getSelectedForms(), true) + '</div>';
     document.getElementById('action-popup').classList.add('active');
 }
 window.showBulkStatusMenu = showBulkStatusMenu;
@@ -9303,34 +9963,22 @@ window.showBulkStatusMenu = showBulkStatusMenu;
 // én gang, enqueue Firestore per form, så ÉN re-render.
 function bulkSetStatus(target) {
     if (!_selectMode) return;
-    if (_isTwoStateTab(_selectTab)) { _bulkSetTwoStateStatus(target); return; }
-    var forms = [];
-    _selectedSet.forEach(function(i) { var f = window.loadedForms[i]; if (f) forms.push(f); });
+    var forms = _getSelectedForms();
     if (!forms.length) return;
-    var label = (target === 'sendt') ? t('status_sendt') : t('status_lagret');
-    var saved = safeParseJSON(STORAGE_KEY, []);
-    var archived = safeParseJSON(ARCHIVE_KEY, []);
-    var ops = [];
-    forms.forEach(function(f) { try { _applyFormStatus(f, target, saved, archived, ops); } catch (e) { console.error('Bulk status:', e); } });
-    safeSetItem(STORAGE_KEY, JSON.stringify(saved));
-    safeSetItem(ARCHIVE_KEY, JSON.stringify(archived));
-    enqueueUserDocMoveBatch(ops, 'Bulk → ' + target);
-    _lastLocalSaveTs = Date.now();
-    var n = forms.length;
-    toggleSelectMode();                                       // ut av fler-valg
-    loadedForms = [];
-    _showSavedFormsDirectly();
-    showNotificationModal(t('bulk_marked', n, label.toLowerCase()), true);
+    _fsListSetStatus(forms, _selectTab, target, function () { toggleSelectMode(); });   // ut av fler-valg
 }
 window.bulkSetStatus = bulkSetStatus;
 
 // ── «Merk som» for kappeskjema + servicebil (2 tilstander) ──────────────────
 // Alle typer har 2 statuser (Lagret·Sendt) — «sendt» = ligger i arkiv-samlingen
 // (se _statusDotClass). Ordreseddel skriver i tillegg status='sendt' på dokumentet.
-var _STATUS_LABEL_KEYS = { lagret: 'status_lagret', sendt: 'status_sendt' };
+var _STATUS_LABEL_KEYS = { lagret: 'status_lagret', ferdig: 'status_ferdig', sendt: 'status_sendt' };
 function _isTwoStateTab(tab) { return tab === 'kappe' || tab === 'service' || tab === 'servicebil' || tab === 'kvittering'; }
+// Lagret → Ferdig → Sendt for alle skjemaer med «send» (ordreseddel, kappeskjema, servicebil).
+// Kvittering (skjult skjema, bare eldre) beholder Lagret/Sendt.
+function _tabHasFerdig(tab) { return tab !== 'kvittering'; }
 function _statusOptionsForTab(tab) {
-    return ['lagret', 'sendt'];
+    return _tabHasFerdig(tab) ? ['lagret', 'ferdig', 'sendt'] : ['lagret', 'sendt'];
 }
 
 // Lagring pr. 2-tilstands-type: localStorage-nøkler + Firestore-samlinger.
@@ -10915,6 +11563,7 @@ function _markServiceFormDataAsSent(sourceData, ops) {
     try {
         var data = JSON.parse(JSON.stringify(sourceData));
         delete data._isSent;
+        delete data.status;   // 'ferdig' gjelder bare i utkast-samlingen (sendt = arkivet)
         data.savedAt = new Date().toISOString();
 
         if (!data.id) data.id = Date.now().toString() + Math.random().toString(36).slice(2, 6);
@@ -10938,6 +11587,7 @@ function _markKappeFormDataAsSent(sourceData, ops) {
     try {
         var data = JSON.parse(JSON.stringify(sourceData));
         delete data._isSent;
+        delete data.status;   // 'ferdig' gjelder bare i utkast-samlingen (sendt = arkivet)
         data.savedAt = new Date().toISOString();
 
         if (!data.id) data.id = Date.now().toString() + Math.random().toString(36).slice(2, 6);
@@ -11263,7 +11913,8 @@ function closeServiceView() {
     if (srvPlaceholder) srvPlaceholder.style.display = '';
 }
 
-async function saveServiceForm() {
+async function saveServiceForm(opts) {   // opts: quiet / ferdig / msg / onSaved — se saveForm (script.js)
+    var _quiet = !!(opts && opts.quiet);
     if (!validateServiceRequiredFields()) return;
 
     var saveBtn = document.getElementById('service-save-btn');
@@ -11272,6 +11923,7 @@ async function saveServiceForm() {
 
     try {
         var data = getServiceFormData();
+        if (opts && opts.ferdig) data.status = 'ferdig';
 
         var saved = safeParseJSON(SERVICE_STORAGE_KEY, []);
         var archived = safeParseJSON(SERVICE_ARCHIVE_KEY, []);
@@ -11314,9 +11966,9 @@ async function saveServiceForm() {
         document.getElementById('service-sent-banner').style.display = 'none';
         document.getElementById('btn-service-sent').style.display = '';
 
-        showNotificationModal(t('service_save_success'), true);
+        showNotificationModal(_quiet ? ((opts && opts.msg) || t('sig_saved')) : t('service_save_success'), true);
         sessionStorage.setItem('firesafe_service_current', JSON.stringify(data));
-        if (!wasSentService) {
+        if (!wasSentService && !_quiet) {
             closeServiceView();
             _showSavedFormsDirectly('service');
         }
@@ -11326,6 +11978,7 @@ async function saveServiceForm() {
         } else {
             enqueueUserDocSet('serviceforms', data.id, data, 'Service save Firebase');
         }
+        if (opts && opts.onSaved) opts.onSaved(data);
     } finally {
         if (saveBtn) saveBtn.disabled = false;
     }
@@ -11818,6 +12471,8 @@ function openServicePreview() {
     window._kappePreviewActive = false;
     var hasSig = !!(document.getElementById('service-signatur') && document.getElementById('service-signatur').value);
     updatePreviewHeaderState(hasSig);
+    var _su = (document.getElementById('service-uke') || {}).value || '';
+    _previewSetTitle(t('sig_what_service', _su ? t('sig_week', _su) : '').trim());
     var signBtn = document.querySelector('.preview-sign-btn');
     if (signBtn) signBtn.style.display = '';   // service kan signeres
     window._previewSavedScroll = _saveScrollPositions();
@@ -12068,14 +12723,15 @@ document.getElementById('service-form').addEventListener('input', function() {
     debouncedServiceSessionSave();
 });
 
+// Underskrift-feltet i skjemaet åpner «Vis» — kunden signerer det ferdige dokumentet, ikke skjemaet
+// vi fyller ut (bruker 06-12-2026: «kunden skal ikke lese i fra skjema som vi fyller ut. kunden skal se
+// på eksport»). Feltet viser bare om det er signert. Gjelder ordreseddel og servicebil.
 document.getElementById('service-signature-preview').addEventListener('click', function() {
-    signatureTarget = 'service';
-    openSignatureOverlay();
+    openServicePreview();
 });
 
 document.getElementById('mobile-signature-preview').addEventListener('click', function() {
-    signatureTarget = 'form';
-    openSignatureOverlay();
+    openPreview();
 });
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -14000,6 +14656,8 @@ document.addEventListener('DOMContentLoaded', function() {
             }).catch(function(e) { console.error('Refresh templates:', e); });
         }
     }
+    // Status for skjemaet som ble gjenopprettet (statuslinje, Lagre/Rediger, lås) — før første tegning.
+    if (typeof _fsRestoreOnce === 'function') { try { _fsRestoreOnce(); } catch (e) { console.error('Status ved oppstart:', e); } }
 });
 
 // Handle browser back/forward buttons
@@ -24904,7 +25562,8 @@ function validateKappeRequiredFields() {
     return true;
 }
 
-async function saveKappeForm() {
+async function saveKappeForm(opts) {   // opts: quiet / ferdig / msg / onSaved — se saveForm (script.js)
+    var _quiet = !!(opts && opts.quiet);
     if (!validateKappeRequiredFields()) return;
     var saveBtn = document.getElementById('kappe-save-btn');
     if (saveBtn && saveBtn.disabled) return;
@@ -24912,6 +25571,7 @@ async function saveKappeForm() {
 
     try {
         var data = getKappeFormData();
+        if (opts && opts.ferdig) data.status = 'ferdig';
         var saved = safeParseJSON(KAPPE_STORAGE_KEY, []);
         var archived = safeParseJSON(KAPPE_ARCHIVE_KEY, []);
         _kappeKeepCreatedAt(data, saved, archived);
@@ -24945,9 +25605,9 @@ async function saveKappeForm() {
         document.getElementById('kappe-sent-banner').style.display = 'none';
         document.getElementById('btn-kappe-sent').style.display = '';
 
-        showNotificationModal(t('kappe_save_success'), true);
+        showNotificationModal(_quiet ? ((opts && opts.msg) || t('kappe_save_success')) : t('kappe_save_success'), true);
         sessionStorage.setItem('firesafe_kappe_current', JSON.stringify(data));
-        if (!wasSent) {
+        if (!wasSent && !_quiet) {
             closeKappeView();
             _showSavedFormsDirectly('kappe');
         }
@@ -24957,6 +25617,7 @@ async function saveKappeForm() {
         } else {
             enqueueUserDocSet('kappeforms', data.id, data, 'Kappe save Firebase');
         }
+        if (opts && opts.onSaved) opts.onSaved(data);
     } finally {
         if (saveBtn) saveBtn.disabled = false;
     }
@@ -26068,6 +26729,186 @@ function _actionMenuHtml(items) {
             '<span class="saved-item-menu-option-icon">' + o.icon + '</span><span>' + escapeHtml(o.label) + '</span></button>';
     }).join('') + '</div>';
 }
+// ════ SIGNERING I «VIS» FRA SKJEMALISTA (06-12-2026) ════
+// Bruker: «kunden skal se på eksport … når vi markerer flere skjemaer og trykker vis … skal kunden kunne
+// signere 1 og 1 skjema, potensielt at vi også infører å signere for alle skjemaer».
+// Ordreseddel og servicebil vises skjema for skjema. Ett skjema: «Signer» i headeren (som i skjemaet).
+// Flere: «Signer» under hvert skjema + «Signer alle» / «Signer resten» i headeren (én signatur på alle
+// usignerte; signaturvinduet viser hvilke skjemaer den gjelder). Signaturen lagres rett i det lagrede
+// skjemaet (lokalt + Firebase), uten at skjemaet åpnes. Nullstill + OK fjerner signaturen.
+function _pvSignable(tab) { return !tab || tab === 'own' || tab === 'service'; }
+function _pvIsService() { return window._pvSign && window._pvSign.tab === 'service'; }
+function _pvSigImage(f) { return (_pvIsService() ? f.signatureImage : f.kundensUnderskrift) || ''; }
+function _pvFormRef(f) {
+    if (_pvIsService()) return t('sig_what_service', f.uke ? t('sig_week', f.uke) : '').trim();
+    return t('sig_what_own', f.ordreseddelNr || '');
+}
+function _pvWhat(idxs) {
+    var st = window._pvSign, fs = idxs.map(function (i) { return st.forms[i]; });
+    if (fs.length === 1) return t('sig_signing', _pvFormRef(fs[0]));
+    if (_pvIsService()) return t('sig_signing', fs.map(_pvFormRef).join(', '));
+    return t('sig_signing', t('sig_what_own_n', fs.map(function (f) { return f.ordreseddelNr || '?'; }).join(', ')));
+}
+async function _pvSignShow(forms, tab) {
+    var overlay = document.getElementById('preview-overlay');
+    var scroll = document.getElementById('preview-scroll');
+    if (!overlay || !scroll) return;
+    window._listPreviewActive = true;
+    window._servicePreviewActive = false; window._kappePreviewActive = false;
+    window._pvSign = { forms: forms, tab: tab || 'own' };
+    window._previewSavedScroll = _saveScrollPositions();
+    scroll.innerHTML = '';
+    var wrap = document.createElement('div');
+    wrap.className = 'pdf-preview-pages';
+    scroll.appendChild(wrap);
+    overlay.classList.add('active');
+    document.body.style.overflow = 'hidden';
+    document.body.classList.add('preview-active');
+    _previewHistOpen();
+    _previewSetTitle(forms.length === 1 ? _pvFormRef(forms[0])
+        : t(_pvIsService() ? 'pv_title_n' : 'pv_title_n_own', forms.length));
+    _previewActionsForList(forms, tab);
+    _pvHeaderSync();
+    for (var i = 0; i < forms.length; i++) {
+        if (window._pvSign === null) return;   // lukket underveis
+        var sec = document.createElement('div');
+        sec.className = 'pv-form';
+        var pages = document.createElement('div');
+        pages.className = 'pv-form-pages';
+        sec.appendChild(pages);
+        if (forms.length > 1) {
+            var bar = document.createElement('div');
+            bar.className = 'pv-sign-bar';
+            sec.appendChild(bar);
+        }
+        wrap.appendChild(sec);
+        _pvBarSync(i, sec);
+        await _pdfRenderInto(pages, await _buildPdfForTab(forms[i], window._pvSign.tab));
+    }
+}
+function _pvSection(i) {
+    var w = document.querySelector('#preview-scroll .pdf-preview-pages');
+    return w ? w.children[i] : null;
+}
+function _pvBarSync(i, sec) {
+    var st = window._pvSign; if (!st) return;
+    sec = sec || _pvSection(i);
+    var bar = sec && sec.querySelector('.pv-sign-bar');
+    if (!bar) return;
+    var f = st.forms[i], signed = !!_pvSigImage(f), fst = _formStatusOf(f);
+    var right = fst === 'ferdig'
+        ? '<button type="button" class="pv-sign-btn' + (signed ? ' signed' : '') + '" onclick="_pvSignStart([' + i + '])">' +
+          _pvBtnHtml(signed, t(signed ? 'btn_signed' : 'btn_sign')) + '</button>'
+        // Bare ferdige skjemaer signeres: Lagret = «Ikke ferdig», Sendt = lukket (viser om det er signert).
+        : '<span class="pv-sign-note">' + escapeHtml(fst === 'lagret' ? t('pv_not_ferdig') : (signed ? '\u2713 ' + t('btn_signed') : t('status_sendt'))) + '</span>';
+    bar.innerHTML = '<span class="pv-sign-name">' + escapeHtml(_pvFormRef(f)) + '</span>' + right;
+}
+function _pvHeaderSync() {
+    var st = window._pvSign; if (!st) return;
+    var signBtn = document.querySelector('.preview-sign-btn');
+    // Sendte skjemaer (lukket) signeres ikke; er alle sendt, er det ingen «Signer».
+    var open = st.forms.filter(function (f) { return _formStatusOf(f) !== 'sendt'; });
+    if (signBtn) signBtn.style.display = open.length ? '' : 'none';
+    if (!open.length) return;
+    var n = open.length;
+    var unsigned = open.filter(function (f) { return !_pvSigImage(f); }).length;
+    if (st.forms.length === 1) updatePreviewHeaderState(unsigned === 0);
+    else updatePreviewHeaderState(unsigned === 0, t(unsigned === 0 ? 'pv_all_signed' : unsigned === n ? 'pv_sign_all' : 'pv_sign_rest'));
+}
+// Ett skjema som er Lagret: «Merk ferdig» først (som i skjemaet), så signering. Flere: «Signer alle» virker
+// bare når ingen av dem er Lagret — ellers forklarer meldingen hvorfor (aldri «noen ble signert»).
+function _pvSignFromHeader() {
+    var st = window._pvSign; if (!st) return;
+    if (st.forms.length === 1) {
+        var f0 = st.forms[0], s0 = _formStatusOf(f0);
+        if (s0 === 'sendt') return;
+        if (s0 === 'lagret') {
+            showConfirmModal(t('fs_need_ferdig_sign'), function () {
+                _setFormStatusData(f0, st.tab, 'ferdig');
+                _lastLocalSaveTs = Date.now();
+                window._pvListDirty = st.tab;
+                _pvHeaderSync(); _previewActionsForListSync();
+                _pvSignStart([0]);
+            }, t('btn_mark_ferdig'), '#E8501A');
+            return;
+        }
+        _pvSignStart([0]);
+        return;
+    }
+    var notF = st.forms.filter(function (f) { return _formStatusOf(f) === 'lagret'; }).length;
+    if (notF) { showNotificationModal(t('fs_sign_not_ferdig', notF)); return; }
+    var idxs = [];
+    st.forms.forEach(function (f, i) { if (_formStatusOf(f) === 'ferdig' && !_pvSigImage(f)) idxs.push(i); });
+    if (idxs.length) _pvSignStart(idxs);   // alle signert: hvert skjema signeres på nytt med knappen under det
+}
+function _pvSignStart(idxs) {
+    var st = window._pvSign; if (!st || !idxs.length) return;
+    var one = idxs.length === 1 ? st.forms[idxs[0]] : null;
+    window._listSigCtx = {
+        paths: one ? _sigPathsIn(one.signaturePaths) : [],
+        image: one ? _pvSigImage(one) : '',
+        aspect: one ? (one.canvasAspectRatio || null) : null,
+        done: function (res) { _pvApplySignature(idxs, res); }
+    };
+    window._sigWhatText = _pvWhat(idxs);
+    signatureTarget = 'list';
+    openSignatureOverlay();
+}
+window._pvSignStart = _pvSignStart;
+async function _pvApplySignature(idxs, res) {
+    var st = window._pvSign; if (!st) return;
+    idxs.forEach(function (i) { _listFormSetSignature(st.forms[i], st.tab, res); });
+    _pvHeaderSync();
+    for (var k = 0; k < idxs.length; k++) {
+        var i = idxs[k];
+        _pvBarSync(i);
+        var sec = _pvSection(i);
+        var old = sec && sec.querySelector('.pv-form-pages');
+        if (!old) continue;
+        var fresh = document.createElement('div');
+        fresh.className = 'pv-form-pages';
+        await _pdfRenderInto(fresh, await _buildPdfForTab(st.forms[i], st.tab));
+        if (window._pvSign !== st) return;
+        sec.replaceChild(fresh, old);   // bytt når ferdig tegnet → ingen blink/hopp
+    }
+}
+// Lagrer signaturen i et LAGRET skjema uten å åpne det: lista (samme objekt), lokal cache og Firebase
+// (samme samling som skjemaet ligger i). Er det samme skjemaet åpent i skjemavisningen, får det også signaturen.
+function _listFormSetSignature(form, tab, res) {
+    var svc = tab === 'service';
+    var patch = svc
+        ? { signatureImage: res.image, signaturePaths: res.paths, canvasAspectRatio: res.aspect || null }
+        : { kundensUnderskrift: res.image, signaturePaths: res.paths, canvasAspectRatio: res.aspect || null };
+    // Signering-dato: dagens for utkast (samme regel som i skjemaet), uendret for sendt.
+    if (!svc && !form._isSent && res.image) patch.signeringDato = formatDate(new Date());
+    Object.assign(form, patch);
+    var key = svc ? (form._isSent ? SERVICE_ARCHIVE_KEY : SERVICE_STORAGE_KEY) : (form._isSent ? ARCHIVE_KEY : STORAGE_KEY);
+    var coll = svc ? (form._isSent ? 'serviceArchive' : 'serviceforms') : (form._isSent ? 'archive' : 'forms');
+    var arr = safeParseJSON(key, []);
+    var idx = arr.findIndex(function (f) { return form.id ? f.id === form.id : (!svc && f.ordreseddelNr === form.ordreseddelNr); });
+    if (!form.id) form.id = idx !== -1 && arr[idx].id ? arr[idx].id : _newFormId();
+    var data = JSON.parse(JSON.stringify(form));
+    delete data._isSent;
+    if (idx !== -1) arr[idx] = data; else arr.unshift(data);
+    safeSetItem(key, JSON.stringify(arr));
+    enqueueUserDocSet(coll, data.id, data, 'Signer fra Vis');
+    _lastLocalSaveTs = Date.now();
+    // Samme ordreseddel åpen i skjemavisningen → vis signaturen der også (ellers ville «Lagre» der
+    // skrive over den). Var skjemaet uendret, er det fortsatt uendret etterpå.
+    try {
+        if (!svc && form.ordreseddelNr && document.getElementById('ordreseddel-nr').value === form.ordreseddelNr) {
+            var wasClean = lastSavedData !== null && getFormDataSnapshot() === lastSavedData;
+            document.getElementById('mobile-kundens-underskrift').value = res.image;
+            document.getElementById('kundens-underskrift').value = res.image;
+            signaturePaths = JSON.parse(JSON.stringify(res.paths));
+            if (res.aspect) canvasAspectRatio = res.aspect;
+            if (patch.signeringDato) _setSigneringDatoToday();
+            if (res.image) loadSignaturePreview(res.image); else clearSignaturePreview();
+            if (wasClean) lastSavedData = getFormDataSnapshot();
+        }
+    } catch (e) {}
+}
+
 // «Vis» fra lista (29-11-2026, bruker: «da er det lett å sjekke om alt stemmer før jeg sender»): samme
 // forhåndsvisning som «Vis» i skjemaet (PDF.js), uten å åpne skjemaet. Flere valgt = ÉN samlet PDF med alle
 // (samme bygger som «Samlet PDF»), så man blar gjennom alle. Signer-knappen skjules (skjemaet er ikke åpent).
@@ -26076,6 +26917,7 @@ async function _previewListForms(forms, tab) {
     var loading = document.getElementById('loading');
     if (loading) loading.classList.add('active');
     try {
+        if (_pvSignable(tab)) { await _pvSignShow(forms, tab); return; }
         var pdf;
         if (forms.length === 1) pdf = await _buildPdfForTab(forms[0], tab);
         else {
@@ -26089,6 +26931,8 @@ async function _previewListForms(forms, tab) {
         window._servicePreviewActive = false; window._kappePreviewActive = false;
         var signBtn = document.querySelector('.preview-sign-btn');
         if (signBtn) signBtn.style.display = 'none';
+        _previewSetTitle(forms.length === 1 ? t(tab === 'kvittering' ? 'kvittering_title' : 'kappe_title') : t('pv_title_n', forms.length));
+        _previewActionsForList(forms, tab);
         window._previewSavedScroll = _saveScrollPositions();
         await _showPdfInPreview(pdf);
     } catch (e) {
@@ -26106,6 +26950,7 @@ function bulkAction(kind) {
     var n = _selectedSet.size;
     if (!n) return;
     var share = kind === 'share';
+    if (share && !_fsSendAllowed(_getSelectedForms(), _selectTab)) return;
     if (share && !_canShareFiles()) { showNotificationModal(t('share_not_supported')); return; }
     if (n === 1) { if (share) doBulkSharePDFSeparate(); else doBulkExportPDFSeparate(); return; }
     var popup = document.getElementById('action-popup');
@@ -26160,6 +27005,7 @@ function openKappePreview() {
     // Kappeskjema har ingen signatur → skjul signer-knapp.
     var signBtn = document.querySelector('.preview-sign-btn');
     if (signBtn) signBtn.style.display = 'none';
+    _previewSetTitle(t('kappe_title'));
     window._previewSavedScroll = _saveScrollPositions();
     buildKappePdfDoc(getKappeFormData()).then(_showPdfInPreview);
 }
@@ -29262,6 +30108,7 @@ function openKvitteringPreview() {
     window._servicePreviewActive = false;
     var signBtn = document.querySelector('.preview-sign-btn');
     if (signBtn) signBtn.style.display = 'none';
+    _previewSetTitle(t('kvittering_title'));
     window._previewSavedScroll = _saveScrollPositions();
     var loading = document.getElementById('loading');
     if (loading) loading.classList.add('active');
@@ -31680,7 +32527,7 @@ function _sjRenderForm() {
         _sjRow('sj_grp_products',
             '<div class="material-picker-host sj-mat-host">' +
                 '<div class="mobile-order-materials sj-mat-list" id="sj-materials" onclick="sjPickMaterials(this)"></div>' +
-                '<button type="button" class="sj-soft-btn' + (d.produkter.length ? ' has-materials' : '') + '" id="sj-mat-btn" onclick="sjPickMaterials(this)">' + _sjMatBtnHtml(0) + '</button>' +
+                '<button type="button" class="sj-soft-btn pick-empty' + (d.produkter.length ? ' has-materials' : '') + '" id="sj-mat-btn" onclick="sjPickMaterials(this)">' + _pickEmptyHtml() + '</button>' +
             '</div>', 'produkter'));
 
     html += _sjSection('sj_sec_docs',
@@ -31723,16 +32570,9 @@ function _sjRenderMaterials() {
     if (!el || !_sjForm) return;
     renderMaterialSummary(el, _sjForm.data.produkter || []);
     if (btn) {
-        btn.innerHTML = _sjMatBtnHtml(0);   // alltid «+ Velg materialer» — utfylt: trykk på boksen (›)
+        btn.innerHTML = _pickEmptyHtml();   // tom: «Legg til ›» — utfylt: knappen skjules, trykk på boksen (›)
         btn.classList.toggle('has-materials', _sjForm.data.produkter.length > 0);
     }
-}
-// Hjelpeknappene har nøytral ramme + mørk tekst; bare ikonet er oransje (så «Lagre» og
-// valgte knapper er det eneste som er helt oransje).
-var _SJ_PLUS_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
-var _SJ_EDIT_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>';
-function _sjMatBtnHtml(has) {
-    return (has ? _SJ_EDIT_SVG : _SJ_PLUS_SVG) + '<span>' + escapeHtml(t(has ? 'sj_edit_materials' : 'sj_pick_materials')) + '</span>';
 }
 // Materialvelgeren (samme som ordreseddelen). Valgte materialer forhåndsvelges (velgeren
 // leser dem fra #sj-materials); bekreftet liste erstatter sjekklistens materialer.
