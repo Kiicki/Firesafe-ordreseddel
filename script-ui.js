@@ -13253,6 +13253,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Bunnen av markørens linje i et tekstområde (layout-y), eller null. Brukes når tekstområdet er høyere enn
     // plassen over tastaturet: da er det MARKØREN som skal synes, ikke hele feltet.
+    var _caretMirror = null;
     function _effectiveCaretBottom(el) {
         if (!el) return null;
         if (el.tagName === 'TEXTAREA') {
@@ -13263,10 +13264,26 @@ document.addEventListener('DOMContentLoaded', function() {
                 var rect = el.getBoundingClientRect();
                 // Markøren på slutten (vanligst når man skriver): siste linje = feltets bunn minus luften.
                 if (pos >= value.length && el.scrollHeight <= el.clientHeight + 2) return rect.bottom - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
-                var lineHeight = parseFloat(cs.lineHeight);
-                if (!lineHeight || isNaN(lineHeight)) lineHeight = (parseFloat(cs.fontSize) || 14) * 1.4;
-                var linesBefore = value.substring(0, pos).split('\n').length;
-                return rect.top + (parseFloat(cs.paddingTop) || 0) + linesBefore * lineHeight - (el.scrollTop || 0);
+                // Ellers: MÅL markøren med en usynlig kopi av feltet (samme bredde/skrift/luft) — linjer som brytes av
+                // seg selv teller med. (Før 06-12-2026 ble bare linjeskift talt → trykk midt i en lang tekst la
+                // markøren opptil 380 px bak tastaturet.)
+                var m = _caretMirror || (_caretMirror = document.createElement('div'));
+                var props = ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+                    'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle',
+                    'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'wordSpacing',
+                    'textIndent', 'textTransform', 'tabSize', 'wordBreak', 'overflowWrap'];
+                for (var i = 0; i < props.length; i++) m.style[props[i]] = cs[props[i]];
+                m.style.position = 'fixed'; m.style.top = '0'; m.style.left = '-10000px'; m.style.visibility = 'hidden';
+                m.style.whiteSpace = 'pre-wrap'; m.style.height = 'auto'; m.style.overflow = 'hidden'; m.style.pointerEvents = 'none';
+                m.textContent = value.substring(0, pos);
+                var sp = document.createElement('span');
+                sp.textContent = value.substring(pos) || '.';
+                m.appendChild(sp);
+                if (!m.parentNode) document.body.appendChild(m);
+                var sr = sp.getClientRects()[0], mr = m.getBoundingClientRect();
+                m.textContent = '';
+                if (!sr) return null;
+                return rect.top + (sr.bottom - mr.top) - (el.scrollTop || 0);
             } catch (e) { return null; }
         }
         if (el.isContentEditable) {

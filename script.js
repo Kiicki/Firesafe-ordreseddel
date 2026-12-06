@@ -2996,10 +2996,6 @@ function autoResizeTextarea(textarea, maxLines) {
     textarea.style.height = Math.max(height, minH) + 'px';
 }
 
-// Inline auto-ekspandering for merknad-feltet i ordreseddel.
-// Vokser uten øvre grense og holder bunnen synlig over tastaturet.
-// Scroller kun når høyden faktisk endret seg (ny linje), og bruker instant
-// scroll for å unngå konflikt med browserens egen cursor-following.
 // Finn nærmeste scrollable forelder (overflow: auto/scroll). Faller tilbake
 // til document.scrollingElement hvis ingen finnes.
 function _findScrollableAncestor(el) {
@@ -3018,8 +3014,6 @@ function _findScrollableAncestor(el) {
     return document.scrollingElement || document.documentElement;
 }
 
-// Sikrer at textareaens bunn er synlig over toolbar/tastatur.
-// Bruker visualViewport når tilgjengelig for å håndtere åpent tastatur korrekt.
 // Fokuser-resize uten å flytte tappet linje. Tekstarea med `overflow:hidden`
 // kan ha vist deler av innholdet via intern scrollTop (resterende linjer
 // «skjult» over/under). autoResizeTextarea ekspanderer textareaen til å
@@ -3039,54 +3033,44 @@ function _focusResizeWithoutShift(textarea) {
     textarea._initialScrollOnFocus = scroller ? scroller.scrollTop : 0;
 }
 
-function _ensureTextareaBottomVisible(textarea) {
-    if (!textarea || !document.body.contains(textarea)) return;
-    // Tastaturet oppe: den felles regelen i script-ui.js (ensureKeyboardTargetVisible, via ResizeObserver på feltet)
-    // eier rullingen — to regler med ulike mål ga dobbel rulling (06-12-2026). Denne gjelder bare uten tastatur
-    // (PC: feltets bunn over den faste verktøylinja).
-    if (window._kbdIsOpen && window._kbdIsOpen()) return;
-    var rect = textarea.getBoundingClientRect();
+// Laveste y et tekstfelts bunn kan ha uten tastatur: 8 px over den faste verktøylinja.
+function _textareaBottomLimit() {
     var visualH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
     var toolbarEl = document.querySelector('.toolbar');
     var toolbarH = 0;
     if (toolbarEl) {
         var tbStyle = getComputedStyle(toolbarEl);
-        if (tbStyle.position === 'fixed' && tbStyle.display !== 'none') {
-            toolbarH = toolbarEl.offsetHeight;
-        }
+        if (tbStyle.position === 'fixed' && tbStyle.display !== 'none') toolbarH = toolbarEl.offsetHeight;
     }
-    var targetBottom = visualH - toolbarH - 8;
+    return visualH - toolbarH - 8;
+}
+
+// Sikrer at tekstfeltets bunn er synlig over verktøylinja — BARE uten tastatur (PC). Med tastaturet oppe eier
+// den felles regelen i script-ui.js (ensureKeyboardTargetVisible, via ResizeObserver på feltet) rullingen;
+// to regler med ulike mål ga dobbel rulling (06-12-2026).
+function _ensureTextareaBottomVisible(textarea) {
+    if (!textarea || !document.body.contains(textarea)) return;
+    if (window._kbdIsOpen && window._kbdIsOpen()) return;
+    var rect = textarea.getBoundingClientRect();
+    var targetBottom = _textareaBottomLimit();
     if (rect.bottom > targetBottom) {
         var scroller = _findScrollableAncestor(textarea);
         if (scroller) scroller.scrollTop += rect.bottom - targetBottom;
     }
 }
 
+// Beskrivelse/Merknad i bestillingene: vokser uten øvre grense. Uten tastatur (PC) holdes bunnen over
+// verktøylinja når feltet vokser, og rullingen gis tilbake når det krymper (aldri forbi der siden stod ved fokus).
+// Med tastaturet oppe gjør den bare størrelsen — rullingen eies av den felles regelen (se over).
 function _autoResizeMerknadAndScroll(textarea) {
     var prevHeight = textarea.offsetHeight;
     autoResizeTextarea(textarea);  // ingen maxLines = ubegrenset vekst
     var newHeight = textarea.offsetHeight;
     if (newHeight === prevHeight || document.activeElement !== textarea) return;
-    if (window._kbdIsOpen && window._kbdIsOpen()) return;   // tastaturet oppe: felles regel (se _ensureTextareaBottomVisible)
+    if (window._kbdIsOpen && window._kbdIsOpen()) return;
 
-    // Scroll-target: alltid textareas egen bunn, med smal buffer over toolbar.
-    // Slik blir textareas bunn-border synlig rett over toolbar — neste felt
-    // (Materialer-label etc.) eller kortets border-bottom havner under toolbar
-    // og er ikke synlig. Dette er konsistent for både beskrivelse (første felt)
-    // og merknad (siste felt).
     var rect = textarea.getBoundingClientRect();
-    var visualH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-    // Trekk fra fixed toolbar-høyde hvis den dekker bunnen av viewport (typisk når
-    // tastatur er lukket — toolbar er position:fixed bottom:0).
-    var toolbarEl = document.querySelector('.toolbar');
-    var toolbarH = 0;
-    if (toolbarEl) {
-        var tbStyle = getComputedStyle(toolbarEl);
-        if (tbStyle.position === 'fixed' && tbStyle.display !== 'none') {
-            toolbarH = toolbarEl.offsetHeight;
-        }
-    }
-    var targetBottom = visualH - toolbarH - 8;  // smal buffer — kun textareas egen bunn synlig
+    var targetBottom = _textareaBottomLimit();
     var scroller = _findScrollableAncestor(textarea);
 
     if (newHeight > prevHeight) {

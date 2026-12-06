@@ -204,7 +204,7 @@ Bruker 06-12-2026: «jeg vil ha dette feilfritt … slik at jeg ikke lenger tren
 - **Feltet holdes synlig — én regel** (`ensureKeyboardTargetVisible`): siden flyttes bare når feltet ellers står nærmere enn `KBD_GAP + KBD_PEEK` (12 + 48 px) over tastaturet, og da står det nøyaktig der.
   - Gjelder alle sider: før var det 74–89 px i ordreseddelen og 4 px i Kappe/Sjekkliste, og Beskrivelse ble løftet 576 px.
   - Toppen av feltet havner aldri under headeren (56 px).
-  - Et tekstområde som er høyere enn plassen → markøren følges.
+  - Et tekstområde som er høyere enn plassen → markøren følges. Markøren MÅLES med en usynlig kopi av feltet (`_effectiveCaretBottom`), så linjer som brytes av seg selv teller med (før ble bare linjeskift talt → trykk midt i lang tekst la markøren bak tastaturet). Test: `.claude/kbd-caret-audit.js`.
   - Når tastaturet åpnes, GLIR siden (0,26 s, `_kbdScrollBy`, avbrytes når fingeren rører skjermen). Nye linjer mens du skriver flyttes straks.
   - `_autoResizeMerknadAndScroll`/`_ensureTextareaBottomVisible` (script.js) ruller bare når tastaturet er nede (PC).
 - **Tastaturet går ned → innholdet glir** (`_kbdGlideView`, translate 0,24 s) i stedet for å hoppe når luften under forsvinner. Gjelder ikke når et vindu er åpent.
