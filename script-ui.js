@@ -6453,6 +6453,9 @@ window._isPopupSheet = _isPopupSheet;
             var c = bd.querySelector(':scope > :is(' + _SHEET_CT_SEL + ')');
             if (!c) return;
             play(c, _isPopupSheet(bd) ? 'sheet-enter' : 'popup-fade-enter');
+            c._sheetOpenAt = performance.now();   // _sheetPrePlace: felt i fokus mens arket åpnes
+            // Felt som fikk fokus i samme trykk (før denne observatøren kjørte): plasser nå.
+            if (_isPopupSheet(bd) && window._sheetPrePlace && c.contains(document.activeElement)) window._sheetPrePlace(document.activeElement);
             if (!anyOtherOpen(bd)) play(bd, 'popup-scrim-enter');              // mørk flate tones inn (bare første vindu)
         });
     });
@@ -12201,7 +12204,7 @@ document.addEventListener('DOMContentLoaded', function() {
         try {
             navigator.virtualKeyboard.overlaysContent = true;
             navigator.virtualKeyboard.addEventListener('geometrychange', function() {
-                if (_kbdHeight() > 0) _kbdMeasured = true;
+                if (_kbdHeight() > 0) { _kbdMeasured = true; _kbdRemember(_kbdHeight()); }
                 scheduleForcedApply();
                 // Tastaturet åpnet / lukket / endret høyde (også uten ny fokus-hendelse): sørg for at feltet synes.
                 scheduleKeyboardTargetVisibilityCheck(document.activeElement, true);
@@ -12315,7 +12318,7 @@ document.addEventListener('DOMContentLoaded', function() {
     var keyboardCloseTimer = null;
     function _kbdRawOpen() {
         var h = _kbdHeight();
-        if (h > 0) _kbdMeasured = true;
+        if (h > 0) { _kbdMeasured = true; _kbdRemember(h); }
         return h > 0 && isKeyboardOpeningElement(document.activeElement);
     }
     function updateKeyboardState() {
@@ -12820,6 +12823,26 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // (Forhåndsløft + lært tastaturhøyde fjernet 06-12-2026 — VINDUER: DIALOG + ARK: ark står på bunnen og
     // følger tastaturet, dialoger står midt på og flyttes bare opp hvis tastaturet ellers dekker dem.)
+    // ── Husket tastaturhøyde (BARE til åpne-animasjonen for ark med felt, se _sheetPrePlace) ──
+    // Pr. retning (stående/liggende), lagret på enheten (en måling av telefonens tastatur — ikke brukerdata,
+    // og ulik pr. enhet, så den synkes ikke). Ukjent første gang: anslag (42 % stående, 56 % liggende);
+    // den ekte målingen retter et ev. avvik med en liten glidning.
+    var _KBD_H_KEY = 'fs_kbd_h';
+    function _kbdOrient() { return (window.innerWidth || 0) > (window.innerHeight || 0) ? 'l' : 'p'; }
+    function _kbdRemember(h) {
+        if (!(h > KEYBOARD_THRESHOLD)) return;
+        try {
+            var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {};
+            if (o[_kbdOrient()] === Math.round(h)) return;
+            o[_kbdOrient()] = Math.round(h);
+            localStorage.setItem(_KBD_H_KEY, JSON.stringify(o));
+        } catch (e) {}
+    }
+    function _kbdExpectedH() {
+        try { var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}; if (o[_kbdOrient()] > KEYBOARD_THRESHOLD) return o[_kbdOrient()]; } catch (e) {}
+        return Math.round((window.innerHeight || 0) * (_kbdOrient() === 'l' ? 0.56 : 0.42));
+    }
+
     function _popupKbdSync() {
         var vv = window.visualViewport;
         var innerH = window.innerHeight || 0;
@@ -12831,6 +12854,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // dette kravet ble en tastatur-LUKKE-animasjon (feltet har mistet fokus,
         // vv er fortsatt kort) lest som «åpent» idet en popup åpnes.
         var kbdOpen = kbdGap > 100 && isKeyboardOpeningElement(document.activeElement);
+        if (kbdOpen) _kbdRemember(kbdGap);
         document.querySelectorAll(POPUP_BACKDROP_SELECTOR).forEach(function(bd) {
             var content = bd.querySelector(POPUP_CONTENT_SELECTOR);
             if (!content) return;
@@ -12996,6 +13020,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 content._kbdTopOff = off;
                 content.style.setProperty('top', targetTop, 'important');
             } else {
+                // Arket er nettopp plassert over tastaturet som er på vei opp (_sheetPrePlace) — vent på det.
+                if (content._kbdPreUntil && Date.now() < content._kbdPreUntil && bd.classList.contains('active')
+                    && content.contains(document.activeElement)) return;
+                content._kbdPreUntil = 0;
                 // Popup lukket ELLER tastatur lukket → tilbake til hvile-posisjonen
                 // (CSS-sentrering / topp-forankring + evt. forhåndsløft).
                 _popupKbdClearContent(content);
@@ -13006,6 +13034,53 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     window._popupKbdSync = _popupKbdSync;
+
+    // ── ARK SOM ÅPNES MED ET FELT I FOKUS: ÉN BEVEGELSE (06-12-2026) ──
+    // Bruker 06-12-2026 (Fakturaadresse): «det virker som at vinduet åpnes 2 ganger i fra bunn». Arket gled opp
+    // til bunnen, tastaturet la seg over det, og først når telefonen meldte tastaturhøyden (etter animasjonen)
+    // gled arket opp en gang til. Nå: får et felt i arket fokus mens arket åpnes, går arket RETT til plassen over
+    // tastaturet (husket høyde) — glidningen fortsetter derfra den er, så det blir én bevegelse sammen med
+    // tastaturet. Den ekte målingen retter et ev. avvik. Kommer ikke tastaturet (fysisk tastatur), glir arket ned.
+    // Gjelder ALLE ark (ingen kode i det enkelte vinduet). iPhone åpner bare tastaturet når feltet får fokus i
+    // selve trykket — derfor bare da på iPhone.
+    var _IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent || ''));
+    function _sheetPrePlace(field) {
+        var bd = field.closest && field.closest(POPUP_BACKDROP_SELECTOR);
+        if (!bd || !bd.classList.contains('active') || !_isPopupSheet(bd)) return;
+        var content = bd.querySelector(':scope > :is(' + _SHEET_CT_SEL + ')');
+        if (!content || content._kbdStyled || !content._sheetOpenAt) return;
+        var since = performance.now() - content._sheetOpenAt;
+        if (since > 450 || (_IS_IOS && since > 60)) return;
+        var vv = window.visualViewport, innerH = window.innerHeight || 0;
+        if (vv && innerH - vv.height - vv.offsetTop > 100) return;   // tastaturet er allerede oppe → _popupKbdSync
+        var kbH = _kbdExpectedH();
+        var fromTop = content.getBoundingClientRect().top;   // der arket ER nå (midt i glidningen)
+        content._kbdRestTop = fromTop;
+        content._kbdSavedMarginTop = content.style.marginTop;
+        content._kbdSavedMinHeight = content.style.minHeight;
+        content._kbdStyled = true;
+        content._kbdTopOff = 0;                               // _popupKbdSync: ikke start på bunnen igjen
+        content._kbdPreUntil = Date.now() + 900;
+        content.classList.remove('sheet-enter');
+        content.style.setProperty('transition', 'none', 'important');
+        content.style.setProperty('position', 'fixed', 'important');
+        content.style.setProperty('left', '0', 'important');
+        content.style.setProperty('right', '0', 'important');
+        content.style.setProperty('top', 'auto', 'important');
+        content.style.setProperty('margin', '0 auto', 'important');
+        content.style.setProperty('min-height', '0', 'important');
+        content.style.setProperty('max-height', Math.max(120, innerH - kbH - 8) + 'px', 'important');
+        content.style.setProperty('bottom', kbH + 'px', 'important');
+        var dy = fromTop - content.getBoundingClientRect().top;
+        if (dy > 1 && content.animate) {
+            content.animate([{ transform: 'translateY(' + Math.round(dy) + 'px)' }, { transform: 'none' }],
+                { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+        }
+        // Kom tastaturet aldri: rydd (arket glir ned på plassen sin).
+        setTimeout(function () { if (_popupKbdActive) _popupKbdSync(); }, 950);
+    }
+    window._sheetPrePlace = function (f) { if (IS_TOUCH_DEVICE && isKeyboardOpeningElement(f)) _sheetPrePlace(f); };
+    document.addEventListener('focusin', function (e) { window._sheetPrePlace(e.target); }, true);
 
     function _popupKbdActivate() {
         if (_popupKbdActive) { _popupKbdSync(); return; }

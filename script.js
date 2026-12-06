@@ -3156,7 +3156,11 @@ function openFakturaadressePopup(target) {
     document.getElementById('fak-popup-postnr').value = parsed.postnr;
     document.getElementById('fak-popup-poststed').value = parsed.poststed;
     document.getElementById('fakturaadresse-popup').classList.add('active');
-    setTimeout(function() { document.getElementById('fak-popup-gate').focus(); }, 100);
+    // Fokus i SAMME trykk: tastaturet starter med en gang (og iPhone åpner det bare da), og arket går rett til
+    // plassen over tastaturet i én bevegelse (_sheetPrePlace i script-ui.js). Reserve hvis fokus ble tatt.
+    var gate = document.getElementById('fak-popup-gate');
+    gate.focus({ preventScroll: true });
+    setTimeout(function() { if (document.activeElement !== gate) gate.focus({ preventScroll: true }); }, 100);
 }
 
 function _fakCopyFromOther() {
