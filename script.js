@@ -10062,25 +10062,29 @@ function setFormData(data) {
 // Validering av påkrevde felter (konfigurerbar via innstillinger)
 // opts.skipSignature: sjekken før kunden signerer i «Vis» (signaturen kommer jo etterpå).
 // window._validationFailEl = feltet som mangler (der det er ett felt), så «Vis» kan vise fram feltet.
+// Obligatoriske felt i ordreseddelen (nøkkel i settings.save = feltet i skjemadataene). Brukes både av
+// skjema-sjekken under og av sjekken på lagrede data (Ferdig fra lista, _fsMissingInData i script-ui.js).
+var ORD_REQ_FIELDS = {
+    ordreseddelNr:  { id: 'mobile-ordreseddel-nr', key: 'validation_ordreseddel_nr' },
+    dato:           { id: 'mobile-dato',           key: 'validation_dato' },
+    oppdragsgiver:  { id: 'mobile-oppdragsgiver',  key: 'validation_oppdragsgiver' },
+    kundensRef:     { id: 'mobile-kundens-ref',    key: 'validation_kundens_ref' },
+    fakturaadresse: { id: 'mobile-fakturaadresse',  key: 'validation_fakturaadresse' },
+    prosjektnr:     { id: 'mobile-prosjektnr',     key: 'validation_prosjektnr' },
+    prosjektnavn:   { id: 'mobile-prosjektnavn',   key: 'validation_prosjektnavn' },
+    montor:         { id: 'mobile-montor',          key: 'validation_montor' },
+    avdeling:       { id: 'mobile-avdeling',        key: 'validation_avdeling' },
+    sted:           { id: 'mobile-sted',            key: 'validation_sted' },
+    signeringDato:  { id: 'mobile-signering-dato',  key: 'validation_signering_dato' }
+};
+// Kjøres ved «Ferdig» (og før sending), IKKE ved Lagre — se saveForm.
 function validateRequiredFields(opts) {
     opts = opts || {};
     window._validationFailEl = null;
     const settings = cachedRequiredSettings || getDefaultRequiredSettings();
     const saveReqs = settings.save || {};
 
-    const fieldMap = {
-        ordreseddelNr:  { id: 'mobile-ordreseddel-nr', key: 'validation_ordreseddel_nr' },
-        dato:           { id: 'mobile-dato',           key: 'validation_dato' },
-        oppdragsgiver:  { id: 'mobile-oppdragsgiver',  key: 'validation_oppdragsgiver' },
-        kundensRef:     { id: 'mobile-kundens-ref',    key: 'validation_kundens_ref' },
-        fakturaadresse: { id: 'mobile-fakturaadresse',  key: 'validation_fakturaadresse' },
-        prosjektnr:     { id: 'mobile-prosjektnr',     key: 'validation_prosjektnr' },
-        prosjektnavn:   { id: 'mobile-prosjektnavn',   key: 'validation_prosjektnavn' },
-        montor:         { id: 'mobile-montor',          key: 'validation_montor' },
-        avdeling:       { id: 'mobile-avdeling',        key: 'validation_avdeling' },
-        sted:           { id: 'mobile-sted',            key: 'validation_sted' },
-        signeringDato:  { id: 'mobile-signering-dato',  key: 'validation_signering_dato' }
-    };
+    const fieldMap = ORD_REQ_FIELDS;
 
     for (const [settingKey, fieldInfo] of Object.entries(fieldMap)) {
         if (!saveReqs[settingKey]) continue;
@@ -10178,6 +10182,23 @@ function validateRequiredFields(opts) {
     return true;
 }
 
+// Feil datoformat stoppes også ved Lagre (det er feil data, ikke et tomt obligatorisk felt).
+function _serviceDateValid(card, i) {
+    var datoEl = card.querySelector('.service-entry-dato');
+    if (datoEl && datoEl.value.trim() && !parseDateDMY(datoEl.value.trim())) {
+        datoEl.classList.add('date-invalid');
+        window._validationFailEl = datoEl;
+        showNotificationModal('Ugyldig datoformat. Bruk DD.MM.ÅÅÅÅ (' + t('service_entry_title') + ' ' + (i + 1) + ')');
+        return false;
+    }
+    return true;
+}
+function _serviceDatesValid() {
+    var cards = document.querySelectorAll('#service-entries .service-entry-card');
+    for (var i = 0; i < cards.length; i++) if (!_serviceDateValid(cards[i], i)) return false;
+    return true;
+}
+// Kjøres ved «Ferdig» (og før sending), IKKE ved Lagre — se saveServiceForm.
 function validateServiceRequiredFields(opts) {
     opts = opts || {};
     window._validationFailEl = null;
@@ -10203,13 +10224,7 @@ function validateServiceRequiredFields(opts) {
                 return false;
             }
         }
-        // Validate date format if filled
-        var datoEl = cards[i].querySelector('.service-entry-dato');
-        if (datoEl && datoEl.value.trim() && !parseDateDMY(datoEl.value.trim())) {
-            datoEl.classList.add('date-invalid');
-            showNotificationModal('Ugyldig datoformat. Bruk DD.MM.ÅÅÅÅ (' + t('service_entry_title') + ' ' + (i + 1) + ')');
-            return false;
-        }
+        if (!_serviceDateValid(cards[i], i)) return false;
         if (req.prosjektnr !== false) {
             var pnr = cards[i].querySelector('.service-entry-prosjektnr');
             if (!pnr || !pnr.value.trim()) {
@@ -10354,7 +10369,19 @@ function _ownSwapApply(id, newNr, oldNr) {
 async function saveForm(opts) {
     var _quiet = !!(opts && opts.quiet);
     var _msg = (opts && opts.msg) || t('sig_saved');
-    if (!validateRequiredFields()) return;
+    // Obligatoriske felt gjelder bare «Ferdig» (bruker 07-12-2026: «jeg ønsker ikke å tvinge noen å fylle
+    // obligatoriske felt bare for å lagre … de bruker skjemaer for stikkord»). Lagre krever bare ordrenummeret
+    // (når det er obligatorisk) — det er det som skiller ordresedlene fra hverandre.
+    if (opts && opts.ferdig) {
+        if (!validateRequiredFields({ skipSignature: true })) return;
+    } else if (((cachedRequiredSettings || getDefaultRequiredSettings()).save || {}).ordreseddelNr) {
+        var _nrEl = document.getElementById('mobile-ordreseddel-nr');
+        if (!_nrEl || !_nrEl.value.trim()) {
+            window._validationFailEl = _nrEl || null;
+            showNotificationModal(t('required_field', t('validation_ordreseddel_nr')));
+            return;
+        }
+    }
 
     // Validate order number against registered ranges (use cache for instant validation)
     const orderNr = document.getElementById('mobile-ordreseddel-nr').value.trim();

@@ -473,6 +473,11 @@ function _hentRefreshServicebil() {
 // Helper: format date with time
 // Dato i skjemalistene (DD.MM.ÅÅÅÅ, uten klokkeslett — klokkeslettet tok plassen så linja ble
 // kuttet med «…» på smale telefoner, bruker 22-11-2026). Samme i alle listene.
+// Skjemaraden er alltid 2 linjer: et lagret skjema uten prosjekt (lov fra 07-12-2026 — obligatoriske felt
+// gjelder bare Ferdig) får grå «Uten prosjekt» på linje 2.
+function _listNoProjectHtml() {
+    return '<div class="saved-item-subtitle saved-item-subtitle--empty">' + escapeHtml(t('list_no_project')) + '</div>';
+}
 function _listDate(date) {
     if (!date) return '';
     var d = new Date(date);
@@ -888,7 +893,7 @@ function _buildSavedItemHtml(item, index) {
     if (item.prosjektnavn) parts.push(escapeHtml(item.prosjektnavn));
     if (parts.length) {
         subtitle = '<div class="saved-item-subtitle">' + parts.join('<span class="bil-history-sep"></span>') + '</div>';
-    }
+    } else subtitle = _listNoProjectHtml();
     // Ekspanderbar visning pr. bestilling: beskrivelse + etasje + hvem som jobbet (bruker
     // 26-11-2026: «når jeg ekspanderer så ønsker jeg også å se plan … lettere å skjønne hvor det
     // kan være. Muligens jeg også ønsker at montøren vises»). Personer = navnene i Arbeidstid
@@ -3200,10 +3205,97 @@ function _fsPvHeaderSync(kind) {
     btn.style.display = _fsCurStatus(kind) === 'sendt' ? 'none' : '';
 }
 
+// Feltsjekken ved «Ferdig». Signaturen sjekkes ikke her: kunden signerer ETTER Ferdig. Er signatur
+// obligatorisk, gjelder det sendingen (Del / Merk sendt kjører sjekken med signatur).
 function _fsValidate(kind) {
-    if (kind === 'service') return validateServiceRequiredFields();
+    if (kind === 'service') return validateServiceRequiredFields({ skipSignature: true });
     if (kind === 'kappe') return validateKappeRequiredFields();
-    return validateRequiredFields();
+    return validateRequiredFields({ skipSignature: true });
+}
+// Samme sjekk på et LAGRET skjema (Ferdig fra lista / «Vis» fra lista, der skjemaet ikke er åpent).
+// Gir meldingen for det første som mangler (samme tekst som i skjemaet), eller '' når alt er fylt ut. Må følge validate*RequiredFields.
+function _fsMissingInData(f, tab) {
+    f = f || {};
+    var has = function (v) { return v != null && String(v).trim() !== ''; };
+    var req, i;
+    if (tab === 'service') {
+        req = (cachedRequiredSettings || getDefaultRequiredSettings()).service || {};
+        if (req.montor !== false && !has(f.montor)) return t('required_field', t('validation_montor'));
+        var ens = Array.isArray(f.entries) && f.entries.length ? f.entries : [{}];
+        for (i = 0; i < ens.length; i++) {
+            var en = ens[i] || {}, nr = ' (' + t('service_entry_title') + ' ' + (i + 1) + ')';
+            if (req.dato !== false && !has(en.dato)) return t('required_field', t('label_dato')) + nr;
+            if (req.prosjektnr !== false && !has(en.prosjektnr)) return t('required_field', t('label_prosjektnr')) + nr;
+            if (req.prosjektnavn !== false && !has(en.prosjektnavn)) return t('required_field', t('label_prosjektnavn')) + nr;
+            if (req.materialer !== false && !en.materierSkipped && !(Array.isArray(en.materials) && en.materials.length)) return t('required_field', t('order_materials_label')) + nr;
+        }
+        return '';
+    }
+    if (tab === 'kappe') {
+        req = _getKappeRequired();
+        var lev = f.leveringsadresse || {};
+        for (var key in KAPPE_FIELD_IDS) {
+            if (req[key] !== true) continue;
+            if (!has(key in lev ? lev[key] : f[key])) return t('validation_required_field') + ' ' + t(KAPPE_FIELD_LABELS[key]);
+        }
+        var lines = Array.isArray(f.lines) ? f.lines : [];
+        var fast = Array.isArray(f.stift) ? f.stift : (Array.isArray(f.fasteners) ? f.fasteners : []);
+        if (req.produkter === true) {
+            var anyLine = lines.some(function (l) { return l && (has(l.produkt) || (Array.isArray(l.kapp) && l.kapp.length)); });
+            var anyFast = fast.some(function (r) { return r && (has(r.stk) || has(r.eske)); });
+            if (!anyLine && !anyFast) return t('kappe_validation_no_lines');
+        }
+        if (req.stift === true && !fast.length) return t('kappe_validation_no_stift');
+        if (req.merknad === true) {
+            for (i = 0; i < lines.length; i++) if (!has(lines[i] && lines[i].tittel)) return t('validation_required_field') + ' ' + t('kappe_group_name') + ' (' + (i + 1) + ')';
+        }
+        return '';
+    }
+    // Ordreseddel
+    req = (cachedRequiredSettings || getDefaultRequiredSettings()).save || {};
+    for (var k in ORD_REQ_FIELDS) {
+        if (req[k] && !has(f[k])) return t('required_field', t(ORD_REQ_FIELDS[k].key));
+    }
+    var orders = Array.isArray(f.orders) ? f.orders : [];
+    var ob = function (n) { return ' (' + t('settings_req_beskrivelse') + ' ' + (n + 1) + ')'; };
+    if (req.beskrivelse !== false) {
+        if (!orders.length) return t('required_order');
+        for (i = 0; i < orders.length; i++) if (!has(orders[i] && orders[i].description)) return t('required_description', i + 1);
+    }
+    if (req.dager) {
+        for (i = 0; i < orders.length; i++) {
+            var o = orders[i] || {};
+            if (o.dagerSkipped) continue;
+            var tm = (o.timer && typeof o.timer === 'object') ? o.timer : {};
+            var wd = ['ma', 'ti', 'on', 'to', 'fr', 'lo', 'so'].some(function (d) { return timerDayHasHours(tm, d); });
+            if (!wd && !timerDayHasHours(tm, '_generelt')) return t('required_field', t('order_days')) + ob(i);
+            if (wd && !(Array.isArray(o.plans) && o.plans.length) && !has(o.plan)) return t('validation_etasje_required') + ob(i);
+        }
+    }
+    if (req.merknad) {
+        for (i = 0; i < orders.length; i++) if (!has(orders[i] && orders[i].merknad)) return t('required_field', t('order_merknad')) + ob(i);
+    }
+    if (req.materialer) {
+        for (i = 0; i < orders.length; i++) {
+            var oo = orders[i] || {};
+            if (!oo.materierSkipped && !(Array.isArray(oo.materials) && oo.materials.length)) return t('required_field', t('order_materials_label')) + ob(i);
+        }
+    }
+    return '';
+}
+// Lagrede skjemaer som skal bli Ferdig, men mangler obligatoriske felt (bare de som er Lagret i dag —
+// Lukket → Ferdig har vært ferdig før).
+function _fsFerdigMissing(forms, tab) {
+    if (!_tabHasFerdig(tab)) return [];
+    return (forms || []).filter(function (f) { return f && _formStatusOf(f) === 'lagret' && _fsMissingInData(f, tab); });
+}
+// Ferdig fra lista: ingenting merkes halvveis (samme regel som sending). Ett skjema = hva som mangler.
+function _fsFerdigAllowed(forms, tab) {
+    var bad = _fsFerdigMissing(forms, tab);
+    if (!bad.length) return true;
+    if ((forms || []).length === 1) showNotificationModal(t('fs_ferdig_missing_one', _fsMissingInData(bad[0], tab).replace(/\.+$/, '')), false);
+    else showNotificationModal(t('fs_ferdig_missing_bulk', bad.length), false);
+    return false;
 }
 function _fsSave(kind, opts) {
     if (kind === 'service') return saveServiceForm(opts);
@@ -3386,8 +3478,9 @@ function _fsSendAllowed(forms, tab) {
 }
 function _statusMenuOptionsHtml(tab, forms, bulk) {
     var blockSend = _fsNotFerdigCount(forms, tab) > 0;
+    var blockFerdig = _fsFerdigMissing(forms, tab).length > 0;
     return _statusOptionsForTab(tab).map(function (target) {
-        var blk = target === 'sendt' && blockSend;
+        var blk = (target === 'sendt' && blockSend) || (target === 'ferdig' && blockFerdig);
         return '<button class="bulk-status-option' + (blk ? ' is-blocked' : '') + '" data-target="' + target + '"' +
             (bulk ? ' onclick="closeActionPopup(); bulkSetStatus(\'' + target + '\')"' : '') + '>' +
             '<span class="bulk-status-option-dot" style="background:' + _STATUS_COLORS[target] + '"></span>' + escapeHtml(t(_STATUS_LABEL_KEYS[target])) + '</button>';
@@ -3445,6 +3538,7 @@ function _fsListSetStatus(forms, tab, target, done) {
     forms = (forms || []).filter(Boolean);
     if (!forms.length) return;
     if (target === 'sendt' && !_fsSendAllowed(forms, tab)) return;
+    if (target === 'ferdig' && !_fsFerdigAllowed(forms, tab)) return;
     var sigN = (target === 'lagret')
         ? forms.filter(function (f) { return _formStatusOf(f) !== 'lagret' && _fsFormSigImg(f, tab); }).length : 0;
     var run = function () {
@@ -10105,8 +10199,8 @@ function getExportFilename(ext) {
     return _filenameForForm(data, 0, 'ordreseddel', ext);
 }
 
+// Last ned sjekker ikke obligatoriske felt — en kopi til deg selv, ingen status (bruker 07-12-2026).
 async function doExportPDF() {
-    if (!validateRequiredFields()) return;
     const loading = document.getElementById('loading');
     loading.classList.add('active');
     try {
@@ -11915,7 +12009,8 @@ function closeServiceView() {
 
 async function saveServiceForm(opts) {   // opts: quiet / ferdig / msg / onSaved — se saveForm (script.js)
     var _quiet = !!(opts && opts.quiet);
-    if (!validateServiceRequiredFields()) return;
+    // Obligatoriske felt bare ved «Ferdig» (se saveForm i script.js); datoformat sjekkes alltid.
+    if (opts && opts.ferdig ? !validateServiceRequiredFields({ skipSignature: true }) : !_serviceDatesValid()) return;
 
     var saveBtn = document.getElementById('service-save-btn');
     if (saveBtn && saveBtn.disabled) return;
@@ -12011,7 +12106,7 @@ function _buildServiceItemHtml(item, index) {
     if (entry.prosjektnavn) projectParts.push(escapeHtml(entry.prosjektnavn));
     if (projectParts.length > 0) {
         serviceSubtitle = '<div class="saved-item-subtitle">' + projectParts.join('<span class="bil-history-sep"></span>') + '</div>';
-    }
+    } else serviceSubtitle = _listNoProjectHtml();
     var savedAtStr = _listDate(item.savedAt);
     var isSent = item._isSent;
     var dot = '<span class="status-dot ' + _statusDotClass(item, 'service') + '"></span>';
@@ -12544,8 +12639,7 @@ function getServiceExportFilename(ext) {
     return _filenameForForm(data, 0, 'service', ext);
 }
 
-async function doServiceExportPDF() {
-    if (!validateServiceRequiredFields()) return;
+async function doServiceExportPDF() {   // ingen feltsjekk — se doExportPDF
     var loading = document.getElementById('loading');
     loading.classList.add('active');
     try {
@@ -25564,7 +25658,8 @@ function validateKappeRequiredFields() {
 
 async function saveKappeForm(opts) {   // opts: quiet / ferdig / msg / onSaved — se saveForm (script.js)
     var _quiet = !!(opts && opts.quiet);
-    if (!validateKappeRequiredFields()) return;
+    // Obligatoriske felt bare ved «Ferdig» (se saveForm i script.js).
+    if (opts && opts.ferdig && !validateKappeRequiredFields()) return;
     var saveBtn = document.getElementById('kappe-save-btn');
     if (saveBtn && saveBtn.disabled) return;
     if (saveBtn) saveBtn.disabled = true;
@@ -25755,7 +25850,7 @@ function _buildKappeItemHtml(item, index) {
     if (item.prosjektnavn) projectParts.push(escapeHtml(item.prosjektnavn));
     var subtitle = projectParts.length
         ? '<div class="saved-item-subtitle">' + projectParts.join('<span class="bil-history-sep"></span>') + '</div>'
-        : '';
+        : _listNoProjectHtml();
     var isSent = item._isSent;
     var dot = '<span class="status-dot ' + _statusDotClass(item, 'kappe') + '"></span>';
     var dupBtn = '<button class="saved-item-action-btn copy" title="' + t('duplicate_btn') + '">' + duplicateIcon + '</button>';
@@ -26449,8 +26544,7 @@ function getKappeExportFilename(ext) {
     return _filenameForForm(data, 0, 'kappe', ext);
 }
 
-async function doKappeExportPDF() {
-    if (!validateKappeRequiredFields()) return;
+async function doKappeExportPDF() {   // ingen feltsjekk — se doExportPDF
     var loading = document.getElementById('loading');
     loading.classList.add('active');
     try {
@@ -26824,6 +26918,7 @@ function _pvSignFromHeader() {
         if (s0 === 'sendt') return;
         if (s0 === 'lagret') {
             showConfirmModal(t('fs_need_ferdig_sign'), function () {
+                if (!_fsFerdigAllowed([f0], st.tab)) return;
                 _setFormStatusData(f0, st.tab, 'ferdig');
                 _lastLocalSaveTs = Date.now();
                 window._pvListDirty = st.tab;
