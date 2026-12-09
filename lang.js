@@ -415,6 +415,7 @@ const TRANSLATIONS = {
         material_isolation: 'Isolasjon',
         material_kappe: 'Isolering',
         order_days: 'Arbeidstid',
+        order_ord_time: 'Ordinær tid',
         // Seksjons-/popup-tittel: her føres BÅDE timer og etasje, så navnet
         // må dekke begge. Egen nøkkel fordi order_days brukes som ren
         // timer-etikett i eksporten og skal ikke endres der.
@@ -2010,6 +2011,7 @@ const TRANSLATIONS = {
         material_isolation: 'Insulation',
         material_kappe: 'Insulation',
         order_days: 'Work hours',
+        order_ord_time: 'Regular time',
         order_days_section: 'Work hours and technicians',
         order_omrade: 'Area',
         order_plan_omrade: 'Floor and area',

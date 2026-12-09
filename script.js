@@ -6823,12 +6823,14 @@ function timerDayHasHours(tm, day) {
         return (k === day || k.indexOf(day + '@') === 0) && String(tm[k] == null ? '' : tm[k]).trim() !== '';
     }) || (day === '_generelt' && tm._total != null && String(tm._total).trim() !== '');
 }
-// Sum-radene i eksporten pr. bestilling: «Arbeidstid» (ordinære) + én rad pr.
+// Sum-radene i eksporten pr. bestilling: «Ordinær tid» + én rad pr.
 // overtidstype som har timer. tot (valgfri) samler summene for totalraden nederst.
 function orderTimerExportRows(timer, tot) {
     var sp = orderTimerSplit(timer), rows = [];
     var fmt = formatQty;   // 7,25 t skal stå som 7,25 — ikke rundes til 7,3 (29-11-2026)
-    if (sp.ord > 0) rows.push([t('order_days') + ':', fmt(sp.ord)]);
+    // «Ordinær tid», ikke «Arbeidstid» (09-12-2026, bruker: «ordinær tid er faktisk noe jeg har foreslått før»):
+    // «Arbeidstid» ble lest som ALL tid, men linja er bare de vanlige timene — overtiden står på egne linjer.
+    if (sp.ord > 0) rows.push([t('order_ord_time') + ':', fmt(sp.ord)]);
     TIMER_OT_TYPES.forEach(function(ot) { if (sp[ot] > 0) rows.push(['Overtid ' + ot + '%:', fmt(sp[ot])]); });
     if (tot) { tot.ord = (tot.ord || 0) + sp.ord; TIMER_OT_TYPES.forEach(function(ot) { tot[ot] = (tot[ot] || 0) + sp[ot]; }); }
     return rows;
@@ -6836,7 +6838,7 @@ function orderTimerExportRows(timer, tot) {
 // Totalradene nederst (≥2 bestillinger): én pr. type som har timer.
 function orderTimerTotalRows(tot) {
     var rows = [], fmt = formatQty;   // 7,25 t skal stå som 7,25 — ikke rundes til 7,3 (29-11-2026)
-    if (tot.ord > 0) rows.push(['Total ' + t('order_days').toLowerCase() + ':', fmt(tot.ord)]);
+    if (tot.ord > 0) rows.push(['Total ' + t('order_ord_time').toLowerCase() + ':', fmt(tot.ord)]);
     TIMER_OT_TYPES.forEach(function(ot) { if (tot[ot] > 0) rows.push(['Total overtid ' + ot + '%:', fmt(tot[ot])]); });
     return rows;
 }
@@ -7302,11 +7304,11 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
         return parts;
     };
     // Overtid får egne linjer (Firesafe fakturerer den): etiketten «Overtid 50%» står
-    // der «Arbeidstid» står for de ordinære timene, så kunden ser hva som er hva.
+    // der «Ordinær tid» står for de vanlige timene, så kunden ser hva som er hva.
     var OT_TYPES = [''].concat(TIMER_OT_TYPES);
     var otName = function(ot) { return 'Overtid ' + ot + '%'; };
-    // Etiketten er «Arbeidstid uke N» — samme ord som total-raden nederst i
-    // eksporten (t('order_days')), så dokumentet bruker ETT begrep om timer.
+    // Etiketten er «Ordinær tid uke N» — samme ord som sum-raden nederst i
+    // eksporten (t('order_ord_time')), så dokumentet bruker ETT begrep om timer.
     // Den sto en periode som «Timer uke N» fordi linja brøt til to og etiketten
     // var den største enkeltposten. Det er ikke nødvendig lenger: beskrivelses-
     // kolonnen ble 4 mm bredere da venstremargen ble halvert (133 mm mot 129).
@@ -7344,7 +7346,7 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
         uker.forEach(function(w) {
             OT_TYPES.forEach(function(ot) {
                 var parts = bygg(timer.uker[w] || {}, ot);
-                if (keep(parts, uker.length)) out.push({ label: (multiWeek(uker.length) ? 'Uke ' + w + ' \u00b7 ' : '') + (ot ? otName(ot) : t('order_days')) + ': ', value: parts.join(' \u00b7 ') });
+                if (keep(parts, uker.length)) out.push({ label: (multiWeek(uker.length) ? 'Uke ' + w + ' \u00b7 ' : '') + (ot ? otName(ot) : t('order_ord_time')) + ': ', value: parts.join(' \u00b7 ') });
             });
         });
         return out;   // fordelt på uker: ferdig (tom = bare uspesifiserte timer → totalraden sier alt)
@@ -7355,7 +7357,7 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
     var res = [];
     OT_TYPES.forEach(function(ot) {
         var flat = bygg(timer, ot);
-        if (keep(flat, 1)) res.push({ label: (ot ? otName(ot) : t('order_days')) + ': ', value: flat.join(' \u00b7 ') });
+        if (keep(flat, 1)) res.push({ label: (ot ? otName(ot) : t('order_ord_time')) + ': ', value: flat.join(' \u00b7 ') });
     });
     return res;
 }
@@ -9934,8 +9936,8 @@ function buildDesktopWorkLines() {
         }
 
         // Timer — sum all values (days + _generelt/_total). Etiketten hentes fra
-        // t('order_days') slik at den er ORDRETT lik beskrivelses-linjen over
-        // ("Arbeidstid: Mandag (9,5t)…") — ett ord for ett begrep i dokumentet.
+        // t('order_ord_time') slik at den er ORDRETT lik beskrivelses-linjen over
+        // ("Ordinær tid: Ti 7,5t…") — ett ord for ett begrep i dokumentet.
         // Fet + tom rad over: uten det klistret raden seg til siste material-
         // gruppe og så ut som en del av den (f.eks. under "Totalt: 8,5 meter").
         // Arbeidstid + én rad pr. overtidstype (orderTimerExportRows).
@@ -9953,7 +9955,7 @@ function buildDesktopWorkLines() {
             const val = parseFloat(order.timer.replace(',', '.'));
             const formatted = isNaN(val) ? order.timer.replace('.', ',') : formatQty(val);
             addRow('', '', '');
-            addRow(t('order_days') + ':', formatted, 'timer', { bold: true, alignRight: true });
+            addRow(t('order_ord_time') + ':', formatted, 'timer', { bold: true, alignRight: true });
             if (!isNaN(val)) { totalTimer += val; totalByType.ord += val; timerRows++; }
         }
     });
@@ -10112,7 +10114,7 @@ function computeWorkRows(orders, minRows, weeks) {
             });
         }
 
-        // Arbeidstid pr. bestilling — etiketten fra t('order_days') så den er
+        // Ordinær tid pr. bestilling — etiketten fra t('order_ord_time') så den er
         // ordrett lik beskrivelses-linjen over. Fet + tom rad over så den ikke
         // klistrer seg til siste material-gruppe. Identisk med buildDesktopWorkLines.
         if (order.timer && typeof order.timer === 'object') {
@@ -10127,7 +10129,7 @@ function computeWorkRows(orders, minRows, weeks) {
         } else if (typeof order.timer === 'string' && order.timer) {
             var val2 = parseFloat(order.timer.replace(',', '.'));
             addRow('', '', '');
-            addRow(t('order_days') + ':', isNaN(val2) ? order.timer.replace('.', ',') : formatQty(val2), 'timer', { bold: true, alignRight: true });
+            addRow(t('order_ord_time') + ':', isNaN(val2) ? order.timer.replace('.', ',') : formatQty(val2), 'timer', { bold: true, alignRight: true });
             if (!isNaN(val2)) { totalTimer += val2; totalByType.ord += val2; timerRows++; }
         }
     });

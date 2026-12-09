@@ -7229,6 +7229,15 @@ html:not(.device-pc) select:not([multiple]):not([data-native]) { pointer-events:
     html.device-pc .preview-overlay-header {
         max-width: 800px;
     }
+    /* Knapperaden nederst = samme bredde som headeren og dokumentet (09-12-2026, bruker: «footer ser ut til å
+       være full width, er dette riktig?») — før gikk den grå stripa over hele skjermen mens knappene stod i
+       kolonnen (PC-regelen: header og knapperad = kolonnens bredde, aldri full-bredde-striper). */
+    html.device-pc .preview-actions {
+        width: 100%;
+        max-width: 800px;
+        margin: 0 auto;
+        box-sizing: border-box;
+    }
     html.device-pc .modal-content {
         max-width: 800px;
         margin: 0 auto;
