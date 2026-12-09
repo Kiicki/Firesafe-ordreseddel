@@ -197,6 +197,7 @@ Bruker 06-12-2026: «jeg vil ha dette feilfritt … slik at jeg ikke lenger tren
   - Blur → lukket med en gang.
   - Tastaturet skjult mens feltet har fokus → lukket etter 150 ms.
   - Fokus brukes bare som reserve før noen måling har sett tastaturet på enheten (`_kbdMeasured`).
+- **Tastaturhøyden = hvor mye det synlige området KRYMPER (`innerHeight − vv.height × scale`, `_vvKbdGap`) — trekk ALDRI fra `vv.offsetTop`** (09-12-2026, bruker: «med tastatur åpent så ser jeg ikke avbryt og velg knappen … har vi ikke snakket om dette tidligere?» — FSW-vinduet i materialvelgeren). Telefonen FORSKYVER det synlige området for å vise feltet (i et vindu er siden låst, så bare det synlige området kan flyttes). Før ble forskyvningen trukket fra: 303 px tastatur − 240 px forskyvning = under 100 → «tastaturet er nede» → arket ble liggende bak tastaturet. `vv.offsetTop` brukes bare til PLASSERING (hvor det synlige området står). Testene forskjøv aldri, så feilen ble ikke sett: `popup-audit.js` med `PAN=1` forskyver som telefonen — kjør med og uten.
 - **`geometrychange` og `visualViewport.resize` kjører ALLTID `scheduleKeyboardTargetVisibilityCheck`.** Ellers blir det ingen flytting når tastaturet åpnes igjen uten ny fokus-hendelse.
 - **Skjema-skriving (`body.kbd-editing` + `body.keyboard-focus` + `.toolbar--keyboard-form`) slås ALLTID av/på sammen** (`_typingClasses`), og bare fra `applyKeyboardLayout`:
   - på = tastaturet målt oppe + skjemafelt i fokus;

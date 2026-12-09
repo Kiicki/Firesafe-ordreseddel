@@ -12840,10 +12840,23 @@ document.addEventListener('DOMContentLoaded', function() {
         if (h > 0 && bottom < ih - 40) return 0;
         return (h > KEYBOARD_THRESHOLD && h < ih * 0.85) ? Math.round(h) : 0;
     }
+    // TASTATURHØYDE = HVOR MYE DET SYNLIGE OMRÅDET KRYMPER — aldri minus vv.offsetTop (09-12-2026, bruker: «med
+    // tastatur åpent så ser jeg ikke avbryt og velg knappen … dette må fikses!» — FSW-vinduet i materialvelgeren).
+    // Når et felt får fokus, FORSKYVER telefonen det synlige området (vv.offsetTop) for å vise feltet — i et vindu med
+    // låst side kan bare det synlige området flyttes. Før ble forskyvningen trukket fra tastaturet: 303 px tastatur −
+    // 240 px forskyvning = 63 < 100 → «tastaturet er nede» → arket ble stående på bunnen bak tastaturet, bare feltet
+    // synlig. Forskyvningen er hvor det synlige området STÅR (brukes til plassering), ikke hvor høyt tastaturet er.
+    // Zoom (vv.scale) regnes med, så knipe-zoom aldri leses som tastatur. Test: .claude/popup-audit.js med PAN=1.
+    function _vvKbdGap() {
+        var vv = window.visualViewport, ih = window.innerHeight || 0;
+        if (!vv || !ih) return 0;
+        return ih - vv.height * (vv.scale || 1);
+    }
+    window._vvKbdGap = _vvKbdGap;
     function _kbdVvShrink() {
         if (!window.visualViewport) return 0;
-        var vv = window.visualViewport, ih = window.innerHeight || 0;
-        var gap = ih - vv.height - vv.offsetTop;
+        var ih = window.innerHeight || 0;
+        var gap = _vvKbdGap();
         if (gap >= 0 && gap < _minViewportGap) _minViewportGap = gap;
         var d = gap - (_minViewportGap === Infinity ? 0 : _minViewportGap);
         return (d > KEYBOARD_THRESHOLD && d < ih * 0.85) ? Math.round(d) : 0;
@@ -13461,7 +13474,9 @@ document.addEventListener('DOMContentLoaded', function() {
         // Tastatur regnes som åpent når visualViewport er merkbart kortere
         // enn layout-viewporten (krever at overlaysContent er AV, som
         // _popupKbdActivate sørger for).
-        var kbdGap = (vv && innerH) ? (innerH - vv.height - vv.offsetTop) : 0;
+        // Tastaturets høyde uten forskyvningen (se _vvKbdGap): telefonen forskyver det synlige området for å vise feltet,
+        // og det skal aldri gjøre at tastaturet regnes som nede (da ble arket liggende bak tastaturet, 09-12-2026).
+        var kbdGap = Math.max(_kbdVvShrink(), _kbdVkRect());
         // Et skjermtastatur kan ikke være åpent uten et fokusert tekstfelt. Uten
         // dette kravet ble en tastatur-LUKKE-animasjon (feltet har mistet fokus,
         // vv er fortsatt kort) lest som «åpent» idet en popup åpnes.
@@ -13503,7 +13518,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 var mBot = _sheet ? 0 : 12;
                 var avail = vv.height - mTop - mBot;
                 if (_sheet) {
-                    var _kbBottom = Math.max(0, Math.round(innerH - vv.offsetTop - vv.height));
+                    // Plassering: bunnen der det synlige området slutter (MED forskyvningen) — eller tastaturets rektangel
+                    // når telefonen melder det slik (tastaturet over siden, det synlige området krymper ikke).
+                    var _kbBottom = Math.max(0, Math.round(innerH - vv.offsetTop - vv.height), _kbdVkRect());
+                    if (_kbdVkRect() > innerH - vv.offsetTop - vv.height) avail = Math.min(avail, innerH - _kbdVkRect() - mTop);
                     if (content._kbdTopOff == null) {
                         // Første tastatur-sync: start på bunnen (der arket står), så det glir opp med tastaturet.
                         content.style.setProperty('transition', 'none', 'important');
@@ -13664,7 +13682,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var since = performance.now() - content._sheetOpenAt;
         if (since > 450 || (_IS_IOS && since > 60)) return;
         var vv = window.visualViewport, innerH = window.innerHeight || 0;
-        if (vv && innerH - vv.height - vv.offsetTop > 100) return;   // tastaturet er allerede oppe → _popupKbdSync
+        if (vv && _vvKbdGap() > 100) return;   // tastaturet er allerede oppe → _popupKbdSync
         // Bare når appen HAR SETT tastaturet på enheten (i denne retningen): uten husket høyde ble arket løftet etter et
         // anslag og gled ned igjen når tastaturet uteble — i DevTools/PC/fysisk tastatur hver gang (bruker 09-12-2026:
         // «blir plassert øverst og så nederst»). Første gang på en telefon: arket følger tastaturet når det kommer.

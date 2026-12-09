@@ -15,13 +15,19 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   const W = +(process.env.W || 354), H = +(process.env.H || 790), KB = +(process.env.KB || 330);
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (Linux; Android 14; ONEPLUS) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36' });
-  await ctx.addInitScript(([W,H,KB]) => {
+  await ctx.addInitScript(([W,H,KB,PAN]) => {
     const et = new EventTarget();
     const vv = { height: H, width: W, offsetTop: 0, offsetLeft: 0, scale: 1, pageTop: 0,
       addEventListener: et.addEventListener.bind(et), removeEventListener: et.removeEventListener.bind(et), dispatchEvent: et.dispatchEvent.bind(et) };
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true }); Object.defineProperty(navigator, 'virtualKeyboard', { value: undefined, configurable: true }); /* krympende visualViewport = iPhone-modus (og Android i vinduer); Android-sider testes i kbd-scroll-audit.js MODE=vk */
-    window.__kbd = (open) => { vv.height = open ? H - KB : H; vv.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('resize')); };
-  }, [W,H,KB]);
+    // PAN=1 (09-12-2026): som telefonen — når tastaturet åpnes, FORSKYVES det synlige området (vv.offsetTop) så feltet
+    // med fokus kommer midt i bildet (maks KB − 60). Før rettingen gjorde det at tastaturet ble regnet som nede og arket
+    // ble liggende bak tastaturet (FSW-vinduet: Avbryt/Velg skjult). Kjør med og uten PAN=1.
+    window.__kbd = (open) => { vv.height = open ? H - KB : H;
+      if (!open) vv.offsetTop = 0;
+      else if (PAN) { const a = document.activeElement; if (a && a.getBoundingClientRect && a !== document.body) vv.offsetTop = Math.min(KB - 60, Math.max(0, Math.round(a.getBoundingClientRect().top + 18 - vv.height / 2))); }
+      vv.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('resize')); };
+  }, [W,H,KB,!!process.env.PAN]);
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('PAGEERR', e.message.slice(0,150)));
   await page.goto('file:///mnt/c/Users/Igor/Desktop/Firesafe-ordreseddel/index.html');
