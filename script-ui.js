@@ -4134,7 +4134,7 @@ function _matMergeMine(shared) {
         if (i != null) {
             var base = out[i], have = (base.allowedUnits || []).map(function (u) { return _matLc(_matUnitStr(u)); });
             var add = (m.allowedUnits || []).filter(function (u) { return have.indexOf(_matLc(u)) === -1; });
-            if (add.length) out[i] = Object.assign({}, base, { allowedUnits: (base.allowedUnits || []).concat(add) });
+            if (add.length) out[i] = Object.assign({}, base, { allowedUnits: _variantDropBare((base.allowedUnits || []).concat(add)) });
             return;
         }
         out.push({ name: m.name, type: m.type || 'standard', defaultUnit: m.defaultUnit || 'stk', allowedUnits: (m.allowedUnits || []).slice(), fixedSize: !!m.fixedSize, _mine: true });
@@ -4261,7 +4261,7 @@ function _matTypeLabel(type, fixed) {
     var key = _matIsKappeType(type) ? 'kappe_product_type_' + type : 'material_type_' + (type || 'standard');
     return t(key) + (_matIsKappeType(type) ? '' : _matTypeSubLabel(type || 'standard', fixed));
 }
-var _matReviewType = 'standard', _matReviewFixed = false;
+var _matReviewType = 'standard', _matReviewFixed = false, _matReviewUnits = [];
 function openMaterialReview(suggId) {
     var s = _matPendingList().filter(function (x) { return x.id === suggId; })[0];
     if (!s) return;
@@ -4272,7 +4272,9 @@ function openMaterialReview(suggId) {
         (s.variantOf ? ' · ' + t('mat_review_variant_note') : '');
     document.getElementById('mat-review-name').value = s.name || '';
     document.getElementById('mat-review-name').disabled = !!s.variantOf;
-    document.getElementById('mat-review-units').value = (s.allowedUnits || []).join(', ');
+    // Enhetene: samme redigerer som materialvinduet (_ue*), ikke fritekst med komma.
+    _matReviewUnits = _variantDropBare((s.allowedUnits || []).map(function (u) { return _variantLabel(_matUnitStr(u)); }).filter(function (u) { return u && u.toLowerCase() !== 'stk'; }));
+    _ueInit('mat-review-units', function () { return _matReviewUnits; }, function (l) { _matReviewUnits = l; });
     // Isolasjon: platene montøren la inn i velgeren følger med forslaget (29-11-2026); ellers standard.
     var dp = getKappePlateForProduct('');
     _pe['mat-review-pe'] = (Array.isArray(s.plates) && s.plates.length)
@@ -4368,7 +4370,8 @@ function approveMaterialSuggestion() {
     var name = (document.getElementById('mat-review-name').value || '').trim();
     if (!name) { document.getElementById('mat-review-name').classList.add('settings-input-error'); return; }
     var type = _matReviewType || 'standard';
-    var units = String(document.getElementById('mat-review-units').value || '').split(',').map(function (u) { return u.trim(); }).filter(Boolean);
+    _ueTake('mat-review-units');   // skrevet uten å trykke Legg til / OK: tas med
+    var units = _matReviewUnits.slice();
     if (_matIsKappeType(type)) {
         if (!getKappeCatalogProduct(name)) _addKappeProduct(name, type);
         // Isolasjon: produktets plater fra godkjenningsvinduet (første = standard).
@@ -4809,9 +4812,9 @@ function _admExtraHtml() {
     return '<div class="set-section"><div class="set-section-title"><span>' + escapeHtml(t('adm_extra_title')) + '</span> <span class="set-count">' + (list.length ? '(' + list.length + ')' : '') + '</span></div>' +
         '<div class="set-card"><div class="settings-list-container" id="adm-extra-items">' +
         list.map(function (x, i) { return _kappeSettingsItemHtml(x.navn, i, 'editAdmExtra', 'removeAdmExtra'); }).join('') +
-        '</div><div class="settings-add-row set-add-row">' +
+        '</div><div class="settings-add-row set-add-row add-row">' +
             '<input type="text" id="adm-extra-new" autocapitalize="words" placeholder="' + escapeHtml(t('adm_extra_ph')) + '" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addAdmExtra();}">' +
-            '<button type="button" class="settings-add-btn" onclick="addAdmExtra()">' + escapeHtml(t('btn_add')) + '</button>' +
+            '<button type="button" class="settings-add-btn add-row-btn" onclick="addAdmExtra()">' + escapeHtml(t('btn_add')) + '</button>' +
         '</div></div>' +
         '<div class="set-foot">' + escapeHtml(t('adm_extra_hint')) + '</div></div>';
 }
@@ -6370,8 +6373,7 @@ function openMatProductNew(mode, prefill) {
     _mpDraft = { name: '', type: 'standard', fixedSize: false, allowedUnits: [] };
     var nm = document.getElementById('mat-prod-name');
     nm.value = String(prefill || '').trim(); nm.classList.remove('settings-input-error');
-    _mpRender();
-    _mpAddUnit(true);   // Enhet + Størrelser står åpne med en gang (som det gamle skjemaet)
+    _mpRender();   // Enhet | Størrelser står alltid synlige (_variantAddBox)
     _mpOpen(t('placeholder_new_material'), t('btn_add'));
     // Fokus i SAMME trykk (iPhone åpner bare tastaturet da); med navnet ferdig utfylt (fra søket) trengs det ikke.
     if (!nm.value) { try { nm.focus({ preventScroll: true }); } catch (e) { nm.focus(); } }
@@ -6407,65 +6409,103 @@ function _mpRender() {
     var std = _mpDraft.type === 'standard';
     wrap.hidden = !std;   // enheter og størrelser bare for Standard (som «Nytt materiale»)
     if (!std) return;
-    var host = document.getElementById('mat-prod-units');
-    var groups = _variantGroups(_mpDraft.allowedUnits);
-    host.innerHTML = '<div class="mp-units">' + groups.map(function (g, gi) {
+    _ueInit('mat-prod-units', function () { return _mpDraft ? _mpDraft.allowedUnits : []; }, function (l) { if (_mpDraft) _mpDraft.allowedUnits = l; });
+}
+function _mpTakePending() { _ueTake('mat-prod-units'); }
+
+// ═══ ENHETER — ÉN FELLES REDIGERER (09-12-2026) ═══
+// Bruker: «hvorfor var ikke materiale picker og materiale picker i instillinger like? … gå igjennom alt og fiks det».
+// Brukes av materialvinduet (#mat-prod-units: Admin › Materialer + «+ Nytt materiale») OG Godkjenn materiale
+// (#mat-review-units — før et fritekstfelt «Enheter (komma mellom)»). Enhetene som rader i grå boks («Patron · 300 ml,
+// 600 ml»; trykk = endre i de samme feltene med OK/Avbryt, rød × = fjern), under: Enhet | Størrelser | Legg til
+// ALLTID synlig (_variantAddBox, script.js — samme del som variantvinduet i materialvelgeren). Det som står skrevet
+// uten trykk tas med av _ueTake (Lagre / Godkjenn / typebytte / endre en annen enhet).
+var _ue = {};   // vertens id → { get(): liste med «Patron 300 ml»-tekster, set(liste) }
+function _ueInit(hostId, get, set) { _ue[hostId] = { get: get, set: set }; _ueRender(hostId); }
+function _ueRender(hostId) {
+    var st = _ue[hostId], host = document.getElementById(hostId);
+    if (!st || !host) return;
+    host.classList.add('ue');
+    var groups = _variantGroups(st.get());
+    var hid = escapeJsStringAttr(hostId);
+    host.innerHTML = (groups.length ? '<div class="mp-units">' + groups.map(function (g, gi) {
         var sizes = g.items.map(function (it) { return it.size; }).filter(Boolean);
-        return '<div class="mp-unit" onclick="_mpEditUnit(' + gi + ',this)">' +
+        return '<div class="mp-unit" onclick="_ueEdit(\'' + hid + '\',' + gi + ',this)">' +
             '<span class="mp-unit-text">' + escapeHtml(g.enhet) + (sizes.length ? '<span class="settings-material-unit-size"> · ' + escapeHtml(sizes.join(', ')) + '</span>' : '') + '</span>' +
-            '<button type="button" class="picker-mat-delete-btn mp-unit-del" onclick="event.stopPropagation();_mpRemoveUnit(' + gi + ')" title="' + t('btn_remove') + '">×</button></div>';
-    }).join('') +
-        '<button type="button" class="mp-unit-add" onclick="_mpAddUnit()">' + escapeHtml(t('mat_prod_add_unit')) + '</button></div>';
+            '<button type="button" class="picker-mat-delete-btn mp-unit-del" onclick="event.stopPropagation();_ueRemove(\'' + hid + '\',' + gi + ')" title="' + t('btn_remove') + '">×</button></div>';
+    }).join('') + '</div>' : '') + '<div class="ue-add"></div>';
+    // Uten egen overskrift: «Enheter» over lista dekker det (ellers to overskrifter rett etter hverandre).
+    _variantAddBox(host.querySelector('.ue-add'), {
+        btn: t('variant_add_btn'),
+        onSubmit: function (enhet, sizes) { _ueApply(hostId, -1, enhet, sizes); }
+    });
 }
-// Åpen redigeringsrad (Enhet + Størrelser): bare én om gangen; «Lagre» tar med det som står i den.
-function _mpOpenEdit(row, anchor, replace, noFocus) {
-    var host = document.getElementById('mat-prod-units');
-    var old = host.querySelector('.settings-variant-edit-wrap');
-    if (old) _mpRender();
-    if (replace) { var a = anchor && document.getElementById('mat-prod-units').querySelectorAll('.mp-unit')[replace - 1]; if (a) a.replaceWith(row); }
-    else { var add = host.querySelector('.mp-unit-add'); if (add) { add.before(row); add.hidden = true; } }
-    host._editRow = row;
-    if (!noFocus) row._focus();
-}
-function _mpApplyUnit(gi, enhet, sizes) {
-    if (!enhet && !sizes.length) { _mpRender(); return false; }
-    var tmp = { allowedUnits: _mpDraft.allowedUnits.slice(), defaultUnit: '' };
+function _ueMerge(list, gi, enhet, sizes) {
+    var tmp = { allowedUnits: list.slice(), defaultUnit: '' };
     _variantReplaceGroup(tmp, gi, enhet, sizes);
-    _mpDraft.allowedUnits = tmp.allowedUnits.map(_variantLabel).filter(Boolean);
-    _mpRender();
+    return tmp.allowedUnits.map(_variantLabel).filter(Boolean);
+}
+function _ueApply(hostId, gi, enhet, sizes) {
+    var st = _ue[hostId];
+    if (!st) return false;
+    if (enhet || sizes.length) st.set(_ueMerge(st.get(), gi, enhet, sizes));
+    _ueRender(hostId);
     return true;
 }
-function _mpAddUnit(noFocus) {
-    var row = _variantEditRow('', [], function (enhet, sizes) { _mpApplyUnit(-1, enhet, sizes); }, _mpRender);
-    row._apply = function () { var e = row.querySelector('.sv-enhet').value.trim(), z = _variantSizesParse(row.querySelector('.sv-size').value); if (e || z.length) _mpApplyUnit(-1, e, z); };
-    _mpOpenEdit(row, null, 0, noFocus === true);
-}
-function _mpEditUnit(gi, el) {
-    var g = _variantGroups(_mpDraft.allowedUnits)[gi];
+// Trykk på en enhet = samme felt med enheten og størrelsene fylt inn, «OK» + «Avbryt» (bare én om gangen).
+function _ueEdit(hostId, gi, el) {
+    var st = _ue[hostId], host = document.getElementById(hostId);
+    if (!st || !host) return;
+    var g = _variantGroups(st.get())[gi];
     if (!g) return;
-    var row = _variantEditRow(g.enhet, g.items.map(function (it) { return it.size; }).filter(Boolean), function (enhet, sizes) { _mpApplyUnit(gi, enhet, sizes); }, _mpRender);
-    row._apply = function () { var e = row.querySelector('.sv-enhet').value.trim(), z = _variantSizesParse(row.querySelector('.sv-size').value); if (e) _mpApplyUnit(gi, e, z); };
-    _mpOpenEdit(row, el, gi + 1);
+    // Det som står skrevet tas med først (tegnes på nytt) — finn så enheten igjen på navnet (plassen kan ha flyttet seg).
+    var key = g.enhet.toLowerCase();
+    _ueTake(hostId);
+    _ueRender(hostId);
+    var groups = _variantGroups(st.get());
+    gi = groups.findIndex(function (x) { return x.enhet.toLowerCase() === key; });
+    g = groups[gi];
+    el = host.querySelectorAll('.mp-unit')[gi];
+    if (!g || !el) return;
+    var box = document.createElement('div');
+    box.className = 'mp-unit-edit';
+    el.replaceWith(box);
+    _variantAddBox(box, {
+        btn: 'OK', enhet: g.enhet, sizes: g.items.map(function (it) { return it.size; }).filter(Boolean),
+        onSubmit: function (enhet, sizes) { _ueApply(hostId, gi, enhet, sizes); },
+        onCancel: function () { _ueRender(hostId); }
+    });
+    box._gi = gi;
+    box._focus();
 }
-function _mpRemoveUnit(gi) {
-    var g = _variantGroups(_mpDraft.allowedUnits)[gi];
+// Skrevet i feltene uten å trykke knappen: tas med (endres i lista, tegnes ikke på nytt).
+function _ueTake(hostId) {
+    var st = _ue[hostId], host = document.getElementById(hostId);
+    if (!st || !host) return;
+    var ed = host.querySelector('.mp-unit-edit'), add = host.querySelector('.ue-add');
+    var pe = ed && ed._pending && ed._pending(), pa = add && add._pending && add._pending();
+    if (pe) st.set(_ueMerge(st.get(), ed._gi, pe.enhet, pe.sizes));
+    if (pa) st.set(_ueMerge(st.get(), -1, pa.enhet, pa.sizes));
+}
+function _ueRemove(hostId, gi) {
+    var st = _ue[hostId];
+    var g = st && _variantGroups(st.get())[gi];
     if (!g) return;
     var gone = {};
     g.items.forEach(function (it) { gone[it.label.toLowerCase()] = 1; });
-    _mpDraft.allowedUnits = _mpDraft.allowedUnits.filter(function (u) { return !gone[u.toLowerCase()]; });
-    _mpRender();
+    st.set(st.get().filter(function (u) { return !gone[String(u).toLowerCase()]; }));
+    _ueRender(hostId);
 }
+window._ueEdit = _ueEdit; window._ueRemove = _ueRemove;
 function openMatProductTypePicker() {
     if (!_mpDraft) return;
     // Isolasjon/festemiddel bare når et NYTT materiale legges til fra velgeren (eget register — kan ikke «byttes til»).
     _renderMatTypePicker(_mpDraft.type, function (value, fixedSize) {
-        // Åpen enhet-rad tas med før typen byttes (så det som er skrevet ikke forsvinner hvis man bytter tilbake).
-        var er = document.querySelector('#mat-prod-units .settings-variant-edit-wrap');
-        if (er && er._apply) er._apply();
+        // Det som står i feltene tas med før typen byttes (så det ikke forsvinner hvis man bytter tilbake).
+        _mpTakePending();
         _mpDraft.type = value;
         _mpDraft.fixedSize = value === 'mansjett' ? !!fixedSize : false;
         _mpRender();
-        if (value === 'standard' && !_mpDraft.allowedUnits.length) _mpAddUnit(true);
     }, _mpMode === 'picker', _mpDraft.fixedSize);
 }
 window.openMatProductTypePicker = openMatProductTypePicker;
@@ -6473,9 +6513,7 @@ async function saveMatProductEditor() {
     if (!_mpDraft || (_mpMode !== 'picker' && !isAdmin)) return;
     var m = _mpMode === 'edit' ? settingsMaterials[_mpIdx] : null;
     if (_mpMode === 'edit' && !m) { closeMatProductEditor(); return; }
-    var host = document.getElementById('mat-prod-units');
-    var er = host && host.querySelector('.settings-variant-edit-wrap');
-    if (er && er._apply) er._apply();   // skrevet uten OK: tas med
+    if (_mpDraft.type === 'standard') _mpTakePending();   // skrevet uten å trykke Legg til / OK: tas med
     var nameEl = document.getElementById('mat-prod-name');
     var name = String(nameEl.value || '').trim();
     if (!name) { _flashInputError(nameEl); return; }
@@ -6520,33 +6558,6 @@ window.openMatProductEditor = openMatProductEditor;
 window.closeMatProductEditor = closeMatProductEditor;
 window.saveMatProductEditor = saveMatProductEditor;
 
-// Redigeringsraden for en enhet: Enhet + Størrelser (valgfri, flere på en gang) + OK + ✕, og en grå
-// forklaring under. Enter i Enhet → Størrelser, Enter i Størrelser → lagre. onSave(enhet, [størrelser]).
-function _variantEditRow(enhet, sizes, onSave, onCancel) {
-    var row = document.createElement('div');
-    row.className = 'settings-variant-edit-wrap';
-    row.innerHTML = '<div class="settings-material-unit-edit settings-variant-edit">' +
-        '<input type="text" class="sv-enhet" autocapitalize="sentences" enterkeyhint="next" placeholder="' + escapeHtml(t('variant_ph_unit')) + '">' +
-        '<input type="text" class="sv-size" placeholder="' + escapeHtml(t('variant_ph_size')) + '">' +
-        '<button class="settings-unit-save settings-unit-save-ok">OK</button>' +
-        '<button class="settings-unit-save settings-unit-cancel">✕</button></div>' +
-        '<div class="settings-variant-hint">' + escapeHtml(t('variant_size_hint')) + '</div>';
-    var inE = row.querySelector('.sv-enhet'), inS = row.querySelector('.sv-size');
-    inE.value = enhet || ''; inS.value = (sizes || []).join(', ');
-    var save = function () { onSave(String(inE.value || '').trim(), _variantSizesParse(inS.value)); };
-    row.querySelector('.settings-unit-save-ok').addEventListener('click', save);
-    row.querySelector('.settings-unit-cancel').addEventListener('click', onCancel);
-    inE.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); inS.focus(); }
-        if (e.key === 'Escape') onCancel();
-    });
-    inS.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); save(); }
-        if (e.key === 'Escape') onCancel();
-    });
-    row._focus = function () { inE.focus(); };
-    return row;
-}
 // Bytt ut én enhet (gi = gruppe-nr., -1 = ny) med enhet × størrelser, på samme plass i lista. Finnes enheten
 // fra før (ny / omdøpt til en annen enhet), slås størrelsene sammen med den. Standardvalget følger med: var
 // standard i gruppen, blir den stående hvis størrelsen fortsatt finnes, ellers den minste størrelsen.
@@ -6563,6 +6574,7 @@ function _variantReplaceGroup(mat, gi, enhet, sizes) {
     all = all.filter(function (x) { var k = String(x).toLowerCase(); if (seen[k]) return false; seen[k] = true; return true; });
     all.sort(_variantSizeCmp);
     var labels = all.length ? all.map(function (z) { return _variantJoin(target ? target.enhet : enhet, z); }) : [target ? target.enhet : enhet];
+    labels = _variantDropBare(labels);   // «Patron» + «Patron 300 ml» → bare den med størrelse
     var out = [], placed = false;
     groups.forEach(function (g, k) {
         if (g === target || (k === gi && !target)) {
@@ -6573,7 +6585,7 @@ function _variantReplaceGroup(mat, gi, enhet, sizes) {
         out = out.concat(g.items.map(function (it) { return it.label; }));
     });
     if (!placed) out = out.concat(labels);
-    mat.allowedUnits = out;
+    mat.allowedUnits = _variantDropBare(out);
     if (wasDef || !mat.defaultUnit) {
         var still = labels.find(function (l) { return l.toLowerCase() === defLc; });
         mat.defaultUnit = still || labels[0];
@@ -6715,7 +6727,7 @@ function _pickerAddMaterial(val, type, variants, fixedSize) {
         var haveLc = (existing.allowedUnits || []).map(function (u) { return _variantLabel(u).toLowerCase(); });
         var newVs = variants.filter(function (v) { return haveLc.indexOf(v.toLowerCase()) === -1; });
         if (type === 'standard' && newVs.length) {
-            existing.allowedUnits = (existing.allowedUnits || []).concat(newVs);
+            existing.allowedUnits = _variantDropBare((existing.allowedUnits || []).concat(newVs));
             var updatedV = current.slice();
             cachedMaterialOptions = updatedV;
             if (typeof settingsMaterials !== 'undefined' && Array.isArray(settingsMaterials)) settingsMaterials = updatedV.slice();
@@ -7725,6 +7737,7 @@ function addPlanFromPicker() {
     // skal brukes nå. keepState bevarer det brukeren alt hadde valgt.
     _planPickerState[val] = true;
     if (typeof _renderPlanPickerList === 'function' && _planPickerDisplay) {
+        _planAddOpen = true;   // markøren tilbake i feltet, så neste etasje kan skrives med en gang
         _renderPlanPickerList(_planPickerDisplay, true);
     }
     if (typeof renderPlanSettingsItems === 'function' && document.getElementById('settings-plan-items')) {
@@ -13314,7 +13327,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // da knappene låst synlig nederst.
     var _popupKbdActive = false;
     var _popupKbdVVHandler = null;
-    var _popupKbdRO = null;
+    var _popupKbdRO = null, _popupKbdInput = null;
 
     function _popupKbdAnyActive() {
         var any = false;
@@ -13711,6 +13724,19 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             document.querySelectorAll(POPUP_CONTENT_SELECTOR).forEach(function(c) { _popupKbdRO.observe(c); });
         }
+        // Et felt som VOKSER mens man skriver (Område, flere linjer) i et vindu som allerede har nådd makshøyden:
+        // vinduet selv endrer ikke størrelse (ResizeObserver over fyrer ikke), bare innholdet inni — da må
+        // rulle-avgjørelsen (.popup-kbd-scroll, knapperaden fast) tas på nytt, ellers havner OK under tastaturet
+        // (320×568, 09-12-2026). Én rAF-debouncet sync pr. frame.
+        if (!_popupKbdInput) {
+            var inPending = false;
+            _popupKbdInput = function (e) {
+                if (!_popupKbdActive || inPending || !e.target || !e.target.closest || !e.target.closest(POPUP_CONTENT_SELECTOR)) return;
+                inPending = true;
+                requestAnimationFrame(function () { inPending = false; if (_popupKbdActive) _popupKbdSync(); });
+            };
+            document.addEventListener('input', _popupKbdInput, true);
+        }
         // Sync nå + flere ganger så tastatur-åpne-animasjonen fanges.
         _popupKbdSync();
         requestAnimationFrame(_popupKbdSync);
@@ -13728,6 +13754,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         _popupKbdVVHandler = null;
         if (_popupKbdRO) { _popupKbdRO.disconnect(); _popupKbdRO = null; }
+        if (_popupKbdInput) { document.removeEventListener('input', _popupKbdInput, true); _popupKbdInput = null; }
         document.querySelectorAll(POPUP_CONTENT_SELECTOR).forEach(_popupKbdClearContent);
         // Restaurer overlaysContent — form-views er bygget rundt at det er på.
         if (_HAS_VKBD_API) {
@@ -27460,11 +27487,11 @@ function _peRender(hostId) {
             '<span class="pick-check" aria-hidden="true"></span>' +
             '<button type="button" class="pe-del" onclick="event.preventDefault();event.stopPropagation();_peDel(\'' + hostId + '\',' + i + ')" title="' + t('delete_btn') + '">' + deleteIcon + '</button></label>';
     }).join('') + '</div>' : '') +
-    '<div class="settings-add-row set-add-row pe-add">' +
+    '<div class="settings-add-row set-add-row pe-add add-row">' +
         '<input type="text" id="' + hostId + '-l" inputmode="numeric" pattern="[0-9]*" placeholder="1200" onkeydown="if(event.key===\'Enter\'){event.preventDefault();document.getElementById(\'' + hostId + '-w\').focus();}">' +
         '<span class="settings-plate-x">×</span>' +
         '<input type="text" id="' + hostId + '-w" inputmode="numeric" pattern="[0-9]*" placeholder="600" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_peAdd(\'' + hostId + '\');}">' +
-        '<button type="button" class="settings-add-btn" onclick="_peAdd(\'' + hostId + '\')">' + escapeHtml(t('btn_add')) + '</button>' +
+        '<button type="button" class="settings-add-btn add-row-btn" onclick="_peAdd(\'' + hostId + '\')">' + escapeHtml(t('btn_add')) + '</button>' +
     '</div>';
     if (typeof window.applyKeyboardLayout === 'function') window.applyKeyboardLayout();
 }
@@ -27505,9 +27532,9 @@ function _deRender(hostId, keepText) {
         return '<span class="de-chip">' + escapeHtml(_formatDimMm(d)) +
             '<button type="button" class="de-chip-x" onclick="event.preventDefault();event.stopPropagation();_deDel(\'' + hostId + '\',' + i + ')" title="' + t('delete_btn') + '" aria-label="' + t('delete_btn') + '">×</button></span>';
     }).join('') : '<span class="de-empty">' + escapeHtml(t('kappe_prod_no_dims')) + '</span>') + '</div>' +
-    '<div class="de-add">' +
+    '<div class="de-add add-row">' +
         '<textarea id="' + hostId + '-d" class="de-input" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + escapeHtml(t('kappe_prod_dim_ph')) + '" oninput="autoResizeTextarea(this,5);_dimsAddBtnCount(this,this.nextElementSibling);_popupRevealGrowing(this)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_deAdd(\'' + hostId + '\');}"></textarea>' +
-        '<button type="button" class="settings-add-btn de-add-btn" onclick="_deAdd(\'' + hostId + '\')">' + escapeHtml(t('btn_add')) + '</button>' +
+        '<button type="button" class="settings-add-btn de-add-btn add-row-btn" onclick="_deAdd(\'' + hostId + '\')">' + escapeHtml(t('btn_add')) + '</button>' +
     '</div>';
     var inp = document.getElementById(hostId + '-d');
     if (keep && inp) { inp.value = keep; autoResizeTextarea(inp, 5); _dimsAddBtnCount(inp, inp.nextElementSibling); }
@@ -31562,11 +31589,11 @@ function openSjListPopup(key) {
         '<div class="sj-set-hint">' + escapeHtml(t(g.hintKey)) + '</div>' +
         '<div class="set-card"><div class="settings-list-container" id="sj-set-list-' + key + '"></div>' +
         (ro ? '' :
-        '<div class="settings-add-plan-row set-add-row">' +
+        '<div class="settings-add-plan-row set-add-row add-row">' +
             '<input type="text" id="sj-set-new-' + key + '"' + (g.numeric ? ' inputmode="numeric"' : ' autocapitalize="sentences"') +
                 ' placeholder="' + escapeHtml(t('sj_settings_add_placeholder')) + '"' +
                 ' onkeydown="if(event.key===\'Enter\'){event.preventDefault();sjSettingsAdd(\'' + key + '\')}">' +
-            '<button type="button" class="settings-add-plan-btn" onclick="sjSettingsAdd(\'' + key + '\')">' + escapeHtml(t('btn_add')) + '</button>' +
+            '<button type="button" class="settings-add-plan-btn add-row-btn" onclick="sjSettingsAdd(\'' + key + '\')">' + escapeHtml(t('btn_add')) + '</button>' +
         '</div>') + '</div>';
     _sjRenderSetGroup(key);
     document.getElementById('sj-list-popup').classList.add('active');

@@ -2158,6 +2158,18 @@ function _variantSizeCmp(a, b) {
 }
 // Variantene samlet pr. enhet, i den rekkefølgen enhetene står (første forekomst), størrelsene stigende:
 // [{ enhet, items: [{ label, size, idx }] }]. Brukes av Admin (én rad pr. enhet) og variantvinduet.
+// En enhet som HAR størrelser, har ikke også en variant uten størrelse: «Patron» + «Patron 300 ml» → bare
+// «Patron 300 ml» (09-12-2026 — legger man størrelser på en enhet som stod uten, ble den gamle liggende igjen og
+// viste seg som en egen knapp i velgeren). Brukes der enheter legges til (Admin, velgeren, montørens egne).
+function _variantDropBare(list) {
+    // Samlet pr. enhet i den rekkefølgen enhetene først står (så en enhet som får størrelser blir på plassen sin).
+    var out = [];
+    _variantGroups(list).forEach(function (g) {
+        var sized = g.items.some(function (it) { return it.size; });
+        g.items.forEach(function (it) { if (it.size || !sized) out.push(it.label); });
+    });
+    return out;
+}
 function _variantGroups(list) {
     var groups = [], byKey = {};
     (list || []).forEach(function (v, idx) {
@@ -6260,44 +6272,61 @@ function openVariantPopup(baseName, options, callback, current, matName, fresh) 
     if (addBox) _variantAddFields(addBox, matName, options);
     document.getElementById('variant-popup').classList.add('active');
 }
-// Feltene står ALLTID i vinduet (09-12-2026, bruker: «vi trenger ikke en knapp for ny enhet eller størrelse»):
-// etikett over, Enhet | Størrelser | «Legg til» kant i kant (som feltene i listene i Admin), forklaringen grått under.
-// «Legg til» er grå til Enhet er fylt ut. Enter i Enhet → Størrelser, Enter i Størrelser → Legg til.
-function _variantAddFields(box, matName, options) {
-    var have = options.map(function (o) { return o.label || _variantLabel(o); });
-    box.innerHTML = '<div class="variant-add-label">' + escapeHtml(t('variant_add')) + '</div>' +
-        '<div class="variant-add-row">' +
+// ── ENHET | STØRRELSER — ÉN felles del (09-12-2026) ── brukes i variantvinduet (materialvelgeren) og i
+// materialvinduet (Admin › Materialer / «+ Nytt materiale»). Bruker: «sa vi ikke at enhet skal ikke gjømme seg
+// bak en + knapp?» — feltene står ALLTID synlige, ingen knapp for å vise dem. Etikett over, Enhet | Størrelser |
+// knapp kant i kant (appens felt-stil), forklaringen grått under. Knappen er grå til Enhet er fylt ut. Enter i
+// Enhet → Størrelser, Enter i Størrelser → knappen. Felt + knapp = den felles LEGG TIL-RADEN (.add-row, styles.css). Samme del (uten etikett, med «Avbryt») når en enhet som
+// finnes endres. opts: { label, btn, enhet, sizes[], note, onSubmit(enhet, [størrelser]), onCancel }.
+function _variantAddBox(box, opts) {
+    box.classList.add('variant-add');
+    box.innerHTML = (opts.label ? '<div class="variant-add-label">' + escapeHtml(opts.label) + '</div>' : '') +
+        '<div class="variant-add-row add-row">' +
             '<input type="text" class="va-enhet" autocapitalize="sentences" enterkeyhint="next" placeholder="' + escapeHtml(t('variant_ph_unit')) + '">' +
             '<input type="text" class="va-size" enterkeyhint="done" placeholder="' + escapeHtml(t('variant_ph_size')) + '">' +
-            '<button type="button" class="va-add" disabled>' + escapeHtml(t('variant_add_btn')) + '</button>' +
+            '<button type="button" class="va-add add-row-btn">' + escapeHtml(opts.btn || t('variant_add_btn')) + '</button>' +
         '</div>' +
-        '<div class="variant-add-hint">' + escapeHtml(t('variant_add_hint')) + (isAdmin ? '' : '<br>' + escapeHtml(t('variant_add_pending'))) + '</div>';
+        '<div class="variant-add-foot"><div class="variant-add-hint">' + escapeHtml(t('variant_add_hint')) + (opts.note ? '<br>' + escapeHtml(opts.note) : '') + '</div>' +
+            (opts.onCancel ? '<button type="button" class="va-cancel">' + escapeHtml(t('btn_cancel')) + '</button>' : '') + '</div>';
     var inE = box.querySelector('.va-enhet'), inS = box.querySelector('.va-size'), btn = box.querySelector('.va-add');
-    var sync = function () { btn.disabled = !String(inE.value || '').trim(); };
-    var add = function () {
+    inE.value = opts.enhet || ''; inS.value = (opts.sizes || []).join(', ');
+    var submit = function () {
         var enhet = String(inE.value || '').trim();
-        if (!enhet) { inE.focus(); return; }
-        var sizes = _variantSizesParse(inS.value);
-        // Finnes enheten (annen skrivemåte, «patron» / «Patron»), brukes den som står.
-        var same = have.map(function (l) { return _variantSplit(l).enhet; }).filter(function (e) { return e.toLowerCase() === enhet.toLowerCase(); })[0];
-        if (same) enhet = same;
-        var vs = sizes.length ? sizes.map(function (z) { return _variantJoin(enhet, z); }) : [enhet];
-        var haveLc = have.map(function (l) { return l.toLowerCase(); });
-        var fresh = vs.filter(function (v) { return haveLc.indexOf(v.toLowerCase()) === -1; });
-        // Vinduet blir STÅENDE (09-12-2026, bruker: «hva om man legger til flere størrelser … ønsker å kunne velge
-        // hvilken»): de nye størrelsene vises i raden sin (kort markert), feltene tømmes, og man trykker den man vil
-        // ha. Finnes alt allerede, markeres det som finnes (ingen «finnes allerede»-melding).
-        if (fresh.length) {
-            var r = _pickerAddMaterial(matName, 'standard', fresh);
-            if (!r || !r.ok) return;
-            if (typeof pickerRenderFn === 'function') pickerRenderFn();   // tallet på raden i lista bak
-        }
-        _variantPopupRefresh(vs);
+        if (!enhet) { if (typeof _flashInputError === 'function') _flashInputError(inE); inE.focus(); return; }
+        opts.onSubmit(enhet, _variantSizesParse(inS.value));
     };
-    inE.addEventListener('input', sync);
+    // Det som står i feltene uten at knappen er trykket (Lagre/typebytte tar det med).
+    box._pending = function () { var e = String(inE.value || '').trim(); return e ? { enhet: e, sizes: _variantSizesParse(inS.value) } : null; };
+    box._focus = function () { inE.focus(); };
     inE.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inS.focus(); } });
-    inS.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-    btn.addEventListener('click', add);
+    inS.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    btn.addEventListener('click', submit);
+    var c = box.querySelector('.va-cancel');
+    if (c) c.addEventListener('click', opts.onCancel);
+}
+// Variantvinduet: legg til på materialet (admin felles, montør eget + forslag — _pickerAddMaterial).
+function _variantAddFields(box, matName, options) {
+    var have = options.map(function (o) { return o.label || _variantLabel(o); });
+    _variantAddBox(box, {
+        label: t('variant_add'), btn: t('variant_add_btn'), note: isAdmin ? '' : t('variant_add_pending'),
+        onSubmit: function (enhet, sizes) {
+            // Finnes enheten (annen skrivemåte, «patron» / «Patron»), brukes den som står.
+            var same = have.map(function (l) { return _variantSplit(l).enhet; }).filter(function (e) { return e.toLowerCase() === enhet.toLowerCase(); })[0];
+            if (same) enhet = same;
+            var vs = sizes.length ? sizes.map(function (z) { return _variantJoin(enhet, z); }) : [enhet];
+            var haveLc = have.map(function (l) { return l.toLowerCase(); });
+            var fresh = vs.filter(function (v) { return haveLc.indexOf(v.toLowerCase()) === -1; });
+            // Vinduet blir STÅENDE (09-12-2026, bruker: «hva om man legger til flere størrelser … ønsker å kunne
+            // velge hvilken»): de nye størrelsene vises i raden sin (kort markert), feltene tømmes, og man trykker
+            // den man vil ha. Finnes alt allerede, markeres det som finnes (ingen «finnes allerede»-melding).
+            if (fresh.length) {
+                var r = _pickerAddMaterial(matName, 'standard', fresh);
+                if (!r || !r.ok) return;
+                if (typeof pickerRenderFn === 'function') pickerRenderFn();   // tallet på raden i lista bak
+            }
+            _variantPopupRefresh(vs);
+        }
+    });
 }
 
 // Tegn vinduet på nytt med materialets enheter slik de er nå (etter «Legg til»), i samme rekkefølge som ved
@@ -6336,42 +6365,16 @@ function closeVariantPopup() {
 // ============================================
 let _planPickerDisplay = null;
 let _planPickerState = {};
-var _planAddOpen = false;   // «+ Ny» er trykket → feltet for ny etasje vises (til vinduet lukkes)
-// Toppen står fast (Popup-størrelse punkt 2): forankres der vinduet MED «Ny etasje»-feltet ville stått
-// midt på, så «+ Ny» bare gjør vinduet lengre nedover — ingen hopp.
+var _planAddOpen = false;   // satt av addPlanFromPicker: markøren tilbake i «Ny etasje» etter at lista er tegnet på nytt
+// Toppen står fast (Popup-størrelse punkt 2) — gjelder bare dialoger på nettbrett/PC.
 function _anchorPlanPopupTop() {
     var p = document.getElementById('plan-popup');
     if (!p || !p.classList.contains('active') || typeof _applyPopupTopAnchor !== 'function' || p._stackAnchored) return;
     var sheet = p.querySelector('.spec-popup-sheet');
-    var chip = document.getElementById('plan-popup-new-chip');
-    var row = document.querySelector('#plan-popup-list .plan-popup-add');
-    if (!sheet || !row) return;
-    var cH = chip ? chip.hidden : true, rH = row.hidden;
-    row.hidden = false; if (chip) chip.hidden = true;
+    if (!sheet) return;
     var h = sheet.offsetHeight;
-    row.hidden = rH; if (chip) chip.hidden = cH;
     if (h > 0) _applyPopupTopAnchor('plan-popup', h);
 }
-function _planAddShow() {
-    _planAddOpen = true;
-    var chip = document.getElementById('plan-popup-new-chip');
-    var row = document.querySelector('#plan-popup-list .plan-popup-add');
-    if (chip) chip.hidden = true;
-    if (row) { row.hidden = false; var i = row.querySelector('input'); if (i) i.focus(); }
-}
-// Tomt felt og fokus forlater det → tilbake til «+ Ny»-brikken.
-function _planAddMaybeClose() {
-    setTimeout(function () {
-        var inp = document.getElementById('plan-popup-new');
-        var row = inp && inp.closest('.plan-popup-add');
-        if (!inp || String(inp.value || '').trim() || (row && row.contains(document.activeElement))) return;
-        _planAddOpen = false;
-        var chip = document.getElementById('plan-popup-new-chip');
-        if (row) row.hidden = true;
-        if (chip) chip.hidden = false;
-    }, 120);
-}
-window._planAddShow = _planAddShow;
 // «Generelt» (bruker 26-11-2026): fast valg øverst i etasjevelgeren — arbeid som ikke hører til
 // én etasje. IKKE i den felles etasjelista (den brukes også av sjekklistene, der hvert hull har en
 // ekte etasje). Utelukker etasjene: Generelt fjerner valgte etasjer, en etasje fjerner Generelt.
@@ -6490,16 +6493,17 @@ function _renderPlanPickerList(displayEl, keepState) {
     // Alle kan legge til en etasje her (bruker 15-11-2026: «montør og admin har tilgang til det
     // samme i selve appen … en montør bør ikke stoppe opp fordi han mangler verdien»).
     // Admin → den faste lista; montør → bare dette skjemaet (se addPlanFromPicker).
-    html += '<button type="button" class="plan-popup-new-chip" id="plan-popup-new-chip"' + (_planAddOpen ? ' hidden' : '') + ' onclick="_planAddShow()">+ ' + escapeHtml(t('plan_new_chip')) + '</button>';
-    html += '<div class="plan-popup-add"' + (_planAddOpen ? '' : ' hidden') + '>' +
+    // Feltet står ALLTID (LEGG TIL-RADEN, 09-12-2026 — bruker: ingenting skal gjemme seg bak en «+»-knapp; før:
+    // «+ Ny»-brikke som viste feltet, og en firkantet «+» i stedet for «Legg til»).
+    html += '<div class="plan-popup-add add-row">' +
         '<input type="text" id="plan-popup-new" class="plan-popup-add-input" placeholder="' +
             escapeHtml(t('settings_plan_placeholder')) + '" autocapitalize="characters" autocomplete="off">' +
-        '<button type="button" class="plan-popup-add-btn" onclick="addPlanFromPicker()">+</button>' +
+        '<button type="button" class="plan-popup-add-btn add-row-btn" onclick="addPlanFromPicker()">' + escapeHtml(t('btn_add')) + '</button>' +
     '</div>';
 
     listEl.innerHTML = html;
-    // Etter «legg til» (listen tegnes på nytt) står feltet åpent med fokus, så man kan skrive neste.
-    if (_planAddOpen && keepState) { var _ni = document.getElementById('plan-popup-new'); if (_ni) _ni.focus(); }
+    // Etter «Legg til» (lista tegnes på nytt) står markøren i feltet igjen, så man kan skrive neste.
+    if (_planAddOpen) { _planAddOpen = false; var _ni = document.getElementById('plan-popup-new'); if (_ni) _ni.focus(); }
 
     // Attach click handlers
     listEl.querySelectorAll('.plan-popup-row').forEach(function(row) {
@@ -6524,7 +6528,6 @@ function _renderPlanPickerList(displayEl, keepState) {
         newInp.addEventListener('keydown', function(e) {
             if (e.key === 'Enter') { e.preventDefault(); addPlanFromPicker(); }
         });
-        newInp.addEventListener('blur', _planAddMaybeClose);
     }
     if (!keepState) _anchorPlanPopupTop();
 }
@@ -8076,10 +8079,10 @@ function openPersonPicker(editIndex) {
     // Annen person (ikke bruker) direkte herfra. Feltet ligger I LISTA, så det også
     // vises når lista er tom. Samme mønster, CSS og Enter-snarvei som etasje-velgeren
     // (addPlanFromPicker). Ingen admin-gate: navnet gjelder bare denne bestillingen.
-    html += '<div class="plan-popup-add">' +
+    html += '<div class="plan-popup-add add-row">' +
         '<input type="text" id="person-popup-new" class="plan-popup-add-input" placeholder="' +
             escapeHtml(t('person_other_ph')) + '" autocapitalize="words" autocomplete="off">' +
-        '<button type="button" class="plan-popup-add-btn" onclick="addPersonFromPicker()">+</button>' +
+        '<button type="button" class="plan-popup-add-btn add-row-btn" onclick="addPersonFromPicker()">' + escapeHtml(t('btn_add')) + '</button>' +
     '</div>';
     listEl.innerHTML = html;
 

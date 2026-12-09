@@ -40,7 +40,7 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   await page.evaluate(() => closeDagTimerModal(false)); await page.waitForTimeout(500);
   // etasje — fra bestillingskortets Etasjer-felt (29-11-2026: ikke lenger i Arbeidstid-vinduet)
   await page.evaluate(() => document.querySelector('#mobile-orders .mobile-order-card .mobile-plan-btn').click()); await page.waitForTimeout(600);
-  await page.locator('#plan-popup-new-chip').click(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#plan-popup', 'Etasjer › Ny etasje'));   // «+ Ny» viser feltet (29-11-2026)
+  await page.locator('#plan-popup-new').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#plan-popup', 'Etasjer › Ny etasje'));   // feltet står alltid (LEGG TIL-RADEN, 09-12-2026)
   await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(500);
   await page.locator('#plan-popup-omrade').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#plan-popup', 'Etasje og område › Område'));
   // Område = flere linjer (29-11-2026): fire linjer med tastaturet oppe — vinduet ruller, OK synlig, ingenting kuttet.

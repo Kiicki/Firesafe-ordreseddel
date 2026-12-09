@@ -51,7 +51,7 @@
     })();
     </script>
     <link rel="preload" href="fonts/roboto-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="styles.css?v=1437">
+    <link rel="stylesheet" href="styles.css?v=1442">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" defer></script>
     <!-- PDF.js: brukes til å vise («Vis») den ekte tekst-PDF-en i appen -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" defer></script>
@@ -755,7 +755,7 @@
                      mansjett rull/fast), enheter for standard, plate for isolasjon. -->
                 <div class="settings-default-label"><span data-i18n="mat_review_type">Type</span>
                     <button type="button" id="mat-review-type-btn" class="settings-material-type-btn mat-review-type-btn" onclick="event.stopPropagation();openMatReviewTypePicker()"></button></div>
-                <label class="settings-default-label" id="mat-review-units-row"><span data-i18n="mat_review_units">Enheter (komma mellom)</span><input type="text" id="mat-review-units" autocapitalize="sentences" placeholder="f.eks. patron, pølse"></label>
+                <div class="settings-default-label" id="mat-review-units-row"><span data-i18n="mat_prod_units">Enheter</span><div id="mat-review-units" class="ue"></div></div>
                 <!-- Platene som rader i vinduet (ikke nedtrekksliste — den åpnet en liste OPPÅ vinduet,
                      bruker 15-11-2026). Feltene for ny plate står alltid under (som på Plater-siden). -->
                 <div class="settings-default-label" id="mat-review-plate-row"><span data-i18n="kappe_prod_plates">Plater (mm)</span>
@@ -1094,10 +1094,10 @@
                     <div class="set-section-title"><span data-i18n="settings_my_numbers">Mine numre</span></div>
                     <div class="set-card">
                         <div id="settings-ranges" class="set-range-list"></div>
-                        <div class="settings-add-row set-add-row">
+                        <div class="settings-add-row set-add-row add-row">
                             <input type="text" id="settings-new-start" inputmode="numeric" data-i18n-placeholder="placeholder_from" placeholder="Fra">
                             <input type="text" id="settings-new-end" inputmode="numeric" data-i18n-placeholder="placeholder_to" placeholder="Til">
-                            <button type="button" class="settings-add-btn" onclick="addSettingsRange()" data-i18n="btn_add">Legg til</button>
+                            <button type="button" class="settings-add-btn add-row-btn" onclick="addSettingsRange()" data-i18n="btn_add">Legg til</button>
                         </div>
                     </div>
                     </div>
@@ -1106,10 +1106,10 @@
                         <div class="set-section-title"><span data-i18n="settings_given_away">Gitt bort</span></div>
                         <div class="set-card">
                             <div id="settings-given-away" class="set-range-list"></div>
-                            <div class="settings-add-row set-add-row">
+                            <div class="settings-add-row set-add-row add-row">
                                 <input type="text" id="settings-give-start" inputmode="numeric" data-i18n-placeholder="placeholder_from" placeholder="Fra">
                                 <input type="text" id="settings-give-end" inputmode="numeric" data-i18n-placeholder="placeholder_to" placeholder="Til">
-                                <button type="button" class="settings-give-btn" onclick="addGivenAwayRange()" data-i18n="settings_give_btn">Gi bort</button>
+                                <button type="button" class="settings-give-btn add-row-btn" onclick="addGivenAwayRange()" data-i18n="settings_give_btn">Gi bort</button>
                             </div>
                         </div>
                         <div class="set-foot" data-i18n="settings_given_away_hint">Numre du har gitt til en kollega. De hoppes over når neste nummer velges.</div>
@@ -2015,9 +2015,9 @@
                 <div class="sj-set-hint" data-i18n="settings_floors_hint">Brukes i ordreseddelen (arbeidstid) og sjekklisten. Sorteres automatisk: U-etasjer, tall, resten.</div>
                 <div class="set-card">
                     <div id="settings-plan-items" class="settings-list-container"></div>
-                    <div class="settings-add-plan-row set-add-row">
+                    <div class="settings-add-plan-row set-add-row add-row">
                         <input type="text" id="settings-new-plan" data-i18n-placeholder="settings_plan_placeholder" placeholder="Ny etasje" autocapitalize="characters" onkeydown="if(event.key==='Enter'){event.preventDefault();addSettingsPlan()}">
-                        <button type="button" class="settings-add-plan-btn" onclick="addSettingsPlan()" data-i18n="btn_add">Legg til</button>
+                        <button type="button" class="settings-add-plan-btn add-row-btn" onclick="addSettingsPlan()" data-i18n="btn_add">Legg til</button>
                     </div>
                 </div>
             </div>
@@ -2034,9 +2034,9 @@
             <div class="spec-popup-body">
                 <div class="set-card">
                     <div id="dims-popup-items" class="settings-list-container"></div>
-                    <div class="settings-add-plan-row set-add-row">
+                    <div class="settings-add-plan-row set-add-row add-row">
                         <input type="text" id="dims-popup-new" inputmode="decimal" data-i18n-placeholder="kappe_settings_new_dimension_placeholder" placeholder="f.eks. 25, 30, 50" oninput="_dimsAddBtnCount(this,this.nextElementSibling)" onkeydown="if(event.key==='Enter'){event.preventDefault();addDimsPopup();}">
-                        <button type="button" class="settings-add-plan-btn" onclick="addDimsPopup()" data-i18n="btn_add">Legg til</button>
+                        <button type="button" class="settings-add-plan-btn add-row-btn" onclick="addDimsPopup()" data-i18n="btn_add">Legg til</button>
                     </div>
                 </div>
             </div>
@@ -2954,9 +2954,9 @@
     </div>
     <script>(function () { try { var n = window._sugBadgeEarly; if (!n) return; var d = document.getElementById('menu-pending-dot'); d.textContent = n; d.hidden = false; } catch (e) {} })();</script>
 
-    <script src="lang.js?v=613"></script>
-    <script src="script.js?v=712"></script>
-    <script src="script-ui.js?v=1693"></script>
+    <script src="lang.js?v=614"></script>
+    <script src="script.js?v=717"></script>
+    <script src="script-ui.js?v=1699"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('service-worker.js');

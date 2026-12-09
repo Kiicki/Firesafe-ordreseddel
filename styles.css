@@ -15422,15 +15422,13 @@ body.servicebil-inntak-mode #picker-overlay.active { top: calc(100px + var(--hdr
 #mat-prod-type-btn { display: block; position: relative; margin-top: 6px; min-height: 40px; font-weight: 500; background: #fff; border: 1px solid var(--field-border, #dedee3); }
 .mat-review-type-btn { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; font-size: 15px; text-align: left; }
 .mat-review-type-btn:disabled { opacity: 0.6; }
-#mat-prod-popup .mp-units { margin-top: 6px; background: var(--inset-bg); border-radius: 10px; overflow: hidden; }
-#mat-prod-popup .mp-unit { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 2px 0 12px; border-bottom: 1px solid #e2e2e7; cursor: pointer; font-size: 15px; font-weight: 400; color: var(--text); }
-#mat-prod-popup .mp-unit:active { background: var(--press-bg); }
-#mat-prod-popup .mp-unit-text { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 10px 0; }
-#mat-prod-popup .mp-unit-del { min-width: 40px; min-height: 40px; }
-#mat-prod-popup .mp-unit-add { display: block; width: 100%; text-align: left; padding: 12px; background: none; border: none; color: #E8501A; font-size: 14px; font-weight: 500; font-family: inherit; cursor: pointer; }
-#mat-prod-popup .mp-unit-add[hidden] { display: none; }
+.ue .mp-units { margin-top: 6px; background: var(--inset-bg); border-radius: 10px; overflow: hidden; }
+.ue .mp-unit { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 2px 0 12px; border-bottom: 1px solid #e2e2e7; cursor: pointer; font-size: 15px; font-weight: 400; color: var(--text); }
+.ue .mp-unit:active { background: var(--press-bg); }
+.ue .mp-unit-text { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 10px 0; }
+.ue .mp-unit-del { min-width: 40px; min-height: 40px; }
 :is(#mat-prod-popup, #variant-popup) .settings-variant-edit-wrap { padding: 8px; border-bottom: 1px solid #e2e2e7; }
-#mat-prod-popup #mat-prod-units-wrap[hidden] { display: none; }
+#mat-prod-popup #mat-prod-units-wrap[hidden], #mat-review-units-row[hidden] { display: none; }
 /* Redigering i vinduet: Enhet | Størrelser i full bredde, OK + ✕ på linja under (ellers ble Størrelser for smal). */
 :is(#mat-prod-popup, #variant-popup) .settings-variant-edit { display: grid; grid-template-columns: 1fr 1.25fr; gap: 8px; }
 :is(#mat-prod-popup, #variant-popup) .settings-variant-edit .sv-enhet, :is(#mat-prod-popup, #variant-popup) .settings-variant-edit .sv-size { width: 100%; min-width: 0; }
@@ -15468,25 +15466,69 @@ html.popup-sheets .mat-type-dropdown .dd-nav::before {
     width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #d1d1d6; pointer-events: none;
 }
 
-/* Variantvinduet: «Ny enhet eller størrelse» alltid synlig (09-12-2026). Etikett som radnavnene over
-   (Patron/Pølse), Enhet | Størrelser | Legg til kant i kant i appens felt-stil (36 px, lys ramme, 6 px hjørner),
-   forklaringen grått under. «Legg til» oransje når Enhet er fylt ut, ellers grå. */
+/* ── ENHET | STØRRELSER — ÉN felles del (09-12-2026, _variantAddBox i script.js): variantvinduet i
+   materialvelgeren + materialvinduet (Admin / «+ Nytt materiale»). Alltid synlig, ingen knapp for å vise den.
+   Etikett som radnavnene (15/600), Enhet | Størrelser | knapp = den felles LEGG TIL-RADEN (blokken under),
+   forklaringen grått under («Avbryt» til høyre når en enhet som finnes endres). Knappen oransje
+   når Enhet er fylt ut, ellers grå. */
+.variant-add-label { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+.variant-add-row > .va-enhet { flex-grow: 0.8 !important; }
+.variant-add-foot { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; }
+.variant-add-hint { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.4; color: var(--text-2, #8e8e93); }
+.va-cancel { flex-shrink: 0; margin: -6px -4px 0 0; min-height: 32px; padding: 0 6px; background: none; border: none; color: var(--text-2, #8e8e93); font: inherit; font-size: 14px; cursor: pointer; }
 #variant-popup .variant-add { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--divider, #e5e5ea); }
-#variant-popup .variant-add-label { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
-#variant-popup .variant-add-row { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) auto; gap: 6px; }
-#variant-popup .variant-add-row input {
-    width: 100%; min-width: 0; height: var(--control-h, 36px); box-sizing: border-box;
-    padding: 0 10px; font-size: 16px; font-family: inherit; color: var(--text);
-    background: #fff; border: 1px solid var(--field-border, #dcdce1); border-radius: var(--control-radius, 6px);
-}
-#variant-popup .variant-add-row input:focus { outline: none; border-color: #E8501A; }
-#variant-popup .va-add {
-    height: var(--control-h, 36px); padding: 0 12px; white-space: nowrap;
-    font-size: 14px; font-weight: 500; font-family: inherit; color: #fff; background: #E8501A;
-    border: none; border-radius: var(--control-radius, 6px); cursor: pointer;
-}
-#variant-popup .va-add:disabled { background: #e9e9ee; color: #a3a3a8; cursor: default; }
-#variant-popup .variant-add-hint { margin-top: 6px; font-size: 12.5px; line-height: 1.4; color: var(--text-2, #8e8e93); }
+.ue .ue-add { margin-top: 8px; }
+/* Endre en enhet som finnes: feltene i den grå enhetslista, på plassen til raden. */
+.ue .mp-unit-edit { padding: 10px; border-bottom: 1px solid #e2e2e7; }
 /* Nettopp lagt til i variantvinduet: kort oransje glød så man ser hvor de havnet (vinduet blir stående). */
 @keyframes variantNew { 0% { box-shadow: 0 0 0 3px rgba(232,80,26,0.45); } 100% { box-shadow: 0 0 0 0 rgba(232,80,26,0); } }
 #variant-popup .is-new { animation: variantNew 1.4s ease-out; }
+
+/* ═══ LEGG TIL-RADEN — ÉN STANDARD OVERALT (09-12-2026) ═══
+   Bruker: «hvorfor var ikke materiale picker og materiale picker i instillinger like? … har jeg ikke snakket om
+   konsistent nok ganger?» → «gå igjennom alt og fiks det». Før fantes fire utgaver av «felt + Legg til» (36/38/40 px,
+   hjørner 6/8/9, skrift 14/15/16, knapp «+» eller «Legg til», felt skjult bak «+ Ny»). Nå ÉN:
+   - feltet står ALLTID (aldri bak en «+»-knapp); felt og «Legg til» kant i kant, 40 px, hjørner 8, felt 16 px (iOS-zoom),
+     knapp 14/500 oransje — GRÅ til noe er skrevet (styres av CSS, :placeholder-shown — alle feltene har plassholder);
+   - SIDE (grå): raden er nederste rad i det hvite kortet; VINDU (hvitt): lista står i en grå boks og raden rett under
+     (flate-veksling, CLAUDE.md 4c) — se blokken under.
+   Brukes av: Mine numre / Gitt bort, Uten innlogging, Etasjer, Tykkelser / Plater (mm), Sjekkliste-valglister, plater og
+   dimensjoner i produktvinduene, enheter (materialvinduet, velgerens variantvindu, Godkjenn materiale), etasjevelgeren
+   og montørvelgeren. NY rad → klassene .add-row + .add-row-btn (og en plassholder i feltet). */
+.add-row { display: flex !important; align-items: flex-end !important; gap: 8px !important; flex-wrap: nowrap !important; }
+.add-row > input, .add-row > textarea {
+    flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; margin: 0 !important;
+    font-size: 16px !important; font-family: inherit; color: var(--text, #1c1c1e); background: #fff !important;
+    border: 1px solid var(--field-border, #dcdce1) !important; border-radius: 8px !important; box-sizing: border-box !important; outline: none;
+}
+.add-row > input { height: 40px !important; min-height: 0 !important; padding: 0 10px !important; }
+.add-row > textarea { min-height: 40px !important; padding: 9px 12px !important; line-height: 20px !important; }
+.add-row > input:focus, .add-row > textarea:focus { border-color: #E8501A !important; }
+.add-row > .settings-plate-x { flex: 0 0 auto; align-self: center; color: var(--text-2, #8e8e93); }
+.add-row .add-row-btn {
+    flex: 0 0 auto !important; align-self: flex-end !important; width: auto !important; min-width: 0 !important;
+    height: 40px !important; min-height: 0 !important; margin: 0 !important; padding: 0 12px !important;
+    border: none !important; border-radius: 8px !important; background: #E8501A !important; color: #fff !important;
+    font-size: 14px !important; font-weight: 500 !important; font-family: inherit; white-space: nowrap; cursor: pointer;
+}
+.add-row .add-row-btn:active { opacity: 0.85; }
+.add-row:not(:has(:is(input, textarea):not(:placeholder-shown))) .add-row-btn,
+.variant-add-row:has(.va-enhet:placeholder-shown) .add-row-btn { background: #e9e9ee !important; color: #a3a3a8 !important; }   /* Enhet | Størrelser: Enhet må fylles ut */
+.variant-add-row > .va-size { min-width: 100px !important; }   /* «Størrelser» får alltid plass (320 px) */
+/* SIDE: nederste rad i kortet, strek over når lista over har noe. */
+.set-card > .add-row { padding: 10px 12px !important; margin: 0 !important; border: none; background: transparent; }
+/* VINDU: lista i grå boks (rader 44 px, strek mellom), raden rett under boksen. Bare kort som HAR en legg-til-rad. */
+:is(.spec-popup-sheet, .template-editor-content, .confirm-modal-content, .fakturaadresse-popup-sheet) .set-card:has(> .add-row) {
+    background: transparent !important; box-shadow: none !important; border-radius: 0 !important; overflow: visible !important;
+}
+:is(.spec-popup-sheet, .template-editor-content, .confirm-modal-content, .fakturaadresse-popup-sheet) .set-card:has(> .add-row) > .settings-list-container:not(:empty) {
+    background: var(--inset-bg, #f2f2f5); border-radius: 10px; overflow: hidden;
+}
+:is(.spec-popup-sheet, .template-editor-content, .confirm-modal-content, .fakturaadresse-popup-sheet) .set-card:has(> .add-row) .settings-list-item {
+    min-height: 44px; padding: 0 2px 0 12px; font-size: 15px; background: transparent; border-bottom: 1px solid #e2e2e7; box-sizing: border-box;
+}
+:is(.spec-popup-sheet, .template-editor-content, .confirm-modal-content, .fakturaadresse-popup-sheet) .set-card:has(> .add-row) .settings-list-item:last-child { border-bottom: 0; }
+:is(.spec-popup-sheet, .template-editor-content, .confirm-modal-content, .fakturaadresse-popup-sheet) .set-card > .add-row { padding: 0 !important; margin-top: 8px !important; border-top: 0 !important; }
+:is(.spec-popup-sheet, .template-editor-content, .confirm-modal-content, .fakturaadresse-popup-sheet) .set-card > .settings-list-container:empty + .add-row { margin-top: 0 !important; }
+/* Etasjevelger / montørvelger: raden under valgene. */
+#plan-popup .plan-popup-add, #person-popup .plan-popup-add { margin-top: 8px; }
