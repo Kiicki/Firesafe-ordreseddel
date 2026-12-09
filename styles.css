@@ -121,7 +121,12 @@ body.keyboard-open {
 }
 
 /* Toolbar - fixed at bottom, always visible over everything */
-.toolbar {
+/* ÉN BUNNLINJE-STIL I HELE APPEN (09-12-2026, bruker: «dette er ikke slik footer i hjem er» → «sørge for at header
+   er konsistent på alle sider, og gjør det samme med footer»): verktøylinja, knapperaden nederst i «Vis»
+   (.preview-actions) og merke-linjene når man velger flere (.bulk-action-bar: skjemalistene + Dokumenter) har samme
+   flate, strek, skygge og høyde, og knappene er like (ikon 22 px over tekst 11/600, ingen boks). Før: hvite knapper
+   med ramme på en egen stripe i «Vis» og merke-linjene. Ny bunnlinje → legg den til i disse to reglene. */
+.toolbar, .preview-actions, .bulk-action-bar {
     display: flex;
     flex-wrap: nowrap;
     gap: 8px;
@@ -129,8 +134,10 @@ body.keyboard-open {
     padding-bottom: max(8px, env(safe-area-inset-bottom));
     background: #f8f9fa;
     border-top: 2px solid #E8501A;
-    width: 100%;
     box-shadow: 0 -4px 16px rgba(0,0,0,0.10);
+}
+.toolbar {
+    width: 100%;
     position: fixed;
     bottom: 0;
     left: 0;
@@ -191,7 +198,7 @@ body:has(#template-editor-overlay.active) .toolbar button {
     pointer-events: none;
 }
 
-.toolbar button {
+.toolbar button, .preview-actions .form-action-btn, .bulk-action-bar .bulk-buttons > button {
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -210,19 +217,25 @@ body:has(#template-editor-overlay.active) .toolbar button {
     text-align: center;
 }
 
-.toolbar button svg {
+.toolbar button svg, .preview-actions .form-action-btn svg, .bulk-action-bar .bulk-buttons > button svg {
     flex-shrink: 0;
 }
+/* Knappene i «Vis» = samme som verktøylinjas: ikon (22 px) over tekst, ingen boks. Neste steg (Ferdig / Merk sendt)
+   beholder oransje tekst, som i skjemaet. */
+.preview-actions .form-action-btn { min-width: 0; height: auto; white-space: normal; }
+.preview-actions .form-action-btn svg { width: 22px; height: 22px; }
+.preview-actions :is(.btn-form-ferdig, .btn-form-sent) { color: #E8501A; }
 
 /* Hover kun for enheter med mus (ikke touch) */
 @media (hover: hover) {
-    .toolbar button:hover {
+    .toolbar button:hover, .preview-actions .form-action-btn:hover, .bulk-action-bar .bulk-buttons > button:hover:not(:disabled) {
         color: #E8501A;
     }
 }
 
-.toolbar button:active {
+.toolbar button:active, .preview-actions .form-action-btn:active, .bulk-action-bar .bulk-buttons > button:active {
     color: #E8501A;
+    background: transparent;
 }
 
 .toolbar button:disabled {
@@ -1359,8 +1372,13 @@ body.servicebil-inntak-mode #picker-overlay .picker-overlay-cancel,
 body.servicebil-inntak-mode #picker-overlay .picker-overlay-done {
     display: none;
 }
+/* Inne i Servicebil (Inntak) er velgeren en DEL av siden under Servicebil-headeren — da er «Materialer» en
+   seksjonstittel (.set-section-title-stil), ikke en header nr. 2 (09-12-2026). */
 body.servicebil-inntak-mode #picker-overlay .picker-overlay-header {
-    justify-content: center;
+    height: auto; padding: 12px 16px 7px; background: transparent;
+}
+body.servicebil-inntak-mode #picker-overlay .picker-overlay-title {
+    font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-2, #8a8a90);
 }
 
 /* Bil (Vehicle Inventory) view */
@@ -4116,46 +4134,9 @@ div.tw-row { cursor: default; }
     }
 }
 
-.picker-overlay-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 12px;
-    border-bottom: 1px solid #ddd;
-    background: #f8f9fa;
-    flex-shrink: 0;
-}
-
-.picker-overlay-title {
-    font-weight: 600;
-    color: #333;
-    font-size: 13px;
-}
-
-.picker-overlay-cancel {
-    background: none;
-    border: none;
-    color: #999;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    padding: 6px 8px;
-}
-
-.picker-overlay-done {
-    background: #E8501A;
-    color: white;
-    border: none;
-    padding: 6px 16px;
-    border-radius: 6px;
-    font-weight: 600;
-    font-size: 13px;
-    cursor: pointer;
-}
-
-.picker-overlay-done:active {
-    background: #C94615;
-}
+/* Materialvelgerens header = standardheaderen (.modal-header + .header-back-btn + .header-save-btn), 09-12-2026. */
+.picker-overlay-header { background: var(--page-bg); color: var(--text); }
+.picker-overlay-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .picker-overlay-search {
     padding: 10px 12px;
@@ -8660,15 +8641,8 @@ body.stopwatch-running .toolbar .btn-calc::after {
     right: 0;
     bottom: 0;
     z-index: 200;
-    background: #f8f9fa;
-    border-top: 2px solid #E8501A;
-    padding: 8px 10px;
-    padding-bottom: max(8px, env(safe-area-inset-bottom));
     display: none;
-    align-items: center;
-    gap: 6px;
-    min-height: 58px;
-    box-shadow: 0 -4px 16px rgba(0,0,0,0.10);
+    align-items: center;   /* flate, strek, skygge, luft: = .toolbar (øverst i fila) */
 }
 body.bulk-select-active .bulk-action-bar {
     display: flex;
@@ -8688,64 +8662,16 @@ body.bulk-select-active .toolbar {
 .bulk-buttons {
     margin-left: auto;
     display: flex;
-    align-items: center;
-    gap: 6px;
+    align-items: stretch;
+    gap: 8px;
 }
-/* Felles knappe-grunnform: rolig, jevn, profesjonell. Kompakt så alt (telling +
-   Velg alle + Merk som + Eksporter) får plass i én rad også på smale telefoner. */
-.bulk-buttons button {
-    min-height: 36px;
-    padding: 7px 10px;
-    border-radius: 8px;
-    border: 1px solid #d7d7dd;
-    font-weight: 600;
-    font-size: 13px;
-    background: #fff;
-    color: #3a3a40;
-    cursor: pointer;
-    white-space: nowrap;
-}
-.bulk-buttons button:active {
-    background: #f2f2f4;
-}
-/* Fast bredde så «Velg alle» og «Fjern alle» (ulik lengde) ikke endrer
-   knappens bredde → resten av knappene står stille når man veksler. */
-.bulk-select-all {
-    min-width: 86px;
-    text-align: center;
-}
-/* «Merk som»-knappen: nøytral + liten caret som hint om at den åpner en meny. */
-.bulk-mark-trigger::after {
-    content: '▾';
-    margin-left: 4px;
-    color: #9a9aa0;
-    font-size: 11px;
-}
-/* Eksporter = eneste primær-handling (fylt oransje). Ikon-knapp (kompakt) så hele
-   baren får plass i én rad. */
-/* Last ned ⤓ + Del ⤴ hver for seg (29-11-2026). Del = primær (fylt oransje), Last ned = oransje kant. */
-#bulk-share-btn {
-    background: #E8501A;
-    border-color: #E8501A;
-    color: #fff;
-}
-#bulk-share-btn:active {
-    background: #cf4716;
-}
-#bulk-download-btn {
-    border-color: #E8501A;
-    color: #E8501A;
-}
-.bulk-export-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 7px 11px;
-}
-.bulk-buttons button:disabled {
-    opacity: 0.45;
-    cursor: default;
-}
+/* Knappene = verktøylinjas (regelen .toolbar button øverst i fila). Hovedhandlingen (Del) oransje, Slett rød;
+   ikke tilgjengelig = svak (som .toolbar button:disabled). «Velg alle» ↔ «Fjern alle» bytter bare teksten. */
+.bulk-action-bar .bulk-buttons > button { min-width: 0; min-height: 0; white-space: nowrap; padding-left: 0; padding-right: 0; }   /* én linje, også ved 320 px («Merk som»), som verktøylinja */
+.bulk-action-bar .bulk-buttons > button svg { width: 22px; height: 22px; }
+.bulk-action-bar .bulk-buttons > button:disabled { opacity: 0.35; cursor: default; }
+#bulk-share-btn, #docs-bulk-share { color: #E8501A; }
+
 /* «Merk som»-meny (i action-popup): nøytrale rader med fargeprikk = status. */
 .bulk-status-menu {
     display: flex;
@@ -14290,7 +14216,6 @@ body.docs-select-active .toolbar { display: none !important; }
 .doc-selected .doc-sel-check::after { content: ''; width: 6px; height: 11px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
 .doc-row.doc-selected, .doc-tile.doc-selected { background: #fff7f3; }
 .doc-tile.doc-selected { box-shadow: 0 0 0 2px #E8501A, var(--card-shadow); }
-.docs-bulk-ico { width: 40px; padding: 0 !important; display: flex; align-items: center; justify-content: center; }
 .docs-bulk-del { color: #c0392b !important; }
 /* Fremdrift ved opplasting */
 .docs-progress { margin-top: 12px; padding: 12px 14px; }
@@ -14585,9 +14510,7 @@ body.bulk-select-active #saved-new-btn, .header-add-btn--held { visibility: hidd
 }
 #saved-modal.select-mode #saved-list .saved-item.selected, #saved-modal.select-mode #service-list .saved-item.selected,
 #saved-modal.select-mode #kappe-list .saved-item.selected, #saved-modal.select-mode #kvittering-list .saved-item.selected, #saved-modal.select-mode #bil-history-list .bil-card-uttak.selected { background: #fff7f3; }
-/* Hovedhandlingen i merke-linja er oransje begge steder (Eksporter / Del). */
-#docs-bulk-share { background: #E8501A; border-color: #E8501A; color: #fff; }
-#docs-bulk-share:active { background: #cf4716; }
+/* Hovedhandlingen i merke-linja (Del) er oransje begge steder — oransje TEKST og ikon som verktøylinja (ÉN BUNNLINJE-STIL). */
 
 /* Tom liste: sentrert grå tekst overalt. */
 .no-saved, .sj-empty, #docs-list .docs-empty { text-align: center; color: var(--text-2); font-size: 14px; padding: 28px 16px; margin: 0; }
@@ -14982,13 +14905,8 @@ html.popup-sheets :is(#action-popup, #profile-info-modal) > .confirm-modal-conte
     .form-action-btn svg { flex-shrink: 0; }
 }
 @media (max-width: 345px) {
-    .bulk-action-bar { padding-left: 8px; padding-right: 8px; gap: 4px; }
     .bulk-count { min-width: 0; }
     .bulk-buttons { gap: 4px; }
-    .bulk-buttons button { padding: 7px 7px; }
-    .bulk-select-all { min-width: 0; }
-    .bulk-export-icon { padding: 7px 8px; }
-    .bulk-mark-trigger::after { margin-left: 2px; }
 }
 
 /* Merke-linja: telleren står i tittelen («2 valgt») — plass til Vis + Last ned + Del (29-11-2026). */
@@ -15234,12 +15152,9 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .mobile-field .signature-preview img[style*="block"] ~ .signature-placeholder { display: none; }
 /* Knapperad nederst i «Vis» (Last ned · Del · Merk sendt) — samme .form-actions/.form-action-btn som nederst
    i skjemaet, på en lys stripe under dokumentet. Bredde som headeren (800 px på PC). */
-.preview-actions {
-    flex-shrink: 0; background: var(--page-bg); box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.08);
-    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
-}
+.preview-actions { flex-shrink: 0; display: block; position: relative; z-index: 1; }   /* flate/knapper: = .toolbar (øverst i fila) */
 .preview-actions[hidden] { display: none; }
-.preview-actions .form-actions { padding: 0; max-width: 800px; margin: 0 auto; }
+.preview-actions .form-actions { padding: 0; max-width: 800px; margin: 0 auto; gap: 8px; }
 
 
 /* ═══ STATUS: LAGRET → FERDIG → SENDT (06-12-2026) ═══

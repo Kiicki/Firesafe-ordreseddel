@@ -9865,7 +9865,7 @@ function updateSelectionUI() {
         var allSelected = idxList.length > 0 && idxList.every(function(idx) {
             return _selectedSet.has(parseInt(idx, 10));
         });
-        selectAllBtn.textContent = allSelected ? t('btn_deselect_all') : t('btn_select_all');
+        (selectAllBtn.querySelector('.bulk-lbl') || selectAllBtn).textContent = allSelected ? t('btn_deselect_all') : t('btn_select_all');
         selectAllBtn.disabled = idxList.length === 0;
     }
 }
@@ -33981,7 +33981,7 @@ function _docsSelBar() {
     var c = document.getElementById('docs-bulk-count'); if (c) c.textContent = n + ' ' + t('bulk_count_suffix');
     var ttl = document.getElementById('docs-title'); if (ttl && _docsSel) ttl.textContent = n ? (n + ' ' + t('bulk_count_suffix')) : t('docs_select_title');   // som Skjemaer
     var items = _docsSelItems(), all = items.length && items.every(function (d) { return _docsSel && _docsSel[d.id]; });
-    var a = document.getElementById('docs-bulk-all'); if (a) a.textContent = t(all ? 'btn_deselect_all' : 'btn_select_all');
+    var a = document.getElementById('docs-bulk-all'); if (a) (a.querySelector('.bulk-lbl') || a).textContent = t(all ? 'btn_deselect_all' : 'btn_select_all');
     var set = function (id, show, on) { var b = document.getElementById(id); if (!b) return; b.style.display = show ? '' : 'none'; b.disabled = !on; };
     set('docs-bulk-share', true, files.length > 0);
     set('docs-bulk-offline', true, files.length > 0);
