@@ -5872,6 +5872,8 @@ body.settings-subpage-open #settings-header .modal-close-btn {
    basisregelen reserverer til den absolutt-plasserte pilen, og pilen ville lagt
    seg oppå etiketten. Samme grunn i .settings-add-material-row lenger ned. */
 #settings-new-material-type-btn,
+#picker-new-material-type-btn,
+#mat-prod-type-btn,
 #settings-new-kappe-type-btn,
 #settings-new-kappe-group-btn {
     width: 100%;
@@ -13547,8 +13549,6 @@ html:not(.is-super):not(.dev-mode) .super-only { display: none !important; }
 /* Produktnavn i kappe-produktvelgeren kuttes aldri («Rockwool …») — går heller over to linjer. */
 .kappe-picker-brands .kappe-product-picker-row .kappe-product-picker-name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 /* Godkjenn materiale: typevelger i full bredde (som et felt), skjulte felt-rader. */
-.mat-review-type-btn { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; font-size: 15px; text-align: left; }
-.mat-review-type-btn:disabled { opacity: 0.6; }
 #mat-review-plate-row[hidden], #ppl-review-similar[hidden] { display: none !important; }
 .ppl-review-seg { margin: 4px 0 2px; }
 /* Toppforankring (popup-konvensjonen) gjelder også .confirm-modal-vinduer (godkjenning). */
@@ -14640,6 +14640,8 @@ body.bulk-select-active #saved-new-btn, .header-add-btn--held { visibility: hidd
     .picker-overlay.popup-behind-page { background: transparent !important; }
 }
 .popup-under > * { visibility: hidden !important; }
+/* Vindu bak en nedtrekksliste på telefon: innholdet skjules, den mørke bakgrunnen blir (lista har da ingen egen). */
+.popup-under-dd > * { visibility: hidden !important; }
 
 /* «Generelt» øverst i etasjevelgeren, skilt fra etasjene. */
 /* Etasjevelgeren i appens valgknapp-stil (bruker 26-11-2026: «dette ser amatørmessig ut» — tykke
@@ -14845,17 +14847,15 @@ html.popup-sheets :is(#action-popup, #profile-info-modal) > .confirm-modal-conte
 /* Lister som ellers ville krympet til nesten ingenting når alt står igjen: minst ~4 rader. */
 .popup-kbd .kappe-picker-split { flex: none; height: 228px; }   /* fin høyde settes av _popupKbdSync ([data-kbd-fill]) */
 
-/* Materialvelgeren: «+ Nytt materiale» = SISTE RAD I LISTA (rulleinnhold), festet nederst (sticky) når lista
-   er lengre enn skjermen, så den alltid synes når tastaturet er lukket; mens man skriver er den vanlig siste rad (29-11-2026). */
+/* Materialvelgeren: «+ Nytt materiale» = SISTE RAD I LISTA og ruller med den (09-12-2026, bruker: «vi kan droppe å ha
+   den fixed på bunn» — som «+ Nytt materiale» i Admin › Materialer). Før: festet nederst (sticky) når tastaturet var lukket. */
 #picker-overlay-list { display: flex; flex-direction: column; }
 #picker-overlay-list > * { flex-shrink: 0; }
 #picker-overlay-list { padding-bottom: 0; }
 /* Kort liste: rett under siste rad (ingen gap — 06-12-2026, bruker: «stort gap mellom nytt materiale og siste
    produkt» da den ble skjøvet helt ned med margin-top:auto). Lang liste: sticky = står synlig nederst mens man ruller. */
-#picker-overlay-list > #picker-overlay-foot { position: sticky; bottom: 0; z-index: 2; }
-body:is(.keyboard-open, .keyboard-focus) #picker-overlay-list > #picker-overlay-foot { position: static; margin-top: 8px; }
 /* Hvit som lista: står den rett under siste rad (kort liste), ser den ut som en siste rad — ikke et grått bånd
-   midt på siden. Festet nederst over rulleinnhold skiller streken over den fra radene. */
+   midt på siden. Streken over skiller den fra radene. */
 .picker-overlay-foot { flex-shrink: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--divider, #e5e5ea); }
 .picker-newmat-btn { width: 100%; min-height: 44px; }
 .picker-newmat-suggest { display: block; width: calc(100% - 32px); margin: 12px 16px 0; padding: 12px 14px; border: 1px solid #E8501A; border-radius: 10px; background: #fff3ee; color: #E8501A; font: inherit; font-size: 15px; font-weight: 500; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
@@ -15104,7 +15104,7 @@ body.preview-active .bulk-action-bar { display: none !important; }
 /* Tykkelser / Plater i Isolasjon-fanen: forhåndsvisningen brytes i stedet for «…» (CLAUDE.md 8c). */
 #kappe-dims-row-iso .sj-set-prev, #kappe-plates-row-iso .sj-set-prev { white-space: normal; overflow: visible; text-overflow: clip; }
 .mat-adm-list .fast-type-head .adm-sub { white-space: normal; overflow-wrap: anywhere; }
-.fast-type-add-type { display: block; width: 100%; min-height: 44px; margin-top: 12px; font-size: 14px; }
+.list-add-btn, .fast-type-add-type { display: block; width: 100%; min-height: 44px; margin-top: 12px; font-size: 14px; }
 .mat-adm-list .adm-user { padding: 9px 4px 9px 14px; min-height: 48px; }
 .mat-adm-list .adm-user .adm-name { color: #1a1a1a; }
 .mat-adm-list .adm-sub { color: #8a8a90; }
@@ -15364,3 +15364,129 @@ body.servicebil-inntak-mode #picker-overlay.active { top: calc(100px + var(--hdr
    (som ellers har 22 px marg over seg). Luften mellom banneret og «SKJEMAER» (22 px) ligger nå under banneret. */
 #template-modal .modal-body > .home-inbox { margin: 0 0 22px; }
 #template-modal .modal-body > div.home-forms:first-of-type > .mobile-section-title:first-child { margin-top: 0; }
+
+/* ── VARIANT = ENHET + STØRRELSE (09-12-2026) ─────────────────────────────────
+   Admin › Materialer: «Patron · 300 ml» (størrelsen grå). Redigering: Enhet + smalere
+   Størrelse-felt på én linje. Variantvinduet i materialvelgeren viser størrelsen grå. */
+.settings-material-unit-size, .variant-popup-btn .variant-size { color: var(--text-2); }
+.settings-variant-edit .sv-size { flex: 0 0 92px; }
+.settings-variant-edit-wrap { border-top: 1px solid #f0f0f0; padding-bottom: 8px; }
+.settings-variant-edit-wrap .settings-material-unit-edit { border-top: none; }
+.settings-variant-hint { padding: 0 12px 0 16px; font-size: 12px; line-height: 1.35; color: var(--text-2); }
+.settings-variant-edit .sv-size { flex: 1 1 0; }
+.settings-variant-edit .sv-enhet { flex: 1 1 0; }
+
+/* Variantvinduet: én rad pr. enhet, størrelsene som knapper (09-12-2026). Navnekolonnen er like bred for
+   alle radene (grid), knappene brytes til neste linje når de ikke får plass. Hvit flate → grå knapper
+   (flate-veksling); valgt = lys oransje + oransje kant. */
+#variant-popup .variant-grid { display: grid; grid-template-columns: fit-content(42%) 1fr; column-gap: 0; }   /* luft = padding på navnet, så skillestreken går hel */
+#variant-popup .variant-row-name { padding: 10px 12px 10px 0; font-size: 15px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; line-height: 1.3; padding-top: 16px; }
+#variant-popup .variant-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; }
+#variant-popup .variant-grid > :nth-child(n+3) { border-top: 1px solid var(--divider); }
+#variant-popup .variant-chip {
+    height: var(--control-h, 36px); padding: 0 14px; border: 1px solid transparent; border-radius: var(--control-radius, 6px);
+    background: var(--inset-bg, #f2f2f5); color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; white-space: nowrap;
+}
+#variant-popup .variant-chip:active { background: var(--press-bg, #e5e5ea); }
+#variant-popup .variant-wide { grid-column: 1 / -1; margin: 8px 0; }
+#variant-popup .variant-chip.is-sel, #variant-popup .variant-popup-btn.is-sel { background: #fef0eb; border-color: #E8501A; color: #E8501A; font-weight: 500; }
+/* Ingen stjerne i Admin lenger (standard = personlig, settes i materialvelgeren). */
+.settings-material-unit-text--nostar { padding: 4px 0; }
+/* Variantvinduet: «Husk valget som min standard» under størrelsene + ★ på min standard. */
+#variant-popup .variant-remember { margin-top: 6px; border-top: 1px solid var(--divider); }
+#variant-popup .variant-remember .pick-row { padding-left: 0; padding-right: 0; }
+#variant-popup .variant-mine { color: #E8501A; }
+
+/* ── PIL VED SIDEN AV SØPPELKASSE: egne, like store trykkflater (09-12-2026, bruker: «ofte når jeg trykker
+   på pil ned så får jeg opp slett»). Chrome på telefon flytter et unøyaktig fingertrykk til nærmeste
+   trykkbare element; pila var bare en del av raden (raden åpner/lukker), søppelkassa en egen knapp, så
+   trykket ble «trukket» til søppelkassa. Pila har derfor egen klikk-lytter (onclick="void 0" — klikket
+   går videre til raden som før) og samme størrelse som søppelkassa, med luft imellom. Gjelder skjemakort
+   (ordreseddel, servicebil, kappe-/isolasjonsgrupper), Timebok-prosjekt og Admin › Materialer.
+   Ny pil ved en søppelkasse → klassen chev-tap + onclick="void 0". */
+.chev-tap { flex-shrink: 0; min-width: 36px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+.mobile-order-arrow.chev-tap { width: 36px; }
+.settings-material-expand.chev-tap { padding: 0; }
+/* (margin-left på søppelkassa røres ikke — den er «auto» i skjemakortene; luften kommer fra pila.) */
+.chev-tap { margin-right: 4px; }
+.mobile-order-header-delete, .timebok-pb-remove, #settings-page-materials .settings-material-header .settings-delete-btn {
+    min-width: 36px; min-height: 40px; justify-content: center;
+}
+.timebok-pb-remove { display: inline-flex; align-items: center; }
+/* «Nytt materiale»: Navn, Type, så Enhet + Størrelser på samme linje (bare Standard). */
+.settings-add-unit-row .settings-add-unit-fields { flex: 1 1 0; }
+
+/* ── Admin › Materialer: vinduet for ett materiale (#mat-prod-popup, 09-12-2026). Enhetene i et grått innfelt
+   felt (hvit flate → grått), én rad pr. enhet «Patron · 300 ml, 600 ml» (trykk = endre), rød × = fjern linja. ── */
+#mat-prod-type-btn { display: block; position: relative; margin-top: 6px; min-height: 40px; font-weight: 500; background: #fff; border: 1px solid var(--field-border, #dedee3); }
+.mat-review-type-btn { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; font-size: 15px; text-align: left; }
+.mat-review-type-btn:disabled { opacity: 0.6; }
+#mat-prod-popup .mp-units { margin-top: 6px; background: var(--inset-bg); border-radius: 10px; overflow: hidden; }
+#mat-prod-popup .mp-unit { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 2px 0 12px; border-bottom: 1px solid #e2e2e7; cursor: pointer; font-size: 15px; font-weight: 400; color: var(--text); }
+#mat-prod-popup .mp-unit:active { background: var(--press-bg); }
+#mat-prod-popup .mp-unit-text { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 10px 0; }
+#mat-prod-popup .mp-unit-del { min-width: 40px; min-height: 40px; }
+#mat-prod-popup .mp-unit-add { display: block; width: 100%; text-align: left; padding: 12px; background: none; border: none; color: #E8501A; font-size: 14px; font-weight: 500; font-family: inherit; cursor: pointer; }
+#mat-prod-popup .mp-unit-add[hidden] { display: none; }
+:is(#mat-prod-popup, #variant-popup) .settings-variant-edit-wrap { padding: 8px; border-bottom: 1px solid #e2e2e7; }
+#mat-prod-popup #mat-prod-units-wrap[hidden] { display: none; }
+/* Redigering i vinduet: Enhet | Størrelser i full bredde, OK + ✕ på linja under (ellers ble Størrelser for smal). */
+:is(#mat-prod-popup, #variant-popup) .settings-variant-edit { display: grid; grid-template-columns: 1fr 1.25fr; gap: 8px; }
+:is(#mat-prod-popup, #variant-popup) .settings-variant-edit .sv-enhet, :is(#mat-prod-popup, #variant-popup) .settings-variant-edit .sv-size { width: 100%; min-width: 0; }
+:is(#mat-prod-popup, #variant-popup) .settings-variant-edit .settings-unit-save { width: 100%; margin: 0; }
+:is(#mat-prod-popup, #variant-popup) .settings-material-unit-edit { padding: 0; margin: 0; border: 0; background: none; }
+
+/* ── NEDTREKKSLISTE FRA ET VINDU = ETT STEG INN (09-12-2026, _ddNav i script-ui.js) ──
+   «‹ <vinduets navn>» oransje øverst (som tilbake-pila i headerne), listens tittel under — 17/600,
+   venstrejustert som tittelen i vinduene — og skillestrek. Alltid to linjer; tekst brytes, kuttes aldri. */
+.dd-nav {
+    display: flex; flex-direction: column; align-items: flex-start;
+    padding: 0 16px 10px 4px;
+    border-bottom: 1px solid var(--divider, #e5e5ea);
+    flex-shrink: 0;
+}
+.dd-nav-back {
+    display: inline-flex; align-items: center; gap: 2px;
+    max-width: 100%; min-height: 40px;
+    padding: 0 8px 0 4px;
+    background: none; border: none; cursor: pointer; text-align: left;
+    color: #E8501A; font: inherit; font-size: 16px; font-weight: 500;
+}
+.dd-nav-back svg { flex-shrink: 0; }
+.dd-nav-back:active { opacity: 0.6; }
+.dd-nav-title { padding-left: 12px; font-size: 17px; font-weight: 600; color: var(--text, #1c1c1e); }
+/* Typelistene (ikke <select>-arkene, som har egen rulleliste) ruller når de er høyere enn plassen (320×568 med
+   7 typer + toppen) — før var de overflow:hidden og nederste rad ble kuttet. Toppen står fast mens man ruller. */
+.mat-type-dropdown:not(.select-sheet) { max-height: calc(100% - 32px); overflow-y: auto; overscroll-behavior: contain; }
+.mat-type-dropdown .dd-nav { position: sticky; top: 0; z-index: 3; background: #fff; }
+html.popup-sheets .mat-type-dropdown .dd-nav { top: -12px; padding-top: 12px; margin-top: -12px; }
+/* Håndtaket følger den faste toppen (ellers ruller det bort med lista). */
+html.popup-sheets .mat-type-dropdown.dd-has-nav::before { display: none; }
+html.popup-sheets .mat-type-dropdown .dd-nav::before {
+    content: ''; position: absolute; top: 7px; left: 50%;
+    width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #d1d1d6; pointer-events: none;
+}
+
+/* Variantvinduet: «Ny enhet eller størrelse» alltid synlig (09-12-2026). Etikett som radnavnene over
+   (Patron/Pølse), Enhet | Størrelser | Legg til kant i kant i appens felt-stil (36 px, lys ramme, 6 px hjørner),
+   forklaringen grått under. «Legg til» oransje når Enhet er fylt ut, ellers grå. */
+#variant-popup .variant-add { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--divider, #e5e5ea); }
+#variant-popup .variant-add-label { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+#variant-popup .variant-add-row { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) auto; gap: 6px; }
+#variant-popup .variant-add-row input {
+    width: 100%; min-width: 0; height: var(--control-h, 36px); box-sizing: border-box;
+    padding: 0 10px; font-size: 16px; font-family: inherit; color: var(--text);
+    background: #fff; border: 1px solid var(--field-border, #dcdce1); border-radius: var(--control-radius, 6px);
+}
+#variant-popup .variant-add-row input:focus { outline: none; border-color: #E8501A; }
+#variant-popup .va-add {
+    height: var(--control-h, 36px); padding: 0 12px; white-space: nowrap;
+    font-size: 14px; font-weight: 500; font-family: inherit; color: #fff; background: #E8501A;
+    border: none; border-radius: var(--control-radius, 6px); cursor: pointer;
+}
+#variant-popup .va-add:disabled { background: #e9e9ee; color: #a3a3a8; cursor: default; }
+#variant-popup .variant-add-hint { margin-top: 6px; font-size: 12.5px; line-height: 1.4; color: var(--text-2, #8e8e93); }
+/* Nettopp lagt til i variantvinduet: kort oransje glød så man ser hvor de havnet (vinduet blir stående). */
+@keyframes variantNew { 0% { box-shadow: 0 0 0 3px rgba(232,80,26,0.45); } 100% { box-shadow: 0 0 0 0 rgba(232,80,26,0); } }
+#variant-popup .is-new { animation: variantNew 1.4s ease-out; }

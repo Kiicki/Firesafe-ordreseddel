@@ -1756,11 +1756,22 @@ function getMaterialRowUnit(m) {
 // Lå tidligere som fire nesten like kopier — begge eksport-veiene,
 // materialvelgeren og ordrekortet — og de drev fra hverandre: ordrekortet
 // appendet ubetinget og skrev derfor varianten dobbelt.
+// Variant med STØRRELSE («Patron 300 ml»): størrelsen sier hvilket produkt det er og står bak navnet
+// («FSA 300 ml»), enheten er det man teller og står i Enhet («patron»; uten enhet = «stk»).
+// Bruker 09-12-2026: «FSA 300 ml · 3 · patron», ikke «FSA · 3 · patron 300 ml».
+function _variantUnitParts(label) {
+    var s = String(label || '').trim();
+    if (/^\d/.test(s)) return { enhet: '', size: s };   // bare størrelse («300 ml»)
+    return _variantSplit(s);
+}
 function materialVariantSuffix(m) {
     if (!m) return '';
     var variant = String(normalizeVariant(m.name, m.enhet || '') || '').toLowerCase();
     if (!variant || variant === 'stk' || variant === 'meter') return '';
-    if (variant === String(getMaterialRowUnit(m) || '').toLowerCase()) return '';
+    var rowUnit = String(getMaterialRowUnit(m) || '').toLowerCase();
+    if (variant === rowUnit) return '';
+    var parts = _variantUnitParts(variant);
+    if (parts.size && (parts.enhet || 'stk') === rowUnit) return ' ' + parts.size;
     return ' ' + variant;
 }
 
@@ -1800,7 +1811,9 @@ function getMaterialQuantityUnit(materialName, enhet, source) {
             var label = typeof u === 'string' ? u : (u.plural || u.singular || '');
             return String(label).toLowerCase() === enhetLower;
         })) {
-        return enhetLower;
+        // Størrelsen hører i navnet (materialVariantSuffix) — Enhet = bare det man teller.
+        var vp = _variantUnitParts(enhetLower);
+        return vp.size ? (vp.enhet || 'stk') : enhetLower;
     }
     return (config && config.quantityUnit === 'meter') ? 'meter' : 'stk';
 }
@@ -2099,19 +2112,116 @@ function getGroupedDisplayName(m, baseName) {
     return name;
 }
 
+// ── Variant = enhet + valgfri størrelse (09-12-2026, bruker: «FSA kommer i patron og pølse og de kommer i
+// 300ml og 600ml»). Lagres som ÉN tekst i allowedUnits / linjens enhet: «Patron 300 ml». Størrelsen er det
+// som står bakerst og begynner med et tall (300 ml, 5 kg, 25 m). Produktet står fortsatt bare én gang i
+// materialvelgeren; varianten velges i variantvinduet (kopier-knappen gir en rad til med en annen variant).
+function _variantJoin(enhet, size) {
+    enhet = String(enhet || '').trim(); size = String(size || '').trim();
+    return size ? (enhet ? enhet + ' ' + size : size) : enhet;
+}
+function _variantSplit(label) {
+    var s = String(label || '').trim();
+    var m = s.match(/^(.*?)\s+(\d[\d.,]*\s*[A-Za-zÆØÅæøåµ]*\.?)$/);
+    return m ? { enhet: m[1], size: m[2] } : { enhet: s, size: '' };
+}
+function _variantLabel(v) { return typeof v === 'string' ? v : (v && (v.plural || v.singular)) || ''; }
+// Flere størrelser i ett felt (Admin): «300 600 ml», «300 ml, 600 ml», «2 5 kg». Tall uten enhet får enheten
+// som er SKREVET i samme felt (nærmeste etter, ellers før) — appen gjetter aldri «ml». Uten tall = én fri tekst.
+function _variantSizesParse(text) {
+    var s = String(text || '').trim();
+    if (!s) return [];
+    if (!/\d/.test(s)) return [s];
+    var re = /(\d+(?:[.,]\d+)?)\s*([A-Za-zÆØÅæøåµ]+\.?)?/g, m, out = [];
+    while ((m = re.exec(s))) out.push({ n: m[1], u: m[2] || '' });
+    out.forEach(function (o, i) {
+        if (o.u) return;
+        for (var j = i + 1; j < out.length; j++) if (out[j].u) { o.u = out[j].u; return; }
+        for (var k = i - 1; k >= 0; k--) if (out[k].u) { o.u = out[k].u; return; }
+    });
+    var seen = {};
+    return out.map(function (o) { return o.u ? o.n + ' ' + o.u : o.n; })
+        .filter(function (x) { var k = x.toLowerCase(); if (seen[k]) return false; seen[k] = true; return true; });
+}
+// «Nytt materiale»: Enhet + Størrelser → variantene («Patron» + «300 600 ml» → Patron 300 ml, Patron 600 ml).
+function _variantsFrom(enhet, sizesText) {
+    var e = String(enhet || '').trim(), sizes = _variantSizesParse(sizesText);
+    if (!sizes.length) return e ? [e] : [];
+    sizes.sort(_variantSizeCmp);
+    return sizes.map(function (z) { return _variantJoin(e, z); });
+}
+function _variantSizeCmp(a, b) {
+    var na = parseFloat(String(a).replace(',', '.')), nb = parseFloat(String(b).replace(',', '.'));
+    if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+    if (isNaN(na) !== isNaN(nb)) return isNaN(na) ? 1 : -1;
+    return _cmpText(String(a), String(b));
+}
+// Variantene samlet pr. enhet, i den rekkefølgen enhetene står (første forekomst), størrelsene stigende:
+// [{ enhet, items: [{ label, size, idx }] }]. Brukes av Admin (én rad pr. enhet) og variantvinduet.
+function _variantGroups(list) {
+    var groups = [], byKey = {};
+    (list || []).forEach(function (v, idx) {
+        var label = _variantLabel(v), sp = _variantSplit(label), k = sp.enhet.toLowerCase();
+        if (!byKey[k]) { byKey[k] = { enhet: sp.enhet, items: [] }; groups.push(byKey[k]); }
+        byKey[k].items.push({ label: label, size: sp.size, idx: idx });
+    });
+    groups.forEach(function (g) { g.items.sort(function (a, b) { return _variantSizeCmp(a.size, b.size); }); });
+    return groups;
+}
+// ── MIN STANDARD pr. materiale = PERSONLIG (09-12-2026, bruker: «dette er personlig … vi må kunne velge en
+// standard i materiale picker slik at folk slipper å manuelt velge hver gang»). Settes i variantvinduet
+// («Husk valget som min standard»), ikke i Admin (der står bare hvilke enheter/størrelser som finnes).
+// Brukerdata: localStorage + users/{uid}/settings/material_defaults { map: { <navn i små bokstaver>: «Pølse 600 ml» } },
+// hentes ved innlogging og når materialvelgeren åpnes, slettes ved brukerbytte.
+var MAT_DEFAULTS_KEY = 'firesafe_mat_defaults';
+function _matDefsAll() {
+    var d = safeParseJSON(MAT_DEFAULTS_KEY, {});
+    return (d && d.map && typeof d.map === 'object') ? d.map : {};
+}
+function _matDefOwn(name) { return _matDefsAll()[String(name || '').trim().toLowerCase()] || ''; }
+function _matDefSet(name, label) {
+    var m = _matDefsAll(), k = String(name || '').trim().toLowerCase();
+    if (!k) return;
+    if (label) m[k] = label; else delete m[k];
+    var doc = { map: m };
+    safeSetItem(MAT_DEFAULTS_KEY, JSON.stringify(doc));
+    enqueueUserDocSet('settings', 'material_defaults', doc, 'Save material default');
+}
+var _matDefsFetchedAt = 0;
+function _matDefsRefresh() {
+    if (!currentUser || !db || currentUser.uid === 'dev-local' || Date.now() - _matDefsFetchedAt < 60000) return;
+    _matDefsFetchedAt = Date.now();
+    db.collection('users').doc(currentUser.uid).collection('settings').doc('material_defaults').get()
+        .then(function (d) { if (d.exists) safeSetItem(MAT_DEFAULTS_KEY, JSON.stringify(d.data())); }).catch(function () {});
+}
+// Variant som brukes når ingen er valgt på raden: MIN standard hvis den fortsatt finnes, ellers første enhet
+// (rekkefølgen i Admin) med minste størrelse. (Admins gamle «defaultUnit» brukes ikke lenger for varianter.)
+function _variantDefault(mat) {
+    var list = ((mat && mat.allowedUnits) || []).map(_variantLabel);
+    if (!list.length) return '';
+    var own = _matDefOwn(mat.name).toLowerCase();
+    var hit = own && list.find(function (l) { return l.toLowerCase() === own; });
+    if (hit) return hit;
+    var g = _variantGroups(list);
+    return g.length ? g[0].items[0].label : list[0];
+}
+
 // Normalize stored enhet against current variant names from settings
+// Lik tekst først. Bøyningsformer («patroner» ↔ «Patron») godtas bare når forskjellen er bokstaver — aldri
+// når en størrelse står i den ene: en gammel linje med «Patron» skal ikke stille bli «Patron 300 ml».
 function normalizeVariant(materialName, enhet) {
     if (!enhet || enhet === 'stk' || enhet === 'meter') return enhet;
     var matConfig = getMaterialPickerConfig(materialName);
     if (!matConfig || !matConfig.allowedUnits || matConfig.allowedUnits.length === 0) return enhet;
     // Check if stored enhet matches a variant (case-insensitive, startsWith to handle old plural forms)
-    var enhetLower = enhet.toLowerCase();
-    for (var i = 0; i < matConfig.allowedUnits.length; i++) {
-        var v = matConfig.allowedUnits[i];
-        var variantName = (typeof v === 'string' ? v : (v.plural || v.singular || v)).toLowerCase();
-        if (enhetLower === variantName || enhetLower.startsWith(variantName) || variantName.startsWith(enhetLower)) {
-            return typeof v === 'string' ? v : (v.plural || v.singular || v);
-        }
+    var enhetLower = enhet.toLowerCase().trim();
+    var labels = matConfig.allowedUnits.map(_variantLabel);
+    var exact = labels.find(function (l) { return l.toLowerCase() === enhetLower; });
+    if (exact) return exact;
+    var inflect = function (longer, shorter) { return shorter && longer.indexOf(shorter) === 0 && /^[a-zæøå]+$/.test(longer.slice(shorter.length)); };
+    for (var i = 0; i < labels.length; i++) {
+        var variantName = labels[i].toLowerCase();
+        if (inflect(enhetLower, variantName) || inflect(variantName, enhetLower)) return labels[i];
     }
     return enhet;
 }
@@ -2412,7 +2522,7 @@ if (auth) {
              LEVERINGSADRESSE_KEY, MIN_INFO_KEY, KOLLEGER_KEY, ANSATTE_KEY,
              MATERIALS_KEY, REQUIRED_KEY, TIMEBOK_EMPLOYERS_KEY, TIMEBOK_COMPANY_KEY, KAPPE_KERF_SHARED_KEY, KAPPE_CATALOG_SHARED_KEY, ROUNDING_SHARED_KEY,
              'firesafe_project_overrides', 'firesafe_my_materials', 'firesafe_my_people', 'firesafe_ansatte_extra', 'firesafe_sug_pending', 'firesafe_sug_badge', 'firesafe_adm_users', 'firesafe_docs_cache', 'firesafe_ai_chats', 'firesafe_docs_view', 'firesafe_active_firma', 'firesafe_firmcache_firesafe', 'firesafe_firmcache_damsgard', 'firesafe_img_queue',
-             'firesafe_lang', 'firesafe_plate_size', 'firesafe_stopwatches']
+             'firesafe_lang', 'firesafe_plate_size', 'firesafe_stopwatches', 'firesafe_mat_defaults']
                 .forEach(function(key) { localStorage.removeItem(key); });
             // Kvitteringsbildene (IndexedDB) tilhører forrige bruker.
             if (typeof _kvImgClearAll === 'function') _kvImgClearAll();
@@ -2574,6 +2684,9 @@ if (auth) {
                 // Dokumenter: liste/rutenett + sortering (brukerens valg, alle enheter)
                 db.collection('users').doc(user.uid).collection('settings').doc('docs_view').get()
                     .then(function(d) { if (d.exists) safeSetItem('firesafe_docs_view', JSON.stringify(d.data())); }).catch(function() {}),
+                // Min standardvariant pr. materiale (variantvinduet i materialvelgeren)
+                db.collection('users').doc(user.uid).collection('settings').doc('material_defaults').get()
+                    .then(function(d) { if (d.exists) safeSetItem(MAT_DEFAULTS_KEY, JSON.stringify(d.data())); }).catch(function() {}),
                 db.collection('users').doc(user.uid).collection('settings').doc('stopwatches').get()
                     .then(function(d) {
                         if (d.exists && Array.isArray(d.data().list)) {
@@ -3421,7 +3534,7 @@ function createOrderCard(orderData, expanded) {
     card.innerHTML = `
         <div class="mobile-order-header" onclick="toggleOrder(this)">
             <span class="mobile-order-title"></span>
-            <span class="mobile-order-arrow">${_CHEV_SVG}</span>
+            <span class="mobile-order-arrow chev-tap" onclick="void 0">${_CHEV_SVG}</span>
             <button type="button" class="mobile-order-header-delete" onclick="event.stopPropagation(); removeOrder(this)">${deleteIcon}</button>
         </div>
         <div class="mobile-order-body-wrap${expanded ? ' expanded' : ''}">
@@ -4249,6 +4362,7 @@ function _pickerTypeTag(type, name, baseName) {
     return '<span class="picker-mat-type">' + escapeHtml(lbl) + '</span>';
 }
 function openMaterialPicker(btn, onConfirm, _didFetch) {
+    _matDefsRefresh();   // min standardvariant fra andre enheter (bakgrunn)
     // Nytt søk hver gang velgeren åpnes.
     window._pickerSearchQ = '';
     var _ps = document.getElementById('picker-search');
@@ -4819,7 +4933,7 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
         // Standard: valgt enhet (ny variant) + Antall i fokus. Raden blir valgt når antall skrives
         // (samme regel som alle standard-rader — et tomt antall gir ingen ordrelinje).
         var hasV = mat && mat.allowedUnits && mat.allowedUnits.length;
-        var defEnhet = variant || (hasV ? (typeof mat.allowedUnits[0] === 'string' ? mat.allowedUnits[0] : (mat.allowedUnits[0].plural || mat.allowedUnits[0])) : 'stk');
+        var defEnhet = variant || (hasV ? _variantDefault(mat) : 'stk');
         pickerState[key] = pickerState[key] || { checked: false, antall: '', enhet: defEnhet };
         if (variant) pickerState[key].enhet = variant;
         renderPickerList();
@@ -4888,9 +5002,7 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                 const stateAntall = state ? (state.antall || '') : '';
                 const isChecked = !!(stateAntall && stateAntall.toString().trim());
                 var hasVariants = matObj.allowedUnits && matObj.allowedUnits.length > 0;
-                var defaultVariant = hasVariants
-                    ? (matObj.defaultUnit || (typeof matObj.allowedUnits[0] === 'string' ? matObj.allowedUnits[0] : (matObj.allowedUnits[0].plural || matObj.allowedUnits[0])))
-                    : '';
+                var defaultVariant = hasVariants ? _variantDefault(matObj) : '';
                 const enhet = state ? (state.enhet || defaultVariant || 'stk') : (defaultVariant || 'stk');
                 entries.push({ name: matObj.name, isChecked, antall: stateAntall, enhet: enhet, matType: 'standard', isSpecDerived: false, hasVariants: hasVariants });
             }
@@ -5231,7 +5343,7 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                     // Standard material with variants: toggle with default variant
                     var stdMatObj = allMaterials.find(function(m) { return m.name === headerName; });
                     var stdVariants = stdMatObj && stdMatObj.allowedUnits && stdMatObj.allowedUnits.length > 0 ? stdMatObj.allowedUnits : null;
-                    var defaultEnhet = stdVariants ? (typeof stdVariants[0] === 'string' ? stdVariants[0] : (stdVariants[0].plural || stdVariants[0])) : 'stk';
+                    var defaultEnhet = stdVariants ? _variantDefault(stdMatObj) : 'stk';
                     var isChecked = pickerState[headerName] && pickerState[headerName].checked;
                     if (isChecked) {
                         pickerState[headerName].checked = false;
@@ -5352,21 +5464,40 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                     var variantsV = matObjV && matObjV.allowedUnits && matObjV.allowedUnits.length > 0 ? matObjV.allowedUnits : null;
                     if (variantsV) {
                         var optionsV = [];
+                        var defV = _variantDefault(matObjV);
                         variantsV.forEach(function(v) {
-                            var label = typeof v === 'string' ? v : (v.plural || v.singular || v);
+                            var label = _variantLabel(v);
                             optionsV.push({ label: label, type: 'variant' });
+                        });
+                        // Samlet pr. enhet, størrelsene stigende; enheten med standardvalget (stjerna i Admin) øverst.
+                        optionsV = [];
+                        var grpsV = _variantGroups(variantsV);
+                        var hasDef = function (g) { return g.items.some(function (it) { return it.label === defV; }); };
+                        grpsV.sort(function (a, b) { return hasDef(b) - hasDef(a); });
+                        grpsV.forEach(function (g) {
+                            g.items.forEach(function (it) { optionsV.push({ label: it.label, type: 'variant' }); });
                         });
                         openVariantPopup(matObjV.name, optionsV, function(selected) {
                             pickerState[name].enhet = selected;
                             renderPickerList();
                             _scrollPickerToRow(name);
-                        });
+                        }, normalizeVariant(lookupName, (pickerState[name] && pickerState[name].enhet) || ''), matObjV.name);
                     }
                     return;
                 }
-                // Vanlige produkter (rene stk-materialer): klikk på navn har ingen
-                // effekt. Bruker må klikke direkte i Antall-feltet for å skrive en
-                // verdi. Highlighting styres utelukkende av Antall-verdien.
+                // Vanlige produkter uten enheter (rene stk-materialer, f.eks. GPG): trykk på navnet åpner det samme
+                // vinduet med «stk» + «+ Ny enhet eller størrelse» (09-12-2026, bruker: det som mangler skal kunne
+                // legges til fra velgeren). Antall skrives fortsatt rett i raden.
+                var stdObj = (row.getAttribute('data-mat-type') || 'standard') === 'standard' && !row.getAttribute('data-mat-source')
+                    ? allMaterials.find(function (m) { return m.name === name.replace(/__\d+$/, ''); }) : null;
+                if (stdObj && (stdObj.type || 'standard') === 'standard') {
+                    _ensureState();
+                    openVariantPopup(stdObj.name, [], function (selected) {
+                        pickerState[name].enhet = selected;
+                        renderPickerList();
+                        _scrollPickerToRow(name);
+                    }, 'stk', stdObj.name);
+                }
             });
 
             // Highlighting-regler:
@@ -5382,7 +5513,9 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                 var lookupName = name.replace(/__\d+$/, '');
                 var stdMatObj = allMaterials.find(function(m) { return m.name === lookupName; });
                 var stdVariants = stdMatObj && stdMatObj.allowedUnits && stdMatObj.allowedUnits.length > 0 ? stdMatObj.allowedUnits : null;
-                var defaultEnhet = stdVariants ? (typeof stdVariants[0] === 'string' ? stdVariants[0] : (stdVariants[0].plural || stdVariants[0])) : 'stk';
+                // Standardvalget (stjerna i Admin) — det raden viser. Før: alltid den FØRSTE varianten, så antall
+                // skrevet rett i raden ble lagret som en annen enhet enn raden viste (rettet 09-12-2026).
+                var defaultEnhet = stdVariants ? _variantDefault(stdMatObj) : 'stk';
                 pickerState[name] = { checked: false, antall: '', enhet: defaultEnhet };
             }
 
@@ -5516,9 +5649,7 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                                 : ((!hasConfiguredMaterialName(baseName) && isKappeStiftMaterial(baseName, '', sourceEnhet)) ? 'kappe-stift' : ''));
                         var dupMatObj = allMaterials.find(m => m.name === baseName);
                         var dupHasVariants = dupMatObj && dupMatObj.allowedUnits && dupMatObj.allowedUnits.length > 0;
-                        var defEnhet = sourceEnhet || (dupHasVariants
-                            ? (dupMatObj.defaultUnit || (typeof dupMatObj.allowedUnits[0] === 'string' ? dupMatObj.allowedUnits[0] : (dupMatObj.allowedUnits[0].plural || dupMatObj.allowedUnits[0])))
-                            : 'stk');
+                        var defEnhet = sourceEnhet || (dupHasVariants ? _variantDefault(dupMatObj) : 'stk');
                         var newKey = nextPickerDuplicateKey(baseName);
                         // checked: true så den nye duplikat-raden vises som
                         // aktiv (orange highlighting) umiddelbart — bruker
@@ -6077,20 +6208,120 @@ function pickerOverlayConfirm() {
 // Variant popup for standard materials with variants
 let variantPopupCallback = null;
 
-function openVariantPopup(baseName, options, callback) {
+// Variantvinduet: ÉN RAD PR. ENHET med størrelsene som knapper (09-12-2026, bruker: «er det mye repetering?»
+// — «Pølse · 300», «Pølse · 600» … gjentok enheten for hver størrelse). Ett trykk på en størrelse = valgt, vinduet
+// lukkes. Enhet uten størrelse = én knapp med navnet. current = det som er valgt på raden nå (markert oransje).
+// options kommer i ferdig rekkefølge (enheten med standardvalget først, størrelsene stigende).
+function openVariantPopup(baseName, options, callback, current, matName, fresh) {
     variantPopupCallback = callback;
+    window._variantPopupMat = matName || '';
+    window._variantPopupArgs = { baseName: baseName, callback: callback, current: current, matName: matName };
+    var freshLc = (fresh || []).map(function (x) { return String(x).toLowerCase(); });
+    var own = matName ? _matDefOwn(matName).toLowerCase() : '';
     document.getElementById('variant-popup-title').textContent = baseName;
     var listEl = document.getElementById('variant-popup-list');
-    var html = '';
-    options.forEach(function(v) {
-        var label = v.label || (typeof v === 'string' ? v : (v.plural || v.singular || v));
-        html += '<button type="button" class="variant-popup-btn" onclick="selectVariant(\'' + escapeHtml(label).replace(/'/g, "\\'") + '\',\'variant\')">' + escapeHtml(label) + '</button>';
+    var cur = String(current || '').trim().toLowerCase();
+    var groups = [], byKey = {};
+    options.forEach(function (v) {
+        var label = v.label || _variantLabel(v);
+        var sp = _variantSplit(label), k = sp.enhet.toLowerCase();
+        if (!byKey[k]) { byKey[k] = { enhet: sp.enhet, items: [] }; groups.push(byKey[k]); }
+        byKey[k].items.push({ label: label, size: sp.size });
     });
+    var btn = function (it, text, cls) {
+        var mine = own && it.label.toLowerCase() === own;
+        return '<button type="button" class="' + cls + (it.label.toLowerCase() === cur ? ' is-sel' : '') + (freshLc.indexOf(it.label.toLowerCase()) !== -1 ? ' is-new' : '') + '" data-label="' + escapeHtml(it.label) + '">' + escapeHtml(text) +
+            (mine ? '<span class="variant-mine" title="' + escapeHtml(t('variant_mine')) + '"> ★</span>' : '') + '</button>';
+    };
+    var html = '<div class="variant-grid">';
+    // Materiale uten enheter: «stk» er det eneste valget (så vinduet også kan brukes til å legge til en enhet).
+    if (!groups.length) html += btn({ label: 'stk', size: '' }, 'stk', 'variant-popup-btn variant-wide');
+    groups.forEach(function (g) {
+        var sized = g.items.some(function (it) { return it.size; });
+        if (!sized) { html += btn(g.items[0], g.enhet, 'variant-popup-btn variant-wide'); return; }
+        html += '<div class="variant-row-name">' + escapeHtml(g.enhet) + '</div><div class="variant-chips">' +
+            g.items.map(function (it) { return btn(it, it.size || t('variant_no_size'), 'variant-chip'); }).join('') + '</div>';
+    });
+    html += '</div>';
+    // «Ny enhet eller størrelse» (09-12-2026): det som mangler legges til rett i velgeren — Enhet | Størrelser
+    // inne i vinduet (ikke et vindu oppå), alltid synlig. Admin → rett på materialet for
+    // alle; montør → eget + til godkjenning (ny enhet på et materiale som finnes) — samme regel som «+ Nytt
+    // materiale» (_pickerAddMaterial). Det nye blir valgt på linjen med en gang. Endre/fjerne/slette = Admin.
+    if (matName && typeof _pickerAddMaterial === 'function') {
+        html += '<div class="variant-add" id="variant-add"></div>';
+    }
+    // Krysset av + trykk en størrelse = valgt OG min standard. Bevisst valg — ikke «sist brukt» automatisk.
+    if (matName && groups.length && typeof _pickRowHtml === 'function') html += '<div class="variant-remember">' + _pickRowHtml('1', t('variant_remember'), false, false, '', '', ' id="variant-remember-cb"') + '</div>';
     listEl.innerHTML = html;
+    listEl.querySelectorAll('[data-label]').forEach(function (b) {
+        b.addEventListener('click', function () { selectVariant(b.getAttribute('data-label'), 'variant'); });
+    });
+    var addBox = document.getElementById('variant-add');
+    if (addBox) _variantAddFields(addBox, matName, options);
     document.getElementById('variant-popup').classList.add('active');
+}
+// Feltene står ALLTID i vinduet (09-12-2026, bruker: «vi trenger ikke en knapp for ny enhet eller størrelse»):
+// etikett over, Enhet | Størrelser | «Legg til» kant i kant (som feltene i listene i Admin), forklaringen grått under.
+// «Legg til» er grå til Enhet er fylt ut. Enter i Enhet → Størrelser, Enter i Størrelser → Legg til.
+function _variantAddFields(box, matName, options) {
+    var have = options.map(function (o) { return o.label || _variantLabel(o); });
+    box.innerHTML = '<div class="variant-add-label">' + escapeHtml(t('variant_add')) + '</div>' +
+        '<div class="variant-add-row">' +
+            '<input type="text" class="va-enhet" autocapitalize="sentences" enterkeyhint="next" placeholder="' + escapeHtml(t('variant_ph_unit')) + '">' +
+            '<input type="text" class="va-size" enterkeyhint="done" placeholder="' + escapeHtml(t('variant_ph_size')) + '">' +
+            '<button type="button" class="va-add" disabled>' + escapeHtml(t('variant_add_btn')) + '</button>' +
+        '</div>' +
+        '<div class="variant-add-hint">' + escapeHtml(t('variant_add_hint')) + (isAdmin ? '' : '<br>' + escapeHtml(t('variant_add_pending'))) + '</div>';
+    var inE = box.querySelector('.va-enhet'), inS = box.querySelector('.va-size'), btn = box.querySelector('.va-add');
+    var sync = function () { btn.disabled = !String(inE.value || '').trim(); };
+    var add = function () {
+        var enhet = String(inE.value || '').trim();
+        if (!enhet) { inE.focus(); return; }
+        var sizes = _variantSizesParse(inS.value);
+        // Finnes enheten (annen skrivemåte, «patron» / «Patron»), brukes den som står.
+        var same = have.map(function (l) { return _variantSplit(l).enhet; }).filter(function (e) { return e.toLowerCase() === enhet.toLowerCase(); })[0];
+        if (same) enhet = same;
+        var vs = sizes.length ? sizes.map(function (z) { return _variantJoin(enhet, z); }) : [enhet];
+        var haveLc = have.map(function (l) { return l.toLowerCase(); });
+        var fresh = vs.filter(function (v) { return haveLc.indexOf(v.toLowerCase()) === -1; });
+        // Vinduet blir STÅENDE (09-12-2026, bruker: «hva om man legger til flere størrelser … ønsker å kunne velge
+        // hvilken»): de nye størrelsene vises i raden sin (kort markert), feltene tømmes, og man trykker den man vil
+        // ha. Finnes alt allerede, markeres det som finnes (ingen «finnes allerede»-melding).
+        if (fresh.length) {
+            var r = _pickerAddMaterial(matName, 'standard', fresh);
+            if (!r || !r.ok) return;
+            if (typeof pickerRenderFn === 'function') pickerRenderFn();   // tallet på raden i lista bak
+        }
+        _variantPopupRefresh(vs);
+    };
+    inE.addEventListener('input', sync);
+    inE.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inS.focus(); } });
+    inS.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+    btn.addEventListener('click', add);
+}
+
+// Tegn vinduet på nytt med materialets enheter slik de er nå (etter «Legg til»), i samme rekkefølge som ved
+// åpning (enheten med standardvalget først). «Husk valget» beholder krysset.
+function _variantPopupRefresh(markLabels) {
+    var a = window._variantPopupArgs;
+    if (!a) return;
+    var mat = (cachedMaterialOptions || []).find(function (m) { return (m.name || '').toLowerCase() === String(a.matName || '').toLowerCase(); });
+    var units = mat && mat.allowedUnits ? mat.allowedUnits : [];
+    var def = mat ? _variantDefault(mat) : '';
+    var grps = _variantGroups(units);
+    var hasDef = function (g) { return g.items.some(function (it) { return it.label === def; }); };
+    grps.sort(function (x, y) { return hasDef(y) - hasDef(x); });
+    var opts = [];
+    grps.forEach(function (g) { g.items.forEach(function (it) { opts.push({ label: it.label, type: 'variant' }); }); });
+    var rem = document.getElementById('variant-remember-cb'), remOn = !!(rem && rem.checked);
+    openVariantPopup(a.baseName, opts, a.callback, a.current, a.matName, markLabels);
+    var rem2 = document.getElementById('variant-remember-cb');
+    if (rem2 && remOn) rem2.checked = true;
 }
 
 function selectVariant(variant, type) {
+    var rem = document.getElementById('variant-remember-cb');
+    if (rem && rem.checked && window._variantPopupMat) _matDefSet(window._variantPopupMat, variant);
     if (variantPopupCallback) variantPopupCallback(variant, type || 'variant');
     closeVariantPopup();
 }
@@ -8429,7 +8660,7 @@ function createServiceEntryCard(entryData, expanded) {
     card.innerHTML =
         '<div class="service-entry-header" onclick="toggleServiceEntry(this)">' +
             '<span class="service-entry-title">' + t('service_entry_title') + '</span>' +
-            '<span class="mobile-order-arrow">' + _CHEV_SVG + '</span>' +
+            '<span class="mobile-order-arrow chev-tap" onclick="void 0">' + _CHEV_SVG + '</span>' +
             '<button type="button" class="mobile-order-header-delete" onclick="event.stopPropagation(); removeServiceEntry(this)">' + deleteIcon + '</button>' +
         '</div>' +
         '<div class="mobile-order-body-wrap' + (expanded ? ' expanded' : '') + '">' +

@@ -4169,29 +4169,35 @@ function _matRefreshOptions() {
     cachedMaterialOptions = _matMergeMine(_matShared());
 }
 // Montør legger til (fra velgeren). Returnerer { ok } / { ok:false, dup:true }.
+// variant = én tekst eller en liste (Enhet + Størrelser i «Nytt materiale» → flere varianter).
 function _matAddMine(name, type, variant, fixedSize) {
     var kappe = _matIsKappeType(type);
     var list = _matMine();
+    var vs = (Array.isArray(variant) ? variant : [variant]).map(function (v) { return String(v || '').trim(); }).filter(Boolean);
+    variant = vs[0] || '';
     if (kappe) {
         if (typeof getKappeCatalogProduct === 'function' && getKappeCatalogProduct(name)) return { ok: false, dup: true };
     } else {
         var sh = _matShared().filter(function (m) { return _matLc(m.name) === _matLc(name); })[0];
         if (sh) {
             // Finnes felles: bare en NY enhet gir mening (som admins snarvei).
-            var has = (sh.allowedUnits || []).some(function (u) { return _matLc(_matUnitStr(u)) === _matLc(variant); });
-            if (type !== 'standard' || !variant || has) return { ok: false, dup: true };
+            var shHave = (sh.allowedUnits || []).map(function (u) { return _matLc(_matUnitStr(u)); });
+            vs = vs.filter(function (v) { return shHave.indexOf(_matLc(v)) === -1; });
+            if (type !== 'standard' || !vs.length) return { ok: false, dup: true };
             name = sh.name;
         }
     }
     var mine = list.filter(function (m) { return _matLc(m.name) === _matLc(name) && m.forslag !== 'approved' && m.forslag !== 'merged'; })[0];
     if (mine) {
-        if (kappe || !variant || (mine.allowedUnits || []).some(function (u) { return _matLc(u) === _matLc(variant); })) return { ok: false, dup: true };
-        mine.allowedUnits = (mine.allowedUnits || []).concat([variant]);
+        var mHave = (mine.allowedUnits || []).map(function (u) { return _matLc(u); });
+        var addVs = vs.filter(function (v) { return mHave.indexOf(_matLc(v)) === -1; });
+        if (kappe || !addVs.length) return { ok: false, dup: true };
+        mine.allowedUnits = (mine.allowedUnits || []).concat(addVs);
         mine.forslag = 'pending'; mine.submitted = false;
     } else {
         mine = {
             id: Date.now().toString(), name: name, type: type || 'standard', defaultUnit: 'stk',
-            allowedUnits: (!kappe && type === 'standard' && variant) ? [variant] : [],
+            allowedUnits: (!kappe && type === 'standard') ? vs : [],
             fixedSize: !!fixedSize && type === 'mansjett', forslag: 'pending', submitted: false,
             createdAt: new Date().toISOString()
         };
@@ -5229,11 +5235,7 @@ function showSettingsPage(page, replace) {
         var cachedData = normalizeMaterialData(cachedMat ? JSON.parse(cachedMat) : null);
         settingsMaterials = cachedData.materials.slice();
         _sortSettingsMaterials(settingsMaterials);
-        document.getElementById('settings-new-material').value = '';
-        document.getElementById('settings-new-material-type').value = 'standard';
-        document.getElementById('settings-new-material-variant').value = '';
-        ['settings-new-kappe-dim', 'settings-new-kappe-fdim', 'settings-new-kappe-iso', 'settings-new-kappe-fast'].forEach(function (id) { var el = document.getElementById(id); if (el) el.value = ''; });
-        updateSettingsUnitFields();
+        ['settings-new-kappe-dim', 'settings-new-kappe-fdim'].forEach(function (id) { var el = document.getElementById(id); if (el) el.value = ''; });
         renderMaterialSettingsItems();
         _renderKappeDimensions();
         renderKappePlateSettings();   // Plater (flyttet hit fra Kappeskjema 15-11-2026)
@@ -6328,188 +6330,256 @@ function _sortSettingsMaterials(arr) {
     return arr;
 }
 
+// Admin › Materialer: samme rader som Isolasjon/Festemidler (09-12-2026, bruker: «jeg er ikke veldig glad i pil ned
+// knappen»): navn + grått «Type · enheter» (typen synes med en gang — bruker: «kjapp oversikt over at produktet er i
+// riktig kategori»), rød søppelkasse. Trykk = vinduet #mat-prod-popup (navn, type, enheter med størrelser).
+function _matProdSub(item) {
+    var type = item.type || 'standard';
+    var sub = t('material_type_' + type) + _matTypeSubLabel(type, item.fixedSize);
+    if (type === 'standard') {
+        var en = _variantGroups(item.allowedUnits || []).map(function (g) { return g.enhet; }).filter(Boolean);
+        if (en.length) sub += ' · ' + en.join(', ');
+    }
+    return sub;
+}
 function renderMaterialSettingsItems() {
     const container = document.getElementById('settings-material-items');
     if (!container) return;
-    // Remember which groups were expanded
-    const expandedSet = new Set();
-    container.querySelectorAll('.settings-material-group.expanded').forEach(el => {
-        const name = el.querySelector('.settings-material-name-display');
-        if (name) {
-            expandedSet.add(name.textContent);
-        }
-    });
-    var materialsHtml = settingsMaterials.map((item, idx) => {
-        const unitLocked = item.type !== 'standard';
-        const variants = unitLocked ? [] : (item.allowedUnits || []);
-        const variantsHtml = variants.map((u, ui) => {
-            const label = typeof u === 'string' ? u : (u.plural || u.singular || '');
-            const isDefault = label === (item.defaultUnit || '') || (!item.defaultUnit && ui === 0);
-            const starIcon = isDefault ? '<span class="settings-material-unit-star" title="Standard">★</span>' : '<span class="settings-material-unit-star empty" title="Sett som standard" onclick="event.stopPropagation();setDefaultVariant(' + idx + ',' + ui + ')">☆</span>';
-            const removeBtn = `<button class="settings-material-unit-remove" onclick="event.stopPropagation();removeMaterialUnit(${idx},${ui})">${deleteIcon}</button>`;
-            // Trykk på enheten = rediger (ingen blyant).
-            return `<div class="settings-material-unit-item settings-row-tap" onclick="if(!event.target.closest('button,.settings-material-unit-star'))editMaterialUnit(${idx},${ui},this)">
-                ${starIcon}<span class="settings-material-unit-text">${escapeHtml(label)}</span>${removeBtn}</div>`;
-        }).join('');
-        const addRow = unitLocked ? '' : `<div class="settings-material-unit-add" onclick="addMaterialUnit(${idx})">+ Legg til enhet</div>`;
-        const isExpanded = expandedSet.has(item.name);
-        const matType = item.type || 'standard';
-        const bodyContent = unitLocked ? '' : `${variantsHtml}${addRow}`;
-        const variantCount = (!unitLocked && item.allowedUnits) ? item.allowedUnits.length : 0;
-        const countBadge = variantCount > 0 ? `<span class="settings-material-variant-count" title="${variantCount} ${variantCount === 1 ? 'enhet' : 'enheter'}">${variantCount}</span>` : '';
-        return `<div class="settings-material-group${isExpanded ? ' expanded' : ''}">
-            <div class="settings-material-header"${unitLocked ? '' : ' onclick="toggleMaterialExpand(this)"'}>
-                <div class="settings-material-name-wrap" onclick="event.stopPropagation();if(!this.querySelector('input'))editSettingsMaterial(${idx})">
-                    <span class="settings-material-name-display">${escapeHtml(item.name)}</span>
-                    ${countBadge}
-                </div>
-                <button class="settings-material-type-btn" onclick="event.stopPropagation();openMatTypeDropdown(this,${idx})" data-value="${matType}" data-fixed="${item.fixedSize ? '1' : '0'}">${t('material_type_' + matType) + _matTypeSubLabel(matType, item.fixedSize)}</button>
-                <span class="settings-material-expand"${unitLocked ? ' style="visibility:hidden"' : ''}>${_CHEV_SVG}</span>
-                <button class="settings-delete-btn" onclick="event.stopPropagation();removeSettingsMaterial(${idx})" title="${t('btn_remove')}">${deleteIcon}</button>
-            </div>
-            <div class="settings-material-body">${bodyContent}</div>
-        </div>`;
-    }).join('');
+    container.innerHTML = settingsMaterials.map(function (item, idx) {
+        return '<div class="adm-user mat-prod-item" onclick="openMatProductEditor(' + idx + ')">' +
+            '<span class="adm-main"><span class="adm-name">' + escapeHtml(item.name) + '</span><span class="adm-sub">' + escapeHtml(_matProdSub(item)) + '</span></span>' +
+            '<button type="button" class="settings-delete-btn" onclick="event.stopPropagation();removeSettingsMaterial(' + idx + ')" title="' + t('btn_remove') + '">' + deleteIcon + '</button></div>';
+    }).join('') || '<div class="sj-set-empty">' + escapeHtml(t('kappe_settings_no_products')) + '</div>';
     // Isolasjon og festemidler (kappe-katalogen) har egne faner (15-11-2026) — _renderKappeProductLists.
-    container.innerHTML = materialsHtml;
     if (typeof _renderKappeProductLists === 'function') _renderKappeProductLists();
 }
 
-
-function toggleMaterialExpand(headerEl) {
-    const group = headerEl.closest('.settings-material-group');
-    if (group) group.classList.toggle('expanded');
+// ── Vinduet for ett materiale: endres på en KOPI (_mpDraft), lagres først ved «Lagre». ──
+// _mpMode: 'edit' (trykk på en rad i Admin), 'new' (+ Nytt materiale i Admin), 'picker' (+ Nytt materiale i
+// materialvelgeren — admin og montør). Samme vindu i alle tre (09-12-2026).
+var _mpIdx = -1, _mpDraft = null, _mpMode = 'edit';
+function _mpOpen(title, saveLabel) {
+    document.getElementById('mat-prod-title').textContent = title;
+    document.getElementById('mat-prod-save').textContent = saveLabel;
+    document.getElementById('mat-prod-popup').classList.add('active');
 }
-
-function addMaterialUnit(idx) {
+function openMatProductNew(mode, prefill) {
+    if (mode !== 'picker' && !isAdmin) return;
+    _mpMode = mode === 'picker' ? 'picker' : 'new';
+    _mpIdx = -1;
+    _mpDraft = { name: '', type: 'standard', fixedSize: false, allowedUnits: [] };
+    var nm = document.getElementById('mat-prod-name');
+    nm.value = String(prefill || '').trim(); nm.classList.remove('settings-input-error');
+    _mpRender();
+    _mpAddUnit(true);   // Enhet + Størrelser står åpne med en gang (som det gamle skjemaet)
+    _mpOpen(t('placeholder_new_material'), t('btn_add'));
+    // Fokus i SAMME trykk (iPhone åpner bare tastaturet da); med navnet ferdig utfylt (fra søket) trengs det ikke.
+    if (!nm.value) { try { nm.focus({ preventScroll: true }); } catch (e) { nm.focus(); } }
+}
+window.openMatProductNew = openMatProductNew;
+function openMatProductEditor(idx) {
     if (!isAdmin) return;
-    const mat = settingsMaterials[idx];
-    if (!mat.allowedUnits) mat.allowedUnits = [];
-    const container = document.getElementById('settings-material-items');
-    const group = container.children[idx];
-    const addRow = group.querySelector('.settings-material-unit-add');
-    if (!addRow) return;
-
-    // Check if already editing
-    if (group.querySelector('.settings-material-unit-edit')) return;
-
-    const editRow = document.createElement('div');
-    editRow.className = 'settings-material-unit-edit';
-    const inputV = document.createElement('input');
-    inputV.type = 'text';
-    inputV.placeholder = 'Enhetsnavn';
-    inputV.autocapitalize = 'sentences';
-    var okBtn = document.createElement('button');
-    okBtn.className = 'settings-unit-save settings-unit-save-ok';
-    okBtn.textContent = 'OK';
-    var cancelBtn = document.createElement('button');
-    cancelBtn.className = 'settings-unit-save settings-unit-cancel';
-    cancelBtn.textContent = '✕';
-    editRow.appendChild(inputV);
-    editRow.appendChild(okBtn);
-    editRow.appendChild(cancelBtn);
-    addRow.before(editRow);
-    addRow.style.display = 'none';
-    inputV.focus();
-    editRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-
-    function save() {
-        const variant = inputV.value.trim();
-        if (variant && !mat.allowedUnits.some(u => (typeof u === 'string' ? u : (u.plural || u.singular || '')).toLowerCase() === variant.toLowerCase())) {
-            mat.allowedUnits.push(variant);
-            saveMaterialSettings();
-        }
+    var m = settingsMaterials[idx];
+    if (!m) return;
+    _mpMode = 'edit';
+    _mpIdx = idx;
+    _mpDraft = { name: m.name, type: m.type || 'standard', fixedSize: !!m.fixedSize,
+        allowedUnits: (m.type || 'standard') === 'standard' ? (m.allowedUnits || []).map(_variantLabel).filter(function (u) { return u && u.toLowerCase() !== 'stk'; }) : [] };
+    var nm = document.getElementById('mat-prod-name');
+    nm.value = m.name; nm.classList.remove('settings-input-error');
+    _mpRender();
+    _mpOpen(t('mat_prod_title'), t('toolbar_save'));
+}
+function closeMatProductEditor() {
+    _mpIdx = -1; _mpDraft = null;
+    var p = document.getElementById('mat-prod-popup');
+    if (p) p.classList.remove('active');
+}
+function _mpRender() {
+    if (!_mpDraft) return;
+    // Typene som knapper (samme navn og forklaringer som den gamle typelista, _renderMatTypePicker); valgt = oransje,
+    // forklaringen til den valgte grått under. I velgeren også Isolasjon og Festemiddel.
+    var btn = document.getElementById('mat-prod-type-btn');
+    btn.dataset.value = _mpDraft.type; btn.dataset.fixed = _mpDraft.fixedSize ? '1' : '0';
+    var kp = _mpDraft.type === 'isolasjon' || _mpDraft.type === 'festemiddel';
+    btn.textContent = t((kp ? 'kappe_product_type_' : 'material_type_') + _mpDraft.type) + _matTypeSubLabel(_mpDraft.type, _mpDraft.fixedSize);
+    var wrap = document.getElementById('mat-prod-units-wrap');
+    var std = _mpDraft.type === 'standard';
+    wrap.hidden = !std;   // enheter og størrelser bare for Standard (som «Nytt materiale»)
+    if (!std) return;
+    var host = document.getElementById('mat-prod-units');
+    var groups = _variantGroups(_mpDraft.allowedUnits);
+    host.innerHTML = '<div class="mp-units">' + groups.map(function (g, gi) {
+        var sizes = g.items.map(function (it) { return it.size; }).filter(Boolean);
+        return '<div class="mp-unit" onclick="_mpEditUnit(' + gi + ',this)">' +
+            '<span class="mp-unit-text">' + escapeHtml(g.enhet) + (sizes.length ? '<span class="settings-material-unit-size"> · ' + escapeHtml(sizes.join(', ')) + '</span>' : '') + '</span>' +
+            '<button type="button" class="picker-mat-delete-btn mp-unit-del" onclick="event.stopPropagation();_mpRemoveUnit(' + gi + ')" title="' + t('btn_remove') + '">×</button></div>';
+    }).join('') +
+        '<button type="button" class="mp-unit-add" onclick="_mpAddUnit()">' + escapeHtml(t('mat_prod_add_unit')) + '</button></div>';
+}
+// Åpen redigeringsrad (Enhet + Størrelser): bare én om gangen; «Lagre» tar med det som står i den.
+function _mpOpenEdit(row, anchor, replace, noFocus) {
+    var host = document.getElementById('mat-prod-units');
+    var old = host.querySelector('.settings-variant-edit-wrap');
+    if (old) _mpRender();
+    if (replace) { var a = anchor && document.getElementById('mat-prod-units').querySelectorAll('.mp-unit')[replace - 1]; if (a) a.replaceWith(row); }
+    else { var add = host.querySelector('.mp-unit-add'); if (add) { add.before(row); add.hidden = true; } }
+    host._editRow = row;
+    if (!noFocus) row._focus();
+}
+function _mpApplyUnit(gi, enhet, sizes) {
+    if (!enhet && !sizes.length) { _mpRender(); return false; }
+    var tmp = { allowedUnits: _mpDraft.allowedUnits.slice(), defaultUnit: '' };
+    _variantReplaceGroup(tmp, gi, enhet, sizes);
+    _mpDraft.allowedUnits = tmp.allowedUnits.map(_variantLabel).filter(Boolean);
+    _mpRender();
+    return true;
+}
+function _mpAddUnit(noFocus) {
+    var row = _variantEditRow('', [], function (enhet, sizes) { _mpApplyUnit(-1, enhet, sizes); }, _mpRender);
+    row._apply = function () { var e = row.querySelector('.sv-enhet').value.trim(), z = _variantSizesParse(row.querySelector('.sv-size').value); if (e || z.length) _mpApplyUnit(-1, e, z); };
+    _mpOpenEdit(row, null, 0, noFocus === true);
+}
+function _mpEditUnit(gi, el) {
+    var g = _variantGroups(_mpDraft.allowedUnits)[gi];
+    if (!g) return;
+    var row = _variantEditRow(g.enhet, g.items.map(function (it) { return it.size; }).filter(Boolean), function (enhet, sizes) { _mpApplyUnit(gi, enhet, sizes); }, _mpRender);
+    row._apply = function () { var e = row.querySelector('.sv-enhet').value.trim(), z = _variantSizesParse(row.querySelector('.sv-size').value); if (e) _mpApplyUnit(gi, e, z); };
+    _mpOpenEdit(row, el, gi + 1);
+}
+function _mpRemoveUnit(gi) {
+    var g = _variantGroups(_mpDraft.allowedUnits)[gi];
+    if (!g) return;
+    var gone = {};
+    g.items.forEach(function (it) { gone[it.label.toLowerCase()] = 1; });
+    _mpDraft.allowedUnits = _mpDraft.allowedUnits.filter(function (u) { return !gone[u.toLowerCase()]; });
+    _mpRender();
+}
+function openMatProductTypePicker() {
+    if (!_mpDraft) return;
+    // Isolasjon/festemiddel bare når et NYTT materiale legges til fra velgeren (eget register — kan ikke «byttes til»).
+    _renderMatTypePicker(_mpDraft.type, function (value, fixedSize) {
+        // Åpen enhet-rad tas med før typen byttes (så det som er skrevet ikke forsvinner hvis man bytter tilbake).
+        var er = document.querySelector('#mat-prod-units .settings-variant-edit-wrap');
+        if (er && er._apply) er._apply();
+        _mpDraft.type = value;
+        _mpDraft.fixedSize = value === 'mansjett' ? !!fixedSize : false;
+        _mpRender();
+        if (value === 'standard' && !_mpDraft.allowedUnits.length) _mpAddUnit(true);
+    }, _mpMode === 'picker', _mpDraft.fixedSize);
+}
+window.openMatProductTypePicker = openMatProductTypePicker;
+async function saveMatProductEditor() {
+    if (!_mpDraft || (_mpMode !== 'picker' && !isAdmin)) return;
+    var m = _mpMode === 'edit' ? settingsMaterials[_mpIdx] : null;
+    if (_mpMode === 'edit' && !m) { closeMatProductEditor(); return; }
+    var host = document.getElementById('mat-prod-units');
+    var er = host && host.querySelector('.settings-variant-edit-wrap');
+    if (er && er._apply) er._apply();   // skrevet uten OK: tas med
+    var nameEl = document.getElementById('mat-prod-name');
+    var name = String(nameEl.value || '').trim();
+    if (!name) { _flashInputError(nameEl); return; }
+    var d = _mpDraft;
+    var fixed = d.type === 'mansjett' ? !!d.fixedSize : false;   // fixedSize gjelder bare mansjett
+    if (_mpMode === 'picker') {
+        var r = _pickerAddMaterial(name, d.type, d.type === 'standard' ? d.allowedUnits.slice() : [], fixed);
+        if (!r.ok) return;
+        closeMatProductEditor();
+        _pickerUseNewMaterial.apply(null, r.use);
+        return;
+    }
+    if (settingsMaterials.some(function (o, i) { return i !== _mpIdx && o.name.toLowerCase() === name.toLowerCase(); })) {
+        showNotificationModal(t('settings_material_exists'));
+        return;
+    }
+    if (_mpMode === 'new') {
+        settingsMaterials.push({ name: name, type: d.type, defaultUnit: 'stk', allowedUnits: d.type === 'standard' ? d.allowedUnits.slice() : [], fixedSize: fixed });
+        closeMatProductEditor();
+        _sortSettingsMaterials(settingsMaterials);
         renderMaterialSettingsItems();
+        await saveMaterialSettings();
+        return;
     }
-    function cancel() { renderMaterialSettingsItems(); }
-    okBtn.addEventListener('click', save);
-    cancelBtn.addEventListener('click', cancel);
-    function handleKey(e) {
-        if (e.key === 'Enter') { e.preventDefault(); save(); }
-        if (e.key === 'Escape') { cancel(); }
+    m.name = name;
+    m.type = d.type;
+    m.fixedSize = d.type === 'mansjett' ? !!d.fixedSize : false;   // fixedSize gjelder bare mansjett
+    if (d.type === 'standard') {
+        m.allowedUnits = d.allowedUnits.slice();
+        var defLc = String(m.defaultUnit || '').toLowerCase();
+        if (!m.allowedUnits.some(function (u) { return u.toLowerCase() === defLc; })) m.defaultUnit = m.allowedUnits[0] || 'stk';
+    } else {
+        m.defaultUnit = 'stk';
+        m.allowedUnits = [{ singular: 'stk', plural: 'stk' }];
     }
-    inputV.addEventListener('keydown', handleKey);
+    closeMatProductEditor();
+    _sortSettingsMaterials(settingsMaterials);
+    renderMaterialSettingsItems();
+    await saveMaterialSettings();
 }
+window.openMatProductEditor = openMatProductEditor;
+window.closeMatProductEditor = closeMatProductEditor;
+window.saveMatProductEditor = saveMatProductEditor;
 
-function editMaterialUnit(idx, unitIdx, itemEl) {
-    if (!isAdmin) return;
-    const mat = settingsMaterials[idx];
-    const units = mat.allowedUnits || [];
-    const oldUnit = units[unitIdx] || '';
-    const oldValue = typeof oldUnit === 'string' ? oldUnit : (oldUnit.plural || oldUnit.singular || '');
-
-    const editRow = document.createElement('div');
-    editRow.className = 'settings-material-unit-edit';
-    const inputV = document.createElement('input');
-    inputV.type = 'text';
-    inputV.value = oldValue;
-    inputV.placeholder = 'Enhetsnavn';
-    var okBtn = document.createElement('button');
-    okBtn.className = 'settings-unit-save settings-unit-save-ok';
-    okBtn.textContent = 'OK';
-    var cancelBtn = document.createElement('button');
-    cancelBtn.className = 'settings-unit-save settings-unit-cancel';
-    cancelBtn.textContent = '✕';
-    editRow.appendChild(inputV);
-    editRow.appendChild(okBtn);
-    editRow.appendChild(cancelBtn);
-    // itemEl er blyantKNAPPEN (onclick sender this) — erstatt hele RADEN, ikke
-    // knappen. Uten .closest() ble stjernen og variantnavnet stående igjen ved
-    // siden av input-feltet, så navnet vistes to ganger under redigering.
-    // Samme mønster som editKappeProductUnit.
-    (itemEl.closest('.settings-material-unit-item') || itemEl).replaceWith(editRow);
-    inputV.focus();
-    inputV.select();
-
-    function save() {
-        const variant = inputV.value.trim();
-        if (variant && variant !== oldValue) {
-            if (!mat.allowedUnits) mat.allowedUnits = units.slice();
-            mat.allowedUnits[unitIdx] = variant;
-            // Var den omdøpte varianten standard, skal den FORTSATT være det —
-            // det er samme variant, bare nytt navn. Uten dette ble defaultUnit
-            // hengende på det gamle navnet (samme opprydning som
-            // removeMaterialUnit gjør ved sletting).
-            if (mat.defaultUnit === oldValue) mat.defaultUnit = variant;
-            saveMaterialSettings();
+// Redigeringsraden for en enhet: Enhet + Størrelser (valgfri, flere på en gang) + OK + ✕, og en grå
+// forklaring under. Enter i Enhet → Størrelser, Enter i Størrelser → lagre. onSave(enhet, [størrelser]).
+function _variantEditRow(enhet, sizes, onSave, onCancel) {
+    var row = document.createElement('div');
+    row.className = 'settings-variant-edit-wrap';
+    row.innerHTML = '<div class="settings-material-unit-edit settings-variant-edit">' +
+        '<input type="text" class="sv-enhet" autocapitalize="sentences" enterkeyhint="next" placeholder="' + escapeHtml(t('variant_ph_unit')) + '">' +
+        '<input type="text" class="sv-size" placeholder="' + escapeHtml(t('variant_ph_size')) + '">' +
+        '<button class="settings-unit-save settings-unit-save-ok">OK</button>' +
+        '<button class="settings-unit-save settings-unit-cancel">✕</button></div>' +
+        '<div class="settings-variant-hint">' + escapeHtml(t('variant_size_hint')) + '</div>';
+    var inE = row.querySelector('.sv-enhet'), inS = row.querySelector('.sv-size');
+    inE.value = enhet || ''; inS.value = (sizes || []).join(', ');
+    var save = function () { onSave(String(inE.value || '').trim(), _variantSizesParse(inS.value)); };
+    row.querySelector('.settings-unit-save-ok').addEventListener('click', save);
+    row.querySelector('.settings-unit-cancel').addEventListener('click', onCancel);
+    inE.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); inS.focus(); }
+        if (e.key === 'Escape') onCancel();
+    });
+    inS.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); save(); }
+        if (e.key === 'Escape') onCancel();
+    });
+    row._focus = function () { inE.focus(); };
+    return row;
+}
+// Bytt ut én enhet (gi = gruppe-nr., -1 = ny) med enhet × størrelser, på samme plass i lista. Finnes enheten
+// fra før (ny / omdøpt til en annen enhet), slås størrelsene sammen med den. Standardvalget følger med: var
+// standard i gruppen, blir den stående hvis størrelsen fortsatt finnes, ellers den minste størrelsen.
+function _variantReplaceGroup(mat, gi, enhet, sizes) {
+    var list = (mat.allowedUnits || []).map(_variantLabel);
+    var groups = _variantGroups(list);
+    var old = gi >= 0 ? groups[gi] : null;
+    var defLc = String(mat.defaultUnit || '').toLowerCase();
+    var wasDef = !!(old && old.items.some(function (it) { return it.label.toLowerCase() === defLc; }));
+    var target = groups.find(function (g, k) { return k !== gi && g.enhet.toLowerCase() === enhet.toLowerCase(); });
+    var keep = target ? target.items.map(function (it) { return it.size; }) : [];
+    var all = keep.concat(sizes);
+    var seen = {};
+    all = all.filter(function (x) { var k = String(x).toLowerCase(); if (seen[k]) return false; seen[k] = true; return true; });
+    all.sort(_variantSizeCmp);
+    var labels = all.length ? all.map(function (z) { return _variantJoin(target ? target.enhet : enhet, z); }) : [target ? target.enhet : enhet];
+    var out = [], placed = false;
+    groups.forEach(function (g, k) {
+        if (g === target || (k === gi && !target)) {
+            if (!placed) { out = out.concat(labels); placed = true; }
+            return;
         }
-        renderMaterialSettingsItems();
+        if (k === gi) return;   // flyttet inn i en annen enhet
+        out = out.concat(g.items.map(function (it) { return it.label; }));
+    });
+    if (!placed) out = out.concat(labels);
+    mat.allowedUnits = out;
+    if (wasDef || !mat.defaultUnit) {
+        var still = labels.find(function (l) { return l.toLowerCase() === defLc; });
+        mat.defaultUnit = still || labels[0];
     }
-    function cancel() { renderMaterialSettingsItems(); }
-    okBtn.addEventListener('click', save);
-    cancelBtn.addEventListener('click', cancel);
-    function handleKey(e) {
-        if (e.key === 'Enter') { e.preventDefault(); save(); }
-        if (e.key === 'Escape') { cancel(); }
-    }
-    inputV.addEventListener('keydown', handleKey);
 }
 
-function setDefaultVariant(idx, unitIdx) {
-    if (!isAdmin) return;
-    var mat = settingsMaterials[idx];
-    if (!mat.allowedUnits) return;
-    var variant = mat.allowedUnits[unitIdx];
-    var label = typeof variant === 'string' ? variant : (variant.plural || variant.singular || '');
-    mat.defaultUnit = label;
-    renderMaterialSettingsItems();
-    saveMaterialSettings();
-}
-
-function removeMaterialUnit(idx, unitIdx) {
-    if (!isAdmin) return;
-    const mat = settingsMaterials[idx];
-    if (!mat.allowedUnits) return;
-    var removed = mat.allowedUnits[unitIdx];
-    var removedLabel = typeof removed === 'string' ? removed : (removed && (removed.plural || removed.singular) || '');
-    mat.allowedUnits.splice(unitIdx, 1);
-    if (mat.defaultUnit && mat.defaultUnit === removedLabel) {
-        var next = mat.allowedUnits[0];
-        mat.defaultUnit = next ? (typeof next === 'string' ? next : (next.plural || next.singular || '')) : '';
-    }
-    renderMaterialSettingsItems();
-    saveMaterialSettings();
-}
 
 
 // Faner på en innstillingsside (.set-tabs + .set-tab-panel[data-tab]): viser bare valgt del,
@@ -6540,73 +6610,11 @@ function setSettingsTab(btn, noScroll) {
 }
 
 
-function updateSettingsUnitFields() {
-    var type = document.getElementById('settings-new-material-type').value;
-    var variantField = document.getElementById('settings-new-material-variant');
-    var variantContainer = variantField ? variantField.closest('.settings-add-unit-fields') : null;
-    var fixedUnit = type !== 'standard';
-    if (variantContainer) {
-        variantContainer.style.display = fixedUnit ? 'none' : '';
-    }
-    if (fixedUnit && variantField) {
-        variantField.value = '';
-    }
-}
 
 // Tomt påkrevd felt i et «Nytt …»-skjema i Meny: rød ramme i 1,5 s (samme i Materialer, Isolasjon, Festemidler).
 function _flashInputError(input) {
     input.classList.add('settings-input-error');
     setTimeout(function () { input.classList.remove('settings-input-error'); }, 1500);
-}
-async function addSettingsMaterial() {
-    if (!isAdmin) return;
-    const input = document.getElementById('settings-new-material');
-    const variantInput = document.getElementById('settings-new-material-variant');
-    const val = input.value.trim();
-    const typeSelect = document.getElementById('settings-new-material-type');
-    const type = typeSelect.value;
-    const variant = variantInput.value.trim();
-
-    // Validate required fields
-    if (!val) { _flashInputError(input); return; }
-    // Kappe-produkt (isolasjon/festemiddel) → kappe-katalogen, ikke materialliste.
-    if (type === 'isolasjon' || type === 'festemiddel') {
-        var rk = _addKappeProduct(val, type);
-        if (!rk.ok) { showNotificationModal(t('kappe_settings_duplicate')); return; }
-        input.value = '';
-        variantInput.value = '';
-        typeSelect.value = 'standard';
-        updateSettingsUnitFields();
-        renderMaterialSettingsItems();
-        showNotificationModal(t('settings_material_added'), true);
-        return;
-    }
-    if (settingsMaterials.some(m => m.name.toLowerCase() === val.toLowerCase())) {
-        showNotificationModal(t('settings_material_exists'));
-        return;
-    }
-    const allowedUnits = [];
-    let defaultUnit = 'stk';
-    if (type === 'standard' && variant) {
-        allowedUnits.push(variant);
-    }
-    if (type !== 'standard') {
-        defaultUnit = 'stk';
-    }
-    // fixedSize fra type-knappens data-fixed (satt av openNewMatTypePicker).
-    var newFixed = (function() {
-        var b = document.getElementById('settings-new-material-type-btn');
-        return !!(b && b.dataset.fixed === '1' && type === 'mansjett');
-    })();
-    settingsMaterials.push({ name: val, type: type, defaultUnit: defaultUnit, allowedUnits: allowedUnits, fixedSize: newFixed });
-    _sortSettingsMaterials(settingsMaterials);
-    input.value = '';
-    variantInput.value = '';
-    typeSelect.value = 'standard';
-    updateSettingsUnitFields();
-    renderMaterialSettingsItems();
-    await saveMaterialSettings();
-    showNotificationModal(t('settings_material_added'), true);
 }
 
 // ── Legg til materiale direkte fra material-pickeren ─────────────────────────
@@ -6656,68 +6664,13 @@ function _addKappeProduct(name, type, group) {
     return { ok: true };
 }
 
-// HTML for add-skjemaet nederst i pickeren (gjenbruker settings-klasser for stil).
-// Er hurtig-skjemaet i velgeren utfoldet? Må ligge utenfor funksjonen fordi
-// renderPickerList() bygger lista på nytt ved hver render — ellers ville skjemaet
-// klappet igjen hver gang noe endres i lista.
+// (Beholdt for eldre kall: det fantes et utfoldet skjema i velgeren. Nå åpner «+ Nytt materiale» vinduet.)
 var _pickerAddMatOpen = false;
+function _togglePickerAddMaterial() { openPickerNewMaterial(''); }
 
-// Velgerens jobb er å vise REGISTRERTE materialer. «Nytt materiale» er en
-// snarvei så admin slipper å gå via Innstillinger, men den skal ikke ta plass
-// fra lista — derfor sammenslått til én rad som folder ut ved trykk.
-// Skjemaet står nå alltid åpent (bruker 16-11-2026: «hvorfor ikke ha den ekspandert hele tiden?»
-// — det ligger nederst og tar ikke plass fra lista). Kallet beholdes for eldre lenker: fokus i navnet.
-function _togglePickerAddMaterial() {
-    var wrap = document.getElementById('picker-add-material-wrap');
-    var inp = document.getElementById('picker-new-material');
-    if (inp) inp.focus();
-    if (wrap && wrap.scrollIntoView) wrap.scrollIntoView({ block: 'nearest' });
-}
-
-function _pickerAddMaterialFormHtml() {
-    // Alltid åpent nederst, skilt fra lista med samme grå stripe som seksjonene.
-    return '<div class="picker-section-gap" aria-hidden="true"></div>' +
-    '<div class="picker-add-material-wrap picker-add-mat--open" id="picker-add-material-wrap">' +
-    '<div class="settings-add-material-row picker-add-material" id="picker-add-material-body">' +
-        '<div class="settings-add-material-row-top">' +
-            '<div class="settings-add-material-field">' +
-                '<label class="settings-add-label">' + escapeHtml(t('placeholder_new_material')) + ' <span class="spec-required-star">*</span></label>' +
-                '<input type="text" id="picker-new-material" autocapitalize="sentences">' +
-            '</div>' +
-        '</div>' +
-        '<div class="settings-add-material-row-bottom">' +
-            '<div class="settings-add-material-field">' +
-                '<label class="settings-add-label">Type <span class="spec-required-star">*</span></label>' +
-                // Samme egendefinerte type-velger som Innstillinger (knapp + skjult select).
-                '<button type="button" id="picker-new-material-type-btn" class="settings-material-type-btn" data-value="standard" onclick="event.stopPropagation();openPickerMatTypePicker()">' + t('material_type_standard') + '</button>' +
-                '<select id="picker-new-material-type" style="display:none" onchange="_updatePickerVariantField()">' +
-                    '<option value="standard">' + t('material_type_standard') + '</option>' +
-                    '<option value="mansjett">' + t('material_type_mansjett') + '</option>' +
-                    '<option value="brannpakning">' + t('material_type_brannpakning') + '</option>' +
-                    '<option value="kabelhylse">' + t('material_type_kabelhylse') + '</option>' +
-                    '<option value="isolasjon">' + t('kappe_product_type_isolasjon') + '</option>' +
-                    '<option value="festemiddel">' + t('kappe_product_type_festemiddel') + '</option>' +
-                '</select>' +
-            '</div>' +
-            '<div class="settings-add-unit-fields" id="picker-variant-field">' +
-                '<label class="settings-add-label">Enhet (valgfri)</label>' +
-                // Kortere placeholder enn i Innstillinger: feltet deler linje med
-                // Type, så «f.eks. patron, plate» ble klippet på 360px.
-                '<input type="text" id="picker-new-material-variant" autocapitalize="sentences" placeholder="f.eks. patron">' +
-            '</div>' +
-        '</div>' +
-        '<button type="button" class="settings-add-btn" onclick="addPickerMaterial()">' + t('btn_add') + '</button>' +
-    '</div>' +
-    '</div>';
-}
-
-// «+ Nytt materiale» (fast knapp nederst i materialvelgeren / «+ Nytt materiale «x»» når søket ikke
-// finner noe): samme felt som før (_pickerAddMaterialFormHtml, samme ID-er → addPickerMaterial
-// virker uendret), men i eget vindu med Avbryt / Legg til.
-// «+ Nytt materiale» ligger SIST I LISTA (rulleinnhold), festet nederst (sticky) når tastaturet er
-// lukket — så den alltid synes — og vanlig siste rad mens man skriver (bruker 29-11-2026: ikke skjul,
-// gjør den til rulleinnhold). Lista tegnes på nytt med innerHTML; vakten legger foten tilbake sist
-// (før en ev. innflyttet verktøylinje).
+// «+ Nytt materiale» i materialvelgeren ligger SIST I LISTA og ruller med den (09-12-2026, bruker: «jeg tror
+// faktisk vi kan droppe å ha den fixed på bunn» — likt Admin › Materialer). Lista tegnes på nytt med innerHTML;
+// vakten legger foten tilbake sist (før en ev. innflyttet verktøylinje).
 (function () {
     function init() {
         var list = document.getElementById('picker-overlay-list'), foot = document.getElementById('picker-overlay-foot');
@@ -6732,158 +6685,55 @@ function _pickerAddMaterialFormHtml() {
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
-function openPickerNewMaterial(prefill) {
-    var body = document.getElementById('picker-newmat-body');
-    var pop = document.getElementById('picker-newmat-popup');
-    if (!body || !pop) return;
-    body.innerHTML = _pickerAddMaterialFormHtml();
-    body.querySelectorAll('.picker-section-gap, .settings-add-btn').forEach(function (el) { el.remove(); });   // vinduet har egne knapper
-    var lbl = body.querySelector('.settings-add-material-row-top .settings-add-label');   // tittelen sier «Nytt materiale» → feltet heter «Navn»
-    if (lbl && lbl.firstChild) lbl.firstChild.textContent = t('mat_name_label') + ' ';
-    var nameEl = document.getElementById('picker-new-material');
-    if (nameEl) {
-        nameEl.value = String(prefill || '').trim();
-        nameEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); pickerNewMatSubmit(); } });
-    }
-    if (typeof applyTranslations === 'function') applyTranslations();
-    pop.classList.add('active');
-}
-function closePickerNewMaterial() {
-    var pop = document.getElementById('picker-newmat-popup');
-    if (pop) pop.classList.remove('active');
-}
-async function pickerNewMatSubmit() {
-    var nameEl = document.getElementById('picker-new-material');
-    if (!nameEl || !String(nameEl.value || '').trim()) { if (nameEl) { nameEl.classList.add('settings-input-error'); setTimeout(function () { nameEl.classList.remove('settings-input-error'); }, 1500); } return; }
-    await addPickerMaterial();
-    // Lagt til → addPickerMaterial tømmer navnefeltet; ellers (finnes fra før o.l.) blir vinduet stående.
-    var still = document.getElementById('picker-new-material');
-    if (!still || !String(still.value || '').trim()) closePickerNewMaterial();
-}
+// «+ Nytt materiale» / «+ Nytt materiale «søk»» i velgeren = SAMME VINDU som Admin › Materialer (#mat-prod-popup,
+// modus 'picker': Type har også Isolasjon og Festemiddel, fordi velgeren har én felles liste).
+function openPickerNewMaterial(prefill) { openMatProductNew('picker', prefill); }
 window.openPickerNewMaterial = openPickerNewMaterial;
-window.closePickerNewMaterial = closePickerNewMaterial;
-window.pickerNewMatSubmit = pickerNewMatSubmit;
 
-// Åpner den egendefinerte type-velgeren (samme som Innstillinger) for picker-skjemaet.
-// includeKappe=true → isolasjon/festemiddel er med. Oppdaterer skjult select + knapp-label.
-function openPickerMatTypePicker() {
-    var sel = document.getElementById('picker-new-material-type');
-    if (!sel || typeof _renderMatTypePicker !== 'function') return;
-    var btnP = document.getElementById('picker-new-material-type-btn');
-    _renderMatTypePicker(sel.value, function(newValue, fixedSize) {
-        sel.value = newValue;
-        var btn = document.getElementById('picker-new-material-type-btn');
-        if (btn) {
-            var lblKey = (newValue === 'isolasjon' || newValue === 'festemiddel')
-                ? ('kappe_product_type_' + newValue)
-                : ('material_type_' + newValue);
-            btn.dataset.value = newValue;
-            btn.dataset.fixed = fixedSize ? '1' : '0';
-            btn.textContent = t(lblKey) + _matTypeSubLabel(newValue, fixedSize);
-        }
-        if (typeof _updatePickerVariantField === 'function') _updatePickerVariantField();
-    }, true, btnP && btnP.dataset.fixed === '1');
-}
-
-// Variant-feltet gjelder kun for type 'standard' (som i Innstillinger).
-function _updatePickerVariantField() {
-    var typeEl = document.getElementById('picker-new-material-type');
-    var field = document.getElementById('picker-variant-field');
-    if (!typeEl || !field) return;
-    var isStandard = typeEl.value === 'standard';
-    field.style.display = isStandard ? '' : 'none';
-    if (!isStandard) {
-        var v = document.getElementById('picker-new-material-variant');
-        if (v) v.value = '';
-    }
-}
-
-async function addPickerMaterial() {
-    var nameEl = document.getElementById('picker-new-material');
-    var typeEl = document.getElementById('picker-new-material-type');
-    var variantEl = document.getElementById('picker-new-material-variant');
-    if (!nameEl || !typeEl) return;
-    var val = (nameEl.value || '').trim();
-    var type = typeEl.value || 'standard';
-    var variant = variantEl ? (variantEl.value || '').trim() : '';
-    if (!val) {
-        nameEl.classList.add('settings-input-error');
-        setTimeout(function() { nameEl.classList.remove('settings-input-error'); }, 1500);
-        return;
-    }
-    // Montør: eget materiale med en gang + forslag til admin (MONTØRENS MATERIALER).
+// Legger til fra velgeren: admin → felles lista, montør → eget materiale + forslag til admin (MONTØRENS
+// MATERIALER). variants = enhetene/størrelsene fra vinduet. Gir { ok, use:[navn, type, variant] } — vinduet lukkes
+// før det nye materialet tas i bruk (_pickerUseNewMaterial åpner ev. neste vindu).
+function _pickerAddMaterial(val, type, variants, fixedSize) {
+    variants = (variants || []).filter(Boolean);
+    var variant = variants[0] || '';
     if (!isAdmin) {
-        var fixedM = (function() {
-            var b = document.getElementById('picker-new-material-type-btn');
-            return !!(b && b.dataset.fixed === '1' && type === 'mansjett');
-        })();
-        var rm = _matAddMine(val, type, variant, fixedM);
-        if (!rm.ok) { showNotificationModal(t(_matIsKappeType(type) ? 'kappe_settings_duplicate' : 'settings_material_exists')); return; }
-        nameEl.value = '';
-        if (variantEl) variantEl.value = '';
-        typeEl.value = 'standard';
-        _pickerAddMatOpen = false;
-        _pickerUseNewMaterial(val, type, variant);
-        return;
+        var rm = _matAddMine(val, type, variants, fixedSize);
+        if (!rm.ok) { showNotificationModal(t(_matIsKappeType(type) ? 'kappe_settings_duplicate' : 'settings_material_exists')); return { ok: false }; }
+        return { ok: true, use: [val, type, variant] };
     }
-    // Kappe-produkt (isolasjon/festemiddel) → kappe-katalogen, ikke materialliste.
+    // Kappe-produkt (isolasjon/festemiddel) → kappe-katalogen, ikke materiallista.
     if (type === 'isolasjon' || type === 'festemiddel') {
         var rk = _addKappeProduct(val, type);
-        if (!rk.ok) { showNotificationModal(t('kappe_settings_duplicate')); return; }
-        nameEl.value = '';
-        if (variantEl) variantEl.value = '';
-        typeEl.value = 'standard';
-        _pickerAddMatOpen = false;   // Lukk snarveien — lista skal ha fokus igjen.
-        _pickerUseNewMaterial(val, type, '');
-        return;
+        if (!rk.ok) { showNotificationModal(t('kappe_settings_duplicate')); return { ok: false }; }
+        return { ok: true, use: [val, type, ''] };
     }
     var current = Array.isArray(cachedMaterialOptions) ? cachedMaterialOptions : [];
-    var existing = current.find(function(m) { return (m.name || '').toLowerCase() === val.toLowerCase(); });
+    var existing = current.find(function (m) { return (m.name || '').toLowerCase() === val.toLowerCase(); });
     if (existing) {
-        // Materialet finnes. Er en variant oppgitt → LEGG den til på det
-        // eksisterende materialet (så du kan utvide et materiale du nettopp la
-        // til). Uten variant, eller hvis varianten finnes → «finnes allerede».
-        var variantExists = (existing.allowedUnits || []).some(function(u) {
-            return (typeof u === 'string' ? u : (u.plural || u.singular || '')).toLowerCase() === variant.toLowerCase();
-        });
-        if (type === 'standard' && variant && !variantExists) {
-            existing.allowedUnits = (existing.allowedUnits || []).concat([variant]);
+        // Finnes materialet: nye enheter/størrelser legges til på det (så du kan utvide et materiale du nettopp
+        // la til). Ingenting nytt → «finnes allerede».
+        var haveLc = (existing.allowedUnits || []).map(function (u) { return _variantLabel(u).toLowerCase(); });
+        var newVs = variants.filter(function (v) { return haveLc.indexOf(v.toLowerCase()) === -1; });
+        if (type === 'standard' && newVs.length) {
+            existing.allowedUnits = (existing.allowedUnits || []).concat(newVs);
             var updatedV = current.slice();
             cachedMaterialOptions = updatedV;
             if (typeof settingsMaterials !== 'undefined' && Array.isArray(settingsMaterials)) settingsMaterials = updatedV.slice();
             _persistMaterialsDoc(updatedV);
-            nameEl.value = '';
-            if (variantEl) variantEl.value = '';
-            typeEl.value = 'standard';
-            _pickerAddMatOpen = false;   // Lukk snarveien — lista skal ha fokus igjen.
-            _pickerUseNewMaterial(existing.name, type, variant);
-            return;
+            return { ok: true, use: [existing.name, type, newVs[0]] };
         }
         showNotificationModal(t('settings_material_exists'));
-        return;
+        return { ok: false };
     }
-    var allowedUnits = [];
-    if (type === 'standard' && variant) allowedUnits.push(variant);
-    // fixedSize fra type-knappens data-fixed (satt av openPickerMatTypePicker).
-    var fixedSize = (function() {
-        var b = document.getElementById('picker-new-material-type-btn');
-        return !!(b && b.dataset.fixed === '1' && type === 'mansjett');
-    })();
-    var newMat = { name: val, type: type, defaultUnit: 'stk', allowedUnits: allowedUnits, fixedSize: fixedSize };
+    var newMat = { name: val, type: type, defaultUnit: 'stk', allowedUnits: type === 'standard' ? variants.slice() : [], fixedSize: !!fixedSize && type === 'mansjett' };
     var updated = current.slice();
     updated.push(newMat);
-    updated.sort(function(a, b) { return _cmpText(a.name, b.name); });
+    updated.sort(function (a, b) { return _cmpText(a.name, b.name); });
     cachedMaterialOptions = updated;
-    // Hold settings-arrayet i synk hvis det finnes (Innstillinger reloader uansett ved åpning).
-    if (typeof settingsMaterials !== 'undefined' && Array.isArray(settingsMaterials)) {
-        settingsMaterials = updated.slice();
-    }
+    // Hold settings-arrayet i synk hvis det finnes (Innstillinger laster på nytt ved åpning uansett).
+    if (typeof settingsMaterials !== 'undefined' && Array.isArray(settingsMaterials)) settingsMaterials = updated.slice();
     _persistMaterialsDoc(updated);
-    nameEl.value = '';
-    if (variantEl) variantEl.value = '';
-    typeEl.value = 'standard';
-    _pickerAddMatOpen = false;   // Lukk snarveien — lista skal ha fokus igjen.
-    _pickerUseNewMaterial(val, type, variant);
+    return { ok: true, use: [val, type, variant] };
 }
 // Bruker 15-11-2026: «montører legger ikke til et nytt produkt med mindre de faktisk skal bruke
 // det» → det nye materialet tas i bruk med en gang (gjelder admin og montør likt). Vinduet for
@@ -6909,49 +6759,6 @@ function removeSettingsMaterial(idx) {
 }
 
 
-function editSettingsMaterial(idx) {
-    if (!isAdmin) return;
-    const container = document.getElementById('settings-material-items');
-    const item = container.children[idx];
-    const span = item.querySelector('.settings-material-name-display');
-    if (!span) return;
-    const oldVal = settingsMaterials[idx].name;
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'settings-list-edit-input';
-    input.value = oldVal;
-    input.onclick = function(e) { e.stopPropagation(); };
-    span.replaceWith(input);
-    input.focus();
-    input.select();
-    let saved = false;
-    async function save() {
-        if (saved) return;
-        saved = true;
-        const newVal = input.value.trim();
-        if (!newVal || newVal === oldVal) {
-            const newSpan = document.createElement('span');
-            newSpan.className = 'settings-material-name-display';
-            newSpan.textContent = oldVal;
-            if (input.parentNode) input.replaceWith(newSpan);
-            return;
-        }
-        if (settingsMaterials.some((m, i) => i !== idx && m.name.toLowerCase() === newVal.toLowerCase())) {
-            showNotificationModal(t('settings_material_exists'));
-            renderMaterialSettingsItems();
-            return;
-        }
-        settingsMaterials[idx].name = newVal;
-        _sortSettingsMaterials(settingsMaterials);
-        renderMaterialSettingsItems();
-        await saveMaterialSettings();
-    }
-    input.addEventListener('blur', save);
-    input.addEventListener('keydown', function(e) {
-        if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
-        if (e.key === 'Escape') { saved = true; renderMaterialSettingsItems(); }
-    });
-}
 
 // «· rull» / «· fast»-suffiks på type-KNAPPENE. KUN mansjett har dette skillet
 // (ferdigstøpte mansjetter i faste størrelser vs. rull); øvrige typer, inkludert
@@ -6970,7 +6777,7 @@ function _matTypeSubLabel(type, fixedSize) {
 }
 
 // Felles popup-renderer for type-velger. Brukes både for eksisterende materiale
-// (changeMaterialType) og for nytt materiale (oppdaterer skjult select + button-label).
+// (materialvinduet openMatProductTypePicker, godkjenningsvinduet openMatReviewTypePicker) og for nytt materiale.
 // currentFixed: gjeldende fixedSize-flagg. KUN mansjett står som to oppføringer —
 // «rull» (kappes, gir meter-total) og «fast størrelse» (ferdigstøpte mansjetter,
 // bestilles i stk, ingen meter-total). Internt er typen den samme for begge, så
@@ -7034,6 +6841,7 @@ function _renderMatTypePicker(currentValue, onSelect, includeKappe, currentFixed
         dropdown.appendChild(item);
     });
 
+    _ddNav(dropdown, t('mat_review_type'));
     document.body.appendChild(backdrop);
     document.body.appendChild(dropdown);
     requestAnimationFrame(() => {
@@ -7042,37 +6850,67 @@ function _renderMatTypePicker(currentValue, onSelect, includeKappe, currentFixed
     });
 }
 
-function openMatTypeDropdown(btn, idx) {
-    _renderMatTypePicker(btn.dataset.value, function(value, fixedSize) {
-        changeMaterialType(idx, value, fixedSize);
-    }, false, btn.dataset.fixed === '1');
+// ── NEDTREKKSLISTE FRA ET VINDU = ETT STEG INN (09-12-2026) ──────────────────────────────────────────────────
+// Bruker: «når vi lukker denne så vil den første popup dukke opp … men det er ingenting som indikerer at popup 2
+// er nr 2». På telefon ERSTATTER lista vinduet den åpnes fra (POPUP-STABEL). Som på iPhone/Android (et valg i
+// et ark åpner et nytt steg i samme ark): toppen viser «‹ <vinduets navn>» øverst og listens tittel under,
+// venstrejustert som tittelen i vinduene — så det er tydelig at man er ett steg inne og hvor tilbake fører.
+// ALLTID to linjer (én linje med tittelen i midten ble prøvd: lange vindusnavn kuttet/brøt ulikt pr. vindu). ‹ = tilbake til vinduet uten
+// endring (samme som telefonens tilbake, dra ned og trykk på den mørke flaten). Åpnes lista fra en SIDE (ingen
+// vindu bak) = første nivå: bare tittelen. Nettbrett/PC: lista står ved feltet med vinduet synlig — bare tittel.
+// Alle lister går via _ddNav (typelistene, <select> som ark) — ny nedtrekksliste: kall _ddNav(dd, tittel)
+// rett før den legges i body.
+function _ddParentWindow() {
+    if (!_popupSheetMode()) return null;
+    var best = null, bz = -1;
+    Array.prototype.forEach.call(document.querySelectorAll(_SHEET_BD_SEL), function (el) {
+        if (!el.classList.contains('active') || /--hidden\b/.test(el.className) || el.classList.contains('popup-under')) return;
+        var c = getComputedStyle(el);
+        if (c.display === 'none' || c.visibility === 'hidden' || !el.getClientRects().length) return;
+        var z = parseInt(c.zIndex, 10) || 0;
+        if (z >= bz) { bz = z; best = el; }
+    });
+    return best;
+}
+function _ddWindowTitle(bd) {
+    var h = bd.querySelector('.template-editor-header, .spec-popup-header, .fakturaadresse-popup-header, .confirm-modal-title, .confirm-modal-text');
+    if (!h) return '';
+    var sp = h.querySelector('span');
+    var txt = sp && sp.textContent.trim() ? sp.textContent : Array.prototype.filter.call(h.childNodes, function (n) {
+        return n.nodeType === 3 || (n.nodeType === 1 && n.tagName !== 'BUTTON');
+    }).map(function (n) { return n.textContent; }).join('');
+    return txt.replace(/\s+/g, ' ').trim().replace(/^\+\s*/, '');
+}
+function _ddNav(dd, title) {
+    var head = dd.querySelector(':scope > .mat-type-dropdown-title');
+    title = String(title || (head ? head.textContent : '') || '').replace(/\s*\*$/, '').trim();
+    var bd = _ddParentWindow();
+    if (!bd) {
+        if (title && !head) {
+            var h = document.createElement('div');
+            h.className = 'mat-type-dropdown-title';
+            h.textContent = title;
+            dd.insertBefore(h, dd.firstChild);
+        }
+        return;
+    }
+    if (head) head.remove();
+    var nav = document.createElement('div');
+    nav.className = 'dd-nav';
+    var back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'dd-nav-back';
+    back.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg><span></span>';
+    back.querySelector('span').textContent = _ddWindowTitle(bd) || t('dd_back');
+    back.onclick = function (e) { e.stopPropagation(); closeMatTypeDropdown(); };
+    var tt = document.createElement('span');
+    tt.className = 'dd-nav-title';
+    tt.textContent = title;
+    nav.appendChild(back); nav.appendChild(tt);
+    dd.insertBefore(nav, dd.firstChild);
+    dd.classList.add('dd-has-nav');
 }
 
-// Åpne picker for nytt-materiale type-knappen. Oppdaterer den skjulte select-en
-// og knappens label, og kaller updateSettingsUnitFields for å vise/skjule variant-felt.
-function openNewMatTypePicker() {
-    var sel = document.getElementById('settings-new-material-type');
-    if (!sel) return;
-    var btn0 = document.getElementById('settings-new-material-type-btn');
-    // includeKappe=false: isolasjon og festemidler har egne faner med egen «+» (15-11-2026).
-    _renderMatTypePicker(sel.value, function(newValue, fixedSize) {
-        sel.value = newValue;
-        var btn = document.getElementById('settings-new-material-type-btn');
-        if (btn) {
-            var lblKey = (newValue === 'isolasjon' || newValue === 'festemiddel')
-                ? ('kappe_product_type_' + newValue)
-                : ('material_type_' + newValue);
-            btn.dataset.value = newValue;
-            btn.dataset.fixed = fixedSize ? '1' : '0';
-            btn.textContent = t(lblKey) + _matTypeSubLabel(newValue, fixedSize);
-            // data-i18n fjernes når suffikset er med: applyTranslations ville ellers
-            // overskrevet hele teksten med bare type-navnet ved språk-bytte.
-            if (_matTypeSubLabel(newValue, fixedSize)) btn.removeAttribute('data-i18n');
-            else btn.setAttribute('data-i18n', lblKey);
-        }
-        if (typeof updateSettingsUnitFields === 'function') updateSettingsUnitFields();
-    }, false, btn0 && btn0.dataset.fixed === '1');
-}
 
 function closeMatTypeDropdown() {
     // ALLE (ikke bare den første): en liste som aldri ble fjernet, ville ligget igjen som et
@@ -7080,7 +6918,9 @@ function closeMatTypeDropdown() {
     const backdrops = document.querySelectorAll('.mat-type-backdrop');
     const dropdowns = document.querySelectorAll('.mat-type-dropdown');
     if (!backdrops.length) return;
-    backdrops.forEach(b => b.classList.remove('visible'));
+    backdrops.forEach(b => { b.classList.remove('visible'); b.dataset.closing = '1'; });
+    // Vinduet bak (skjult mens lista var åpen på telefon, POPUP-STABEL) kommer tilbake med en gang.
+    if (typeof _popupStackSync === 'function') _popupStackSync();
     dropdowns.forEach(d => d.classList.remove('visible'));
     setTimeout(() => {
         backdrops.forEach(b => b.remove());
@@ -7301,8 +7141,11 @@ window._isPopupSheet = _isPopupSheet;
 // dobbel mørk bakgrunn); lukkes den øverste, kommer den bak tilbake uendret. Gjelder ALLE
 // popuper/overlays (generisk, ingen ID-lister for vanlige popuper). BEVISSTE unntak — de
 // skjuler aldri det bak seg, fordi de handler om det man ser på:
-//   små meldinger/spørsmål (#confirm-modal «Er du sikker?», #unsaved-modal), handlingsmenyen
-//   (#action-popup) og nedtrekkslister (.mat-type-backdrop — som en vanlig <select>).
+//   små meldinger/spørsmål (#confirm-modal «Er du sikker?», #unsaved-modal) og handlingsmenyen (#action-popup).
+// NEDTREKKSLISTER (.mat-type-dropdown: typelista, <select> som ark) på TELEFON (ark) ERSTATTER vinduet de åpnes fra
+// (09-12-2026, bruker: to ark stablet så rotete ut): vinduet bak skjules (.popup-under-dd — innholdet usynlig, den
+// mørke bakgrunnen blir, så det er ÉTT mørkt lag) og kommer tilbake uendret når lista lukkes. Nettbrett/PC: lista
+// står ved feltet som en vanlig nedtrekksliste, vinduet blir synlig.
 var _POPUP_STACK_SEL = '.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop, .picker-overlay';
 var _POPUP_STACK_KEEP_BEHIND = { 'confirm-modal': 1, 'unsaved-modal': 1, 'action-popup': 1 };
 // HVILKEN popup er øverst avgjøres av det man faktisk SER: høyest z-index, og ved lik z den som
@@ -7370,9 +7213,20 @@ function _popupStackSync() {
         if (el.classList.contains('picker-overlay')) return true;
         var c = el.firstElementChild;
         if (!c) return false;
+        // Telefon: et ARK er alltid et vindu, aldri en side — også når det er høyt nok til å fylle nesten hele
+        // skjermen (full bredde + maks høyde slo ut målingen under → et høyt vindu ble aldri skjult bak et
+        // undervindu eller en nedtrekksliste; funnet 09-12-2026, Prosjekt-vinduet ved 320×568).
+        if (_isPopupSheet(el) && c.matches(_SHEET_CT_SEL)) return false;
         var r = c.getBoundingClientRect();
         return r.width >= vw * 0.95 && r.height >= vh * 0.85;
     };
+    // Nedtrekksliste åpen på telefon → vinduene (ikke sidene) under den skjules (se over). Lista lukkes → tilbake.
+    var ddOpen = _popupSheetMode() && !!document.querySelector('.mat-type-backdrop:not([data-closing])');
+    open.forEach(function (o) {
+        var dd = ddOpen && !isPage(o.el);
+        if (o.el.classList.contains('popup-under-dd') !== dd) o.el.classList.toggle('popup-under-dd', dd);
+    });
+    all.forEach(function (el) { if (el.classList.contains('popup-under-dd') && !open.some(function (o) { return o.el === el; })) el.classList.remove('popup-under-dd'); });
     open.forEach(function (o) {
         var behind = !!top && o !== top && above(top, o);
         _popupUnder(o.el, behind && !isPage(o.el));
@@ -7433,6 +7287,12 @@ window.addEventListener('popstate', function () {
     if (_popHistOn) {
         _navDir = 'fwd';           // samme adresse — ikke et side-bytte
         _popHistOn = false;
+        // Åpen nedtrekksliste = det man ser (den erstatter vinduet på telefon) → tilbake lukker LISTA først.
+        if (document.querySelector('.mat-type-backdrop:not([data-closing])') && typeof closeMatTypeDropdown === 'function') {
+            closeMatTypeDropdown();
+            setTimeout(_popupStackSync, 0);
+            return;
+        }
         var all = Array.prototype.slice.call(document.querySelectorAll(_POPUP_STACK_SEL)).filter(function (el) {
             if (!el.classList.contains('active')) return false;
             var c = getComputedStyle(el); return c.display !== 'none' && c.visibility !== 'hidden' && el.getClientRects().length > 0;
@@ -7709,6 +7569,7 @@ function _openSelectSheet(sel) {
         });
     });
     dd.appendChild(list);
+    _ddNav(dd, title);
     document.body.appendChild(backdrop);
     document.body.appendChild(dd);
     var act = list.querySelector('.active');
@@ -7752,20 +7613,6 @@ function _openSelectSheet(sel) {
     }, true);
 })();
 
-async function changeMaterialType(idx, type, fixedSize) {
-    if (!isAdmin) return;
-    settingsMaterials[idx].type = type;
-    // fixedSize gjelder bare MANSJETT — nullstilles for øvrige typer så et gammelt
-    // flagg ikke henger igjen og påvirker en type det ikke gjelder for. Brannpakning
-    // sto her tidligere; se normalizeMaterialData for hvorfor den er ute.
-    settingsMaterials[idx].fixedSize = (type === 'mansjett') ? !!fixedSize : false;
-    if (type !== 'standard') {
-        settingsMaterials[idx].defaultUnit = 'stk';
-        settingsMaterials[idx].allowedUnits = [{ singular: 'stk', plural: 'stk' }];
-    }
-    renderMaterialSettingsItems();
-    await saveMaterialSettings();
-}
 
 
 
@@ -12453,11 +12300,8 @@ function buildServiceExportTable(cols) {
             var matched = [];
             mats.forEach(function(m) {
                 if (m.name && m.name.toLowerCase() === baseName.toLowerCase() && m.antall) {
-                    var variantSuffix = '';
-                    var mEnhet = normalizeVariant(m.name, m.enhet || '').toLowerCase();
-                    if (mEnhet && mEnhet !== 'stk' && mEnhet !== 'meter') {
-                        variantSuffix = ' ' + mEnhet;
-                    }
+                    // Felles regel (materialVariantSuffix): størrelsen bak, enheten i stdUnit — aldri varianten to ganger.
+                    var variantSuffix = materialVariantSuffix(m);
                     var stdUnit = getMaterialRowUnit(m);
                     var stdUnitLabel = stdUnit === 'meter' ? ' meter' : ' ' + stdUnit;
                     matched.push(formatMaterialQty(m.antall, materialQtyKind(m)) + stdUnitLabel + escapeHtml(variantSuffix));
@@ -13588,6 +13432,11 @@ document.addEventListener('DOMContentLoaded', function() {
             localStorage.setItem(_KBD_H_KEY, JSON.stringify(o));
         } catch (e) {}
     }
+    // Husket høyde for denne retningen, eller 0 (appen har aldri sett tastaturet her).
+    function _kbdKnownH() {
+        try { var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}; if (o[_kbdOrient()] > KEYBOARD_THRESHOLD) return o[_kbdOrient()]; } catch (e) {}
+        return 0;
+    }
     function _kbdExpectedH() {
         try { var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}; if (o[_kbdOrient()] > KEYBOARD_THRESHOLD) return o[_kbdOrient()]; } catch (e) {}
         return Math.round((window.innerHeight || 0) * (_kbdOrient() === 'l' ? 0.56 : 0.42));
@@ -13803,7 +13652,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (since > 450 || (_IS_IOS && since > 60)) return;
         var vv = window.visualViewport, innerH = window.innerHeight || 0;
         if (vv && innerH - vv.height - vv.offsetTop > 100) return;   // tastaturet er allerede oppe → _popupKbdSync
-        var kbH = _kbdExpectedH();
+        // Bare når appen HAR SETT tastaturet på enheten (i denne retningen): uten husket høyde ble arket løftet etter et
+        // anslag og gled ned igjen når tastaturet uteble — i DevTools/PC/fysisk tastatur hver gang (bruker 09-12-2026:
+        // «blir plassert øverst og så nederst»). Første gang på en telefon: arket følger tastaturet når det kommer.
+        var kbH = _kbdKnownH();
+        if (!kbH) return;
         var fromTop = content.getBoundingClientRect().top;   // der arket ER nå (midt i glidningen)
         content._kbdRestTop = fromTop;
         content._kbdSavedMarginTop = content.style.marginTop;
@@ -15584,7 +15437,7 @@ function createTimebokProjectBlock(proj) {
                 '<span class="timebok-pb-label">' + escapeHtml(t('timebok_project')) + '<span class="timebok-pb-num"></span></span>' +
                 '<div class="timebok-pb-sum"></div>' +
             '</div>' +
-            _CHEV_SVG +
+            '<span class="chev-tap" onclick="void 0">' + _CHEV_SVG + '</span>' +
             '<button type="button" class="timebok-pb-remove" onclick="event.stopPropagation();removeTimebokProjectBlock(this)" aria-label="Fjern">' + deleteIcon + '</button>' +
         '</div>' +
         // Sammenlagt: tilleggsinfo + én linje pr. kode i FULL bredde under hodet (trykk = åpne).
@@ -20004,10 +19857,7 @@ function renderBilHistory() {
             var bilName = (m.name || '');
             bilName = bilName.charAt(0).toUpperCase() + bilName.slice(1);
             bilName = formatKabelhylseSpec(bilName.replace(/ø(?=\d)/g, 'Ø')).replace(/^(.+?)r(\d+)$/, '$1 ($2 lag)').replace(/^(.+?) (\d+) lag$/, '$1 ($2 lag)');
-            var bilEnhet = normalizeVariant(m.name, m.enhet || '').toLowerCase();
-            if (bilEnhet && bilEnhet !== 'stk' && bilEnhet !== 'meter') {
-                bilName += ' ' + bilEnhet;
-            }
+            bilName += materialVariantSuffix(m);   // størrelsen i navnet, enheten i detaljen (felles regel)
             return injectBilStkLag(bilName, m);
         }
         // sortItems: samme rekkefølge som ordrekortet og eksporten (se
@@ -22274,7 +22124,7 @@ function _createIsoGroupCard(opts) {
             // headeren vokser med innholdet. Ferdig = tapp utenfor (site-wide).
             '<textarea class="iso-group-name" rows="1" placeholder="" autocapitalize="sentences" onclick="event.stopPropagation()" oninput="_isoGroupTitleInput(this)">' + escapeHtml(_kappeNoteText(opts.title)) + '</textarea>' +
             // Felles sammenlegg-pil til høyre (før søppelkassa), med stor trykkflate (CSS).
-            '<span class="mobile-order-arrow">' + _CHEV_SVG + '</span>' +
+            '<span class="mobile-order-arrow chev-tap" onclick="void 0">' + _CHEV_SVG + '</span>' +
             '<button type="button" class="mobile-order-header-delete" onpointerdown="event.preventDefault()" onclick="event.stopPropagation(); ' + (opts.removeCall || '') + '" title="Fjern gruppe">' + deleteIcon + '</button>' +
             // Skjult til _isoRefreshGroupTitles ser 2+ grupper (ingenting å sortere ellers).
             '<span class="iso-group-drag" hidden onpointerdown="_isoGroupDragStart(event, this)" onclick="event.stopPropagation()" title="' + t('iso_group_drag') + '">' + _ISO_DRAG_ICON + '</span>' +
@@ -27235,6 +27085,7 @@ function _renderKappeProductTypePicker(currentValue, onSelect) {
         };
         dropdown.appendChild(item);
     });
+    _ddNav(dropdown, t('mat_review_type'));
     document.body.appendChild(backdrop);
     document.body.appendChild(dropdown);
     requestAnimationFrame(function() {
@@ -27583,7 +27434,6 @@ function _renderKappeProductLists() {
         return row('openKappeFastGroupEditor(' + gi + ')', g.name, '', dims, g.name === KAPPE_FAST_GENERAL ? '' : del('removeKappeFastGroup(' + gi + ')'))
             .replace('adm-user kappe-iso-item', 'adm-user kappe-iso-item fast-type-head');
     }).join('');
-    _kappeNewGroupSync();
     var isoEl = document.getElementById('settings-kappe-iso-items');
     if (isoEl) {
         var html = products.map(function (p, i) {
@@ -27914,6 +27764,8 @@ function openKappeFastGroupNew() {
     _deRender('kappe-prod-de');
     document.getElementById('kappe-prod-popup').classList.add('active');
     _anchorReviewPopup('kappe-prod-popup', []);
+    // Som de andre «nytt»-vinduene: markøren i Navn (i samme trykk — iPhone åpner bare tastaturet da).
+    try { nm.focus({ preventScroll: true }); } catch (e) { nm.focus(); }
 }
 function openKappeFastGroupEditor(gi) {
     var g = _kappeFastGroupsEdit()[gi];
@@ -27929,7 +27781,37 @@ function openKappeFastGroupEditor(gi) {
     document.getElementById('kappe-prod-popup').classList.add('active');
     _anchorReviewPopup('kappe-prod-popup', []);
 }
+// «+ Nytt produkt» (Isolasjon / Festemidler) = produktvinduet, tomt (09-12-2026; før et åpent kort nederst i fanen).
+// Isolasjon: navn + standardplate (første i den felles lista er valgt); festemiddel: navn + type (forrige valg står).
+var _kappeProdNew = '', _kappeNewGroupLast = '';
+function openKappeProductNew(type) {
+    if (!isAdmin) return;
+    var fast = type === 'festemiddel';
+    _kappeProdNew = fast ? 'festemiddel' : 'isolasjon';
+    _kappeProdIdx = -1; _kappeGroupIdx = -1; _kappeGroupNew = false;
+    document.getElementById('kappe-prod-title').textContent = t('kappe_new_product');
+    document.getElementById('kappe-prod-save').textContent = t('btn_add');
+    var nm = document.getElementById('kappe-prod-name');
+    nm.value = ''; nm.disabled = false; nm.classList.remove('settings-input-error');
+    _kappeProdSetMode(fast ? 'fast' : 'iso');
+    if (fast) {
+        var gs = _kappeFastGroupsEdit();
+        _kappeProdGroupSel = gs.some(function (g) { return g.name === _kappeNewGroupLast; }) ? _kappeNewGroupLast : KAPPE_FAST_GENERAL;
+        _kappeProdRenderGroups();
+    } else {
+        var all = _kappeIsoPlatesEdit();
+        if (!all.length) { var dp = getKappePlateForProduct(''); if (dp) all = [dp]; }
+        _kappeProdStd = all[0] ? { length: parseFloat(all[0].length), width: parseFloat(all[0].width) } : null;
+        _kappeProdRenderStd(all);
+    }
+    document.getElementById('kappe-prod-popup').classList.add('active');
+    _anchorReviewPopup('kappe-prod-popup', []);
+    try { nm.focus({ preventScroll: true }); } catch (e) { nm.focus(); }
+}
+window.openKappeProductNew = openKappeProductNew;
 function closeKappeProductEditor() {
+    _kappeProdNew = '';
+    var sb = document.getElementById('kappe-prod-save'); if (sb) sb.textContent = t('toolbar_save');
     _kappeProdIdx = -1; _kappeGroupIdx = -1; _kappeGroupNew = false;
     document.getElementById('kappe-prod-popup').classList.remove('active');
     _clearPopupTopAnchor('kappe-prod-popup');
@@ -27964,6 +27846,14 @@ function saveKappeProductEditor() {
         closeKappeProductEditor();
         renderKappeProductSettings();
         return;
+    }
+    if (_kappeProdNew) {
+        // Nytt produkt: legg det til, og la resten (standardplate / type) lagres som ved endring under.
+        var nty = _kappeProdNew;
+        if (!_addKappeProduct(name, nty, nty === 'festemiddel' ? (_kappeProdGroupSel || KAPPE_FAST_GENERAL) : '').ok) { showNotificationModal(t('kappe_settings_duplicate')); return; }
+        if (nty === 'festemiddel') _kappeNewGroupLast = _kappeProdGroupSel;
+        _kappeProdNew = '';
+        _kappeProdIdx = getKappeCatalogProducts().findIndex(function (x) { return String(x.name).toLowerCase() === name.toLowerCase(); });
     }
     var products = getKappeCatalogProducts();
     var p = products[_kappeProdIdx];
@@ -28007,37 +27897,8 @@ function removeKappeFastGroup(gi) {
 }
 // Tekstboks + «Legg til» i fanene (admin → felles katalog). Festemiddel: typen velges i skjemaet (dimensjonene
 // står på typen) — ingenting mer å fylle ut, og typevalget blir stående til neste produkt.
-function addKappeProductFromSettings(type) {
-    var inp = document.getElementById(type === 'festemiddel' ? 'settings-new-kappe-fast' : 'settings-new-kappe-iso');
-    if (!inp) return;
-    var name = String(inp.value || '').trim();
-    if (!name) { _flashInputError(inp); inp.focus(); return; }
-    var gSel = type === 'festemiddel' ? document.getElementById('settings-new-kappe-group') : null;
-    if (!_addKappeProduct(name, type, gSel && gSel.value).ok) { showNotificationModal(t('kappe_settings_duplicate')); return; }
-    // Eldre katalog uten typer: lag dem nå, så produktet blir i typen.
-    if (type === 'festemiddel' && !getKappeFastGroups()) _saveKappeFastGroups(_kappeFastGroupsEdit());
-    inp.value = '';
-    renderKappeProductSettings();
-    // Isolasjon: rett inn i produktet så standardplaten kan velges med en gang.
-    if (type !== 'festemiddel') {
-        var idx = getKappeCatalogProducts().findIndex(function (p) { return String(p.name).toLowerCase() === name.toLowerCase(); });
-        if (idx >= 0) openKappeProductEditor(idx);
-    }
-}
 // «Type» i «Nytt produkt» (Festemidler): fyller <select> med typene (dimensjonene som grå undertekst i lista),
 // beholder valget hvis typen fortsatt finnes (ellers Generelt) og setter knappeteksten.
-function _kappeNewGroupSync() {
-    var sel = document.getElementById('settings-new-kappe-group'), btn = document.getElementById('settings-new-kappe-group-btn');
-    if (!sel || !btn) return;
-    var groups = _kappeFastGroupsEdit(), cur = sel.value;
-    if (!groups.some(function (g) { return g.name === cur; })) cur = KAPPE_FAST_GENERAL;
-    sel.innerHTML = groups.map(function (g) {
-        var dims = g.dims.length ? g.dims.map(_formatDimMm).join(' · ') : t('kappe_prod_no_dims');
-        return '<option value="' + escapeHtml(g.name) + '" data-desc="' + escapeHtml(dims) + '">' + escapeHtml(g.name) + '</option>';
-    }).join('');
-    sel.value = cur;
-    btn.textContent = cur;
-}
 // kind: 'iso' = isolasjonstykkelser (dimensions), 'fast' = festemiddel-lengder (fastenerDimensions).
 // kind 'plate' = den felles platelista for isolasjon (04-12-2026), som tekst «1200x1000» i samme vindu.
 function _kappeDimsOf(kind) {

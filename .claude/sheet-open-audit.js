@@ -60,32 +60,43 @@ const { chromium } = require(require('child_process').execSync('ls -d ~/.npm/_np
   page.on('pageerror', e => console.log('PAGEERR', e.message.slice(0,150)));
   await page.goto('file:///mnt/c/Users/Igor/Desktop/Firesafe-ordreseddel/index.html'); await page.waitForTimeout(2500);
   await page.evaluate(() => closeTemplateModal()); await page.waitForTimeout(1200);
-  const KDELAY = +(process.env.KDELAY || 280);
+  const KDELAY = +(process.env.KDELAY || 280);   // NOKB=1: tastaturet kommer aldri (DevTools / PC)
+  const NOKB = !!process.env.NOKB;
+  await page.evaluate(() => { isAdmin = true; location.hash = 'settings'; }); await page.waitForTimeout(400);
+  await page.evaluate(() => showSettingsPage('materials')); await page.waitForTimeout(400);
+  const CASES = [
+    ['Fakturaadresse', "openFakturaadressePopup('form')", '#fakturaadresse-popup .fakturaadresse-popup-sheet', "closeFakturaadressePopup ? closeFakturaadressePopup() : document.getElementById('fakturaadresse-popup').classList.remove('active')"],
+    ['Nytt materiale', "openMatProductNew('new')", '#mat-prod-popup .template-editor-content', 'closeMatProductEditor()'],
+    ['Nytt iso-produkt', "openKappeProductNew('isolasjon')", '#kappe-prod-popup .template-editor-content', 'closeKappeProductEditor()'],
+    ['Nytt festemiddel', "openKappeProductNew('festemiddel')", '#kappe-prod-popup .template-editor-content', 'closeKappeProductEditor()'],
+    ['Ny type', 'openKappeFastGroupNew()', '#kappe-prod-popup .template-editor-content', 'closeKappeProductEditor()'],
+  ];
+  for (const [label, open, sel, close] of CASES) {
   for (let round = 1; round <= 2; round++) {
-  const res = await page.evaluate(async (KDELAY) => {
+  const res = await page.evaluate(async ([KDELAY, NOKB, open, sel, close]) => {
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     window.__auto = false;
-    const h = e => { if (window.__isText(e.target)) setTimeout(() => window.__kbdSet(true), KDELAY); };
+    const h = e => { if (!NOKB && window.__isText(e.target)) setTimeout(() => window.__kbdSet(true), KDELAY); };
     document.addEventListener('focusin', h, true);
-    const sheet = document.querySelector('#fakturaadresse-popup .fakturaadresse-popup-sheet');
+    const sheet = document.querySelector(sel);
     const arr = []; let on = true; const t0 = performance.now();
     const f = () => { if (!on) return; const r = sheet.getBoundingClientRect(); arr.push([Math.round(performance.now() - t0), Math.round(r.top), Math.round(r.bottom)]); requestAnimationFrame(f); };
     requestAnimationFrame(f);
-    openFakturaadressePopup('form');
-    await sleep(1100); on = false;
-    // lukk
-    document.activeElement.blur(); window.__kbdSet(false); await sleep(200);
-    closeFakturaadressePopup ? closeFakturaadressePopup() : document.getElementById('fakturaadresse-popup').classList.remove('active');
+    (0, eval)(open);
+    await sleep(1600); on = false;
+    const focused = document.activeElement && document.activeElement.id;
+    if (document.activeElement) document.activeElement.blur(); window.__kbdSet(false); await sleep(200);
+    (0, eval)(close);
     await sleep(600);
     document.removeEventListener('focusin', h, true);
-    return { arr, kt: window.__kbTop() };
-  }, KDELAY);
-  // oppsummer bevegelse: retningsskifte og pauser
-  let s = ''; let prev = null; const pts = [];
-  res.arr.forEach(([t, top, bot]) => { if (prev === null || Math.abs(bot - prev) >= 1) pts.push(t + 'ms:' + bot); prev = bot; });
-  let moves = 0, still = 0, prevB = res.arr[0][2], wasMoving = false;
-  res.arr.forEach(([t, top, bot]) => { const m = Math.abs(bot - prevB) >= 1; if (m && !wasMoving) moves++; wasMoving = m; prevB = bot; });
-  console.log('runde ' + round + ' (tastatur meldes ' + KDELAY + ' ms etter fokus, tastaturtopp ' + res.kt + '): ' + moves + ' bevegelse(r). Bunn pr. bilde: ' + pts.join(' '));
+    return { arr, kt: window.__kbTop(), focused };
+  }, [KDELAY, NOKB, open, sel, close]);
+  let prev = null; const pts = [];
+  res.arr.forEach(([t, top, bot]) => { if (bot > 0 && (prev === null || Math.abs(bot - prev) >= 3)) { pts.push(t + 'ms:' + bot); prev = bot; } });
+  let moves = 0, prevB = null, wasMoving = false;
+  res.arr.forEach(([t, top, bot]) => { if (bot <= 0) return; if (prevB === null) { prevB = bot; return; } const m = Math.abs(bot - prevB) >= 1; if (m && !wasMoving) moves++; wasMoving = m; prevB = bot; });
+  console.log(label.padEnd(17) + ' runde ' + round + ' fokus=' + (res.focused || '-') + ' (tastaturtopp ' + res.kt + (NOKB ? ', INGEN tastatur' : '') + '): ' + moves + ' bevegelse(r). Bunn: ' + pts.slice(0, 40).join(' ') + (pts.length > 14 ? ' …' : ''));
+  }
   }
   await browser.close();
 })();

@@ -54,6 +54,11 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
   await page.evaluate(() => { document.activeElement.blur(); closeKappeProductPicker(); }); await page.waitForTimeout(500);
   // nytt materiale
   await page.evaluate(() => openPickerNewMaterial('')); await page.waitForTimeout(600);
-  await page.locator('#picker-new-material').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#picker-newmat-popup', 'Nytt materiale › Navn'));
+  // (09-12-2026: «+ Nytt materiale» i velgeren = materialvinduet #mat-prod-popup)
+  await page.locator('#mat-prod-name').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#mat-prod-popup', 'Nytt materiale › Navn'));
+  // (09-12-2026) Variantvinduet › «+ Ny enhet eller størrelse» (felt inne i vinduet)
+  await page.evaluate(() => { document.activeElement.blur(); closeMatProductEditor(); }); await page.waitForTimeout(400);
+  await page.evaluate(() => { openVariantPopup('FSA', [{ label: 'Patron 300 ml' }, { label: 'Pølse 600 ml' }], function () {}, 'Patron 300 ml', 'FSA'); }); await page.waitForTimeout(500);
+  await page.locator('#variant-add .va-size').focus(); await page.waitForTimeout(900); console.log(W + ' ' + await gap('#variant-popup', 'Variant › Ny størrelse'));
   await browser.close();
 })();
