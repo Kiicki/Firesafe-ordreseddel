@@ -379,6 +379,20 @@ Bruker: «lagre betyr lagre hvor vi fortsatt kan redigere. vi kan ikke sende fø
 - **Oppdatering:** status, statuslinje, Lagre/Rediger, knapperad og lås står riktig fra FØRSTE tegning (bruker 06-12-2026: «Dette skjemaet er lukket» blinket): `_fsApplyUi` husker visningen i sessionStorage `firesafe_fs_ui_<type>`, og oppstartsskriptet i index.html («Instant view routing») tegner den før appens skript lastes; `_fsRestoreOnce` kjøres på slutten av oppstartens gjenoppretting (ikke i en senere setTimeout). Et Ferdig/Lukket skjema hentes så fra det LAGREDE (med signaturen) (`_fsRestoreAfterReload`). Kappe/servicebil husker hvilket skjema som er åpent (`firesafe_fs_id_<type>`) — før ble id-en borte ved oppdatering og «Lagre» laget en kopi.
 - **Ny skjematype med «send»:** legg den i `_FS` (view/banner/save/edit-knapp/sendt-nøkkel), gi knappene `data-st`, `Rediger`-knapp i headeren, og legg lista i `_LIST_HAS_FERDIG`.
 
+## **ALLE INNDATATYPER: finger, mus, styreflate og tastatur (10-12-2026)**
+
+Bruker: «appen/nettsiden er ment for mobil, nettbrett og PC så det må fungere på tvers». Alt som rulles, dras, sveipes eller zoomes skal virke med finger OG mus/styreflate OG tastatur — styrt av HVA man bruker (`pointerType`, `wheel`, `keydown`), aldri av enhet/skjermbredde (nettbrett med mus, PC med berøring, iPad med styreflate finnes). Felles regler (script-ui.js):
+- **Esc = telefonens tilbake for det som ligger over siden** (blokken «ESC = TILBAKE»): lukker øverste vindu/nedtrekksliste (samme ulagret-varsel), signaturvinduet, «Vis», dokumentviseren. På en side gjør Esc ingenting. Felt som selv bruker Esc (avbryt redigering) kaller `preventDefault`.
+- **Sidelengs rader rulles med musehjulet** (blokken «SIDEVEIS RADER»): gjelder automatisk ny `overflow-x:auto`-rad.
+- **Pointer events, ikke touch-events,** for alt som dras (signatur, urskive, beskjæring, gruppeflytting gjør det allerede). Rene touch-gester (to-finger-zoom) trenger en mus-variant: dokumentviseren = Ctrl+hjul + dobbeltklikk.
+- **Dra og slipp i Dokumenter** = mus/styreflate (`_docsCanDrag`: PC, eller `any-pointer: fine` + hover); finger bruker «Flytt til …».
+- Kjente unntak (bevisst): dra-ned-for-å-lukke på ark (bare telefon; mus/tastatur har mørk flate, tilbake og Esc).
+- **Test med alle inndatatyper:** `page.mouse.wheel` (hakk = 100 px), dra med mus, små styreflate-steg, piltaster/Esc — ikke bare skjermbredder.
+
+## Klokkehjulet = én løsning for finger, mus og tastatur (10-12-2026)
+
+Bruker (PC): «det er ekstremt dårlig å bruke dette rullehjulet … jeg kan ikke rulle med musen». Hjulet (`_tbWheel`, Arbeidstid i skjemaene + Timebok) var bare laget for finger: ett musehakk = ~3 rader, stoppet mellom tall, musen kunne ikke dra. Nå (`_tbWheelPointerInit`/`_tbWheelStep`, script-ui.js) styres det av HVA man bruker, ikke enheten: finger = rulling som før; musehjul = ett tall per hakk; styreflate = ett tall per 36 px; dra med musen (tar musen først etter 4 px, så klikk på et tall fortsatt velger det); ↑/↓ når musen står over hjulet. Ikke lag eget PC-oppsett. Nytt rullehjul/velger med `scroll-snap` → bruk de samme hjelperne.
+
 ## Popup-størrelse (konvensjon)
 
 ### 0. GJELDENDE HOVEDREGEL: DIALOG + ARK (06-12-2026) — gjelder ALLE vinduer

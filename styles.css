@@ -12607,6 +12607,7 @@ html:not(.dev-mode) .dev-only { display: none !important; }
 }
 .tb-wheel::-webkit-scrollbar { display: none; }
 .tb-wheel-pad { height: calc(50% - 18px); }
+.tb-wheel:focus { outline: none; }   /* fokus for piltastene (PC) — valgt tall er markert fra før */
 .tb-wheel-it {
     height: 36px; line-height: 36px; text-align: center; scroll-snap-align: center; cursor: pointer;
     font-size: 18px; color: #b4b4bb; font-variant-numeric: tabular-nums; user-select: none;

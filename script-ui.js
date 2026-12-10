@@ -7325,6 +7325,53 @@ window.addEventListener('popstate', function () {
         }, 600);
     }
 });
+// ── ESC = TILBAKE FOR DET SOM ER ÅPENT (10-12-2026) ─────────────────────────────────────────────────────
+// Bruker 10-12-2026: «appen/nettsiden er ment for mobil, nettbrett og PC så det må fungere på tvers». På PC (og
+// nettbrett med tastatur) lukket Esc ingenting. Nå: Esc gjør NØYAKTIG det samme som telefonens tilbake når noe
+// ligger over siden — det øverste vinduet / nedtrekkslista lukkes (med samme ulagret-varsel), signaturvinduet,
+// «Vis» og dokumentviseren lukkes. Står man bare på en side, gjør Esc ingenting (aldri bytte side ved et uhell).
+// Felt som selv bruker Esc (avbryt redigering i en liste), kaller preventDefault — da lukkes ikke vinduet.
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+    var b = document.body.classList;
+    var layer = _popHistOn || (typeof _pvHistOn !== 'undefined' && _pvHistOn) || document.querySelector('.mat-type-backdrop:not([data-closing])');
+    if (b.contains('signature-active') && !layer && typeof closeSignatureOverlay === 'function') { e.preventDefault(); closeSignatureOverlay(); return; }
+    if (layer) {
+        e.preventDefault();
+        if (!_popHistOn && document.querySelector('.mat-type-backdrop:not([data-closing])') && typeof closeMatTypeDropdown === 'function') { closeMatTypeDropdown(); return; }
+        history.back();
+        return;
+    }
+    if (b.contains('doc-viewer-open') && typeof closeDocViewer === 'function') { e.preventDefault(); closeDocViewer(); }
+});
+
+// ── SIDEVEIS RADER RULLES MED MUSEHJULET (10-12-2026) ──
+// Rader som bare ruller sidelengs (skjematype-brikkene, plate-brikkene, brede tabeller i AI-svar …) kunne bare
+// dras med finger — et vanlig musehjul ruller loddrett og gjorde ingenting. Nå: står musen over en slik rad og
+// den ikke selv kan rulle loddrett, flyttes den sidelengs. Generelt: ny sidelengs rad er dekket uten kode.
+document.addEventListener('wheel', function (e) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    var el = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+    while (el && el !== document.body && el !== document.documentElement) {
+        if (el.scrollHeight > el.clientHeight + 1) {
+            var oy = getComputedStyle(el).overflowY;
+            if (oy === 'auto' || oy === 'scroll') return;   // et loddrett rulleområde vinner (vanlig rulling)
+        }
+        if (el.scrollWidth > el.clientWidth + 1) {
+            var ox = getComputedStyle(el).overflowX;
+            if (ox === 'auto' || ox === 'scroll') {
+                var max = el.scrollWidth - el.clientWidth;
+                var dy = e.deltaMode === 1 ? e.deltaY * 36 : e.deltaY;
+                if ((dy < 0 && el.scrollLeft <= 0) || (dy > 0 && el.scrollLeft >= max - 1)) return;   // i enden: la siden rulle
+                e.preventDefault();
+                el.scrollLeft += dy;
+                return;
+            }
+        }
+        el = el.parentElement;
+    }
+}, { passive: false });
+
 // ── SAMME TOPP når et vindu åpner et nytt vindu (bruker 27-11-2026: «jeg hater popuper som
 // hopper opp og ned når en ny popup åpnes» — Arbeidstid → klokka åpnet med en annen topp).
 // Vi husker toppen til vinduet som vises. Blir et NYTT vindu øverst mens det forrige fortsatt er
@@ -7841,7 +7888,7 @@ function editSettingsPlan(idx) {
     input.addEventListener('blur', save);
     input.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
-        if (e.key === 'Escape') { saved = true; renderPlanSettingsItems(); }
+        if (e.key === 'Escape') { e.preventDefault(); saved = true; renderPlanSettingsItems(); }
     });
 }
 
@@ -15872,6 +15919,8 @@ function _tbWheel(id, values, cur, onPick) {
             // Stoppet utenfor midten → hopp til samme verdi i midterste kopi.
             clearTimeout(el._recenterT);
             el._recenterT = setTimeout(function () {
+                if (el._mDrag) return;           // musen drar fortsatt
+                el._wTarget = null;              // musehjul-steg ferdige
                 var mid = Math.floor(_TB_WH_COPIES / 2) * len + (el._idx % len);
                 if (Math.abs(mid - el._idx) >= len) {
                     el._idx = mid;
@@ -15880,14 +15929,94 @@ function _tbWheel(id, values, cur, onPick) {
                 }
             }, 180);
         }, { passive: true });
+        _tbWheelPointerInit(el);
         // Trykk på et synlig tall = velg det.
         el.addEventListener('click', function (e) {
+            if (el._mDragMoved) { el._mDragMoved = false; return; }   // slutten av et dra med musen, ikke et klikk
             var it = e.target.closest && e.target.closest('.tb-wheel-it');
             if (!it) return;
             el.scrollTo({ top: (+it.getAttribute('data-i')) * _TB_WH_ITEM, behavior: 'smooth' });
         });
     }
 }
+// ── HJULET MED MUS, STYREFLATE OG TASTATUR (10-12-2026) ──
+// Bruker 10-12-2026 (PC): «det er ekstremt dårlig å bruke dette rullehjulet … jeg kan ikke rulle med musen». Hjulet
+// ruller som en vanlig liste: ett musehakk = 100 px = ~3 rader (07 → 10 → 13), det stoppet mellom to tall, og musen
+// kunne ikke dra. ÉN løsning for alle enheter — styrt av HVA man bruker, ikke hvilken enhet (nettbrett med mus og PC
+// med berøringsskjerm virker også): FINGER = rulling som før (uendret); MUSEHJUL = ett tall per hakk; STYREFLATE =
+// ett tall per 36 px; DRA MED MUSEN = som fingeren, legger seg på nærmeste tall; PILTASTENE ↑/↓ = ett tall når musen
+// står over hjulet (eller hjulet har fokus). Gjelder alle klokkehjul (Arbeidstid i skjemaene og Timebok).
+function _tbWheelStep(el, dir) {
+    var total = el._vals.length * _TB_WH_COPIES;
+    var base = el._wTarget != null ? el._wTarget : el._idx;
+    var t = Math.max(0, Math.min(total - 1, base + dir));
+    el._wTarget = t;
+    el.scrollTo({ top: t * _TB_WH_ITEM, behavior: 'smooth' });
+}
+var _tbWheelHover = null;
+function _tbWheelPointerInit(el) {
+    el.addEventListener('wheel', function (e) {
+        if (e.ctrlKey || e.metaKey) return;   // zoom
+        e.preventDefault();
+        var dy = e.deltaMode === 1 ? e.deltaY * _TB_WH_ITEM : e.deltaMode === 2 ? e.deltaY * 200 : e.deltaY;
+        if (!dy) return;
+        // Musehakk (store, hele steg) = ett tall. Styreflate (mange små steg) = samles til én rad (36 px).
+        if (Math.abs(dy) >= 50 && Math.abs(dy) % 1 === 0) { el._wAcc = 0; _tbWheelStep(el, dy > 0 ? 1 : -1); return; }
+        el._wAcc = (el._wAcc || 0) + dy;
+        while (Math.abs(el._wAcc) >= _TB_WH_ITEM) {
+            var d = el._wAcc > 0 ? 1 : -1;
+            el._wAcc -= d * _TB_WH_ITEM;
+            _tbWheelStep(el, d);
+        }
+    }, { passive: false });
+    // Dra med MUSEN (finger og penn ruller selv som før).
+    el.addEventListener('pointerdown', function (e) {
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        el._mDrag = { y: e.clientY, top: el.scrollTop };
+        el._mDragMoved = false;
+        el._wTarget = null;
+        el._mDrag.id = e.pointerId;
+        e.preventDefault();
+    });
+    el.addEventListener('pointermove', function (e) {
+        if (!el._mDrag) return;
+        var dy = e.clientY - el._mDrag.y;
+        if (!el._mDragMoved) {
+            if (Math.abs(dy) <= 4) return;   // ennå et klikk (klikk på et tall = velg det)
+            // Først nå et dra: hjulet tar musen (også utenfor hjulet), og raden-trekket slås av mens man drar.
+            el._mDragMoved = true;
+            try { el.setPointerCapture(el._mDrag.id); } catch (x) {}
+            el.style.scrollSnapType = 'none';
+        }
+        el.scrollTop = el._mDrag.top - dy;
+    });
+    var end = function () {
+        if (!el._mDrag) return;
+        el._mDrag = null;
+        if (!el._mDragMoved) return;   // vanlig klikk — klikk-handleren velger tallet
+        el.style.scrollSnapType = '';
+        var i = Math.round(el.scrollTop / _TB_WH_ITEM);
+        el.scrollTo({ top: i * _TB_WH_ITEM, behavior: 'smooth' });
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
+    el.addEventListener('mouseenter', function () { _tbWheelHover = el; });
+    el.addEventListener('mouseleave', function () { if (_tbWheelHover === el) _tbWheelHover = null; });
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+}
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    var ae = document.activeElement;
+    var el = (ae && ae.classList && ae.classList.contains('tb-wheel')) ? ae : null;
+    if (!el) {
+        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;   // piltaster i et felt
+        el = _tbWheelHover;
+    }
+    if (!el || !el.isConnected || !el.offsetParent || !el._vals) return;
+    e.preventDefault();
+    _tbWheelStep(el, e.key === 'ArrowDown' ? 1 : -1);
+});
 // Valgt rad + nærmeste naboer mørkere, resten lyst (den valgte tiden skiller seg ut).
 function _tbWheelMark(el) {
     var its = el.querySelectorAll('.tb-wheel-it'), k = el._idx;
@@ -27345,11 +27474,11 @@ function editKappePlate(idx) {
     widInput.addEventListener('blur', commitOnBlur);
     lenInput.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); widInput.focus(); widInput.select(); }
-        if (e.key === 'Escape') { saved = true; renderKappePlateSettings(); }
+        if (e.key === 'Escape') { e.preventDefault(); saved = true; renderKappePlateSettings(); }
     });
     widInput.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); widInput.blur(); }
-        if (e.key === 'Escape') { saved = true; renderKappePlateSettings(); }
+        if (e.key === 'Escape') { e.preventDefault(); saved = true; renderKappePlateSettings(); }
     });
 }
 
@@ -28057,7 +28186,7 @@ function editDimsPopup(idx) {
     input.addEventListener('blur', save);
     input.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
-        if (e.key === 'Escape') { done = true; _renderDimsPopup(); }
+        if (e.key === 'Escape') { e.preventDefault(); done = true; _renderDimsPopup(); }
     });
 }
 function removeDimsPopup(idx) {
@@ -28132,7 +28261,7 @@ function editKappeProduct(idx) {
     input.addEventListener('blur', save);
     input.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
-        if (e.key === 'Escape') { saved = true; renderKappeProductSettings(); }
+        if (e.key === 'Escape') { e.preventDefault(); saved = true; renderKappeProductSettings(); }
     });
 }
 
@@ -28212,7 +28341,7 @@ function addKappeProductUnit(idx) {
     cancelBtn.addEventListener('click', cancel);
     input.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); save(); }
-        if (e.key === 'Escape') { cancel(); }
+        if (e.key === 'Escape') { e.preventDefault(); cancel(); }
     });
 }
 
@@ -28258,7 +28387,7 @@ function editKappeProductUnit(idx, unitIdx, itemEl) {
     cancelBtn.addEventListener('click', cancel);
     input.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); save(); }
-        if (e.key === 'Escape') { cancel(); }
+        if (e.key === 'Escape') { e.preventDefault(); cancel(); }
     });
 }
 
@@ -33784,8 +33913,14 @@ function _docsFileSub(d, withPath) {
     return s.filter(Boolean).join(' · ');
 }
 // data-drop = mål for dra og slipp: 'lib' | 'p:<prosjekt>' | 'm:<mappe>'
+// Dra og slipp (flytt filer/mapper) med MUS eller styreflate — PC, og nettbrett/iPad med mus (10-12-2026; før bare
+// PC). Finger bruker «Flytt til …» i menyen (et langt trykk skal ikke starte et dra ved et uhell på telefon).
+function _docsCanDrag() {
+    if (document.documentElement.classList.contains('device-pc')) return true;
+    try { return window.matchMedia('(any-pointer: fine)').matches && window.matchMedia('(any-hover: hover)').matches; } catch (e) { return false; }
+}
 function _docsRowHtml(d, withPath) {
-    var pc = document.documentElement.classList.contains('device-pc') && _acc.admin && !_docsSel;
+    var pc = _docsCanDrag() && _acc.admin && !_docsSel;
     var drag = pc ? ' draggable="true" data-drag="' + escapeHtml(d.id) + '"' : '';
     if (_docsSel) return _docsSelWrap(_docsRowHtmlPlain(d, withPath, ''), d.id);
     return _docsRowHtmlPlain(d, withPath, drag);
@@ -33896,7 +34031,7 @@ function docsAddMenu() {
 window.docsSortMenu = docsSortMenu; window.docsToggleView = docsToggleView; window.docsAddMenu = docsAddMenu;
 // Rutenett: samme innhold og handlinger som radene, større ikon.
 function _docsTileHtml(d) {
-    var pc = document.documentElement.classList.contains('device-pc') && _acc.admin && !_docsSel;
+    var pc = _docsCanDrag() && _acc.admin && !_docsSel;
     var drag = pc ? ' draggable="true" data-drag="' + escapeHtml(d.id) + '"' : '';
     if (_docsSel) return _docsSelWrap(_docsTileHtmlPlain(d, ''), d.id);
     return _docsTileHtmlPlain(d, drag);
@@ -34679,6 +34814,13 @@ window.closeDocViewer = closeDocViewer;
         e.preventDefault();
     }, { passive: false });
     document.addEventListener('touchend', function (e) { if (e.touches.length < 2) start = null; });
+    // Dobbeltklikk med musen = dobbelttrykk med finger (1× ↔ 2,5×), 10-12-2026: samme zoom på PC og nettbrett med mus.
+    document.addEventListener('dblclick', function (e) {
+        var s = sc();
+        if (!s || !s.contains(e.target)) return;
+        e.preventDefault();
+        setZoom(_docZoom > 1.2 ? 1 : 2.5, e.clientX, e.clientY);
+    });
     document.addEventListener('wheel', function (e) {
         var s = sc();
         if (!s || !s.contains(e.target) || !(e.ctrlKey || e.metaKey)) return;
