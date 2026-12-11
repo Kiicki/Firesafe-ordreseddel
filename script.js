@@ -6776,8 +6776,23 @@ var TIMER_BUCKET_KEYS = TIMER_DAY_KEYS_CORE.concat(['_generelt']);
 // eksport). De ordinære nøklene (ma…_generelt) beholder nøyaktig samme betydning
 // som før, så eldre ordresedler leses uendret. Alle lag (flate summer, .uker,
 // .personer) bærer overtidsnøklene på samme måte som de ordinære.
-var TIMER_OT_TYPES = ['50', '100'];
+// REISE (11-12-2026, bruker: «jeg kjører 3 timer til et prosjekt, jobber 3 timer og reiser tilbake 3 timer
+// … skal føres som 6 timer reise og 3 timer jobb»; reise kan også være overtid — nattkjøring = reise 100%):
+// tre egne typer ved siden av overtiden, nøklene «ma@r», «ma@r50», «ma@r100». Samme lagring som overtiden,
+// egne linjer i eksporten («Reisetid», «Reisetid 100%»). I vinduet: bryteren Arbeid | Reise over de samme
+// tre kolonnene (Ord. · 50% · 100%), se _dagTimerMode.
+var TIMER_OT_TYPES = ['50', '100', 'r', 'r50', 'r100'];
 function timerKey(day, ot) { return ot ? day + '@' + ot : day; }
+function timerTypeIsReise(ot) { return String(ot || '').charAt(0) === 'r'; }
+// Prosent-delen av typen: '' (ordinær / vanlig reise), '50' eller '100'.
+function timerTypePct(ot) { return String(ot || '').replace(/^r/, ''); }
+// Navnet på typen i eksport, kort-sammendrag og summer — ÉN kilde.
+function timerTypeLabel(ot) {
+    if (!ot) return t('order_ord_time');
+    var pct = timerTypePct(ot);
+    if (timerTypeIsReise(ot)) return t('order_travel_time') + (pct ? ' ' + pct + '%' : '');
+    return 'Overtid ' + pct + '%';
+}
 // Klokka (start/slutt/lunsj) pr. timefelt ligger i bøtta som _klokke[nøkkel]. Den er
 // bare informasjon for å kunne åpne feltet igjen — summer/eksport bruker timetallet.
 // Behold bare klokker for felt som fortsatt har timer, i fast nøkkelrekkefølge.
@@ -6831,7 +6846,7 @@ function orderTimerExportRows(timer, tot) {
     // «Ordinær tid», ikke «Arbeidstid» (09-12-2026, bruker: «ordinær tid er faktisk noe jeg har foreslått før»):
     // «Arbeidstid» ble lest som ALL tid, men linja er bare de vanlige timene — overtiden står på egne linjer.
     if (sp.ord > 0) rows.push([t('order_ord_time') + ':', fmt(sp.ord)]);
-    TIMER_OT_TYPES.forEach(function(ot) { if (sp[ot] > 0) rows.push(['Overtid ' + ot + '%:', fmt(sp[ot])]); });
+    TIMER_OT_TYPES.forEach(function(ot) { if (sp[ot] > 0) rows.push([timerTypeLabel(ot) + ':', fmt(sp[ot])]); });
     if (tot) { tot.ord = (tot.ord || 0) + sp.ord; TIMER_OT_TYPES.forEach(function(ot) { tot[ot] = (tot[ot] || 0) + sp[ot]; }); }
     return rows;
 }
@@ -6839,7 +6854,7 @@ function orderTimerExportRows(timer, tot) {
 function orderTimerTotalRows(tot) {
     var rows = [], fmt = formatQty;   // 7,25 t skal stå som 7,25 — ikke rundes til 7,3 (29-11-2026)
     if (tot.ord > 0) rows.push(['Total ' + t('order_ord_time').toLowerCase() + ':', fmt(tot.ord)]);
-    TIMER_OT_TYPES.forEach(function(ot) { if (tot[ot] > 0) rows.push(['Total overtid ' + ot + '%:', fmt(tot[ot])]); });
+    TIMER_OT_TYPES.forEach(function(ot) { if (tot[ot] > 0) rows.push(['Total ' + timerTypeLabel(ot).toLowerCase() + ':', fmt(tot[ot])]); });
     return rows;
 }
 // Sum pr. type for ett timer-objekt (flate nøkler): { ord, '50', '100' }.
@@ -7306,7 +7321,7 @@ function orderArbeidstidMeta(order, fallbackWeeks) {
     // Overtid får egne linjer (Firesafe fakturerer den): etiketten «Overtid 50%» står
     // der «Ordinær tid» står for de vanlige timene, så kunden ser hva som er hva.
     var OT_TYPES = [''].concat(TIMER_OT_TYPES);
-    var otName = function(ot) { return 'Overtid ' + ot + '%'; };
+    var otName = timerTypeLabel;   // «Overtid 50%», «Reisetid», «Reisetid 100%»
     // Etiketten er «Ordinær tid uke N» — samme ord som sum-raden nederst i
     // eksporten (t('order_ord_time')), så dokumentet bruker ETT begrep om timer.
     // Den sto en periode som «Timer uke N» fordi linja brøt til to og etiketten
@@ -7561,11 +7576,12 @@ function updateDagTimerSummary(card) {
         [''].concat(TIMER_OT_TYPES).forEach(function(ot) {
             var parts = _dayParts(tm, ot);
             if (!parts.length) return;
-            var l = ot ? (lbl ? lbl + ' \u00b7 ' : '') + 'Overtid ' + ot + '%' : lbl;
+            var l = ot ? (lbl ? lbl + ' \u00b7 ' : '') + timerTypeLabel(ot) : lbl;
             // Etiketten («Uke 48 · Artur + Gregor …») på EGEN linje, dagene under (bruker 28-11-2026:
             // «hvorfor er "Annet 30t" plassert slik?» — en lang etikett brøt, og skilletegnet etter
             // den la seg usynlig først på neste linje som et innrykk). Samme form med én eller mange.
-            lines.push((l ? '<span class="dt-head' + (ot ? ' dt-label-ot' : '') + '">' + escapeHtml(l) + '</span>' : '') + parts.join(SEP));
+            // Oransje = overtid (50%/100%, også reise 50%/100%); «Reisetid» alene står mørk som ordinær.
+            lines.push((l ? '<span class="dt-head' + (timerTypePct(ot) ? ' dt-label-ot' : '') + '">' + escapeHtml(l) + '</span>' : '') + parts.join(SEP));
         });
     }
     // Flere personer: samme oppdeling som eksporten — én linje per (uke, person).
@@ -7697,6 +7713,21 @@ function openDagTimerModal(arg) {
         list.appendChild(tabs);
         _renderDagTimerTabs();
     }
+
+    // === Arbeid | Reise === rett over dagene (de samme tre kolonnene viser den valgte delen).
+    // Åpner alltid på Arbeid. Summen for montøren/uka som vises står på hver del.
+    _dagTimerMode = 'arbeid';
+    var modeSeg = document.createElement('div');
+    modeSeg.className = 'tb-seg dag-timer-mode-seg';
+    modeSeg.id = 'dag-timer-mode-seg';
+    modeSeg.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('.tb-seg-btn');
+        if (!b) return;
+        e.preventDefault(); e.stopPropagation();
+        _dagTimerSetMode(b.getAttribute('data-mode'));
+    });
+    list.appendChild(modeSeg);
+    _renderDagTimerModeSeg();
 
     var rowsWrap = document.createElement('div');
     rowsWrap.id = 'dag-timer-day-rows';
@@ -8316,6 +8347,42 @@ function _flushDagTimerInputs() {
 // Tre felt pr. dag: Ord. · 50% · 100% (overtid — brukerens valg). Kolonneoverskrift
 // øverst; enheten «t» står i totalraden, ikke i hvert felt (plass til tre felt).
 var _DAG_TIMER_COLS = [{ ot: '', label: 'Ord.' }, { ot: '50', label: '50%' }, { ot: '100', label: '100%' }];
+// Arbeid | Reise (11-12-2026): SAMME tre kolonner, bryteren over dagene bestemmer hvilke felt de
+// viser — arbeid ('', '50', '100') eller reise ('r', 'r50', 'r100'). Fire/seks kolonner får ikke
+// plass på telefon (bruker: «vi har ikke plass til en fjerde kolonne … trenger vi 3 kolonner for
+// reise?»). Summen står på bryteren (som på ukefanene), så den delen man ikke ser glemmes ikke.
+var _dagTimerMode = 'arbeid';
+function _dtCols() {
+    if (_dagTimerMode !== 'reise') return _DAG_TIMER_COLS;
+    return _DAG_TIMER_COLS.map(function (c) { return { ot: 'r' + c.ot, label: c.label, pct: c.ot }; });
+}
+// Sum for arbeid eller reise i ÉN bøtte (aktiv montør + uke = det man ser under bryteren).
+function _dtModeSum(bucket, mode) {
+    var sum = 0;
+    if (!bucket) return 0;
+    [''].concat(TIMER_OT_TYPES).forEach(function (ot) {
+        if (timerTypeIsReise(ot) !== (mode === 'reise')) return;
+        TIMER_BUCKET_KEYS.forEach(function (d) { sum += _timerNum(bucket[timerKey(d, ot)]); });
+    });
+    return sum;
+}
+function _renderDagTimerModeSeg() {
+    var seg = document.getElementById('dag-timer-mode-seg');
+    if (!seg) return;
+    var bucket = _dagTimerActiveBuckets()[_dagTimerActiveWeek] || {};
+    seg.innerHTML = [['arbeid', t('dag_timer_mode_work')], ['reise', t('dag_timer_mode_travel')]].map(function (x) {
+        var sum = _dtModeSum(bucket, x[0]);
+        return '<button type="button" class="tb-seg-btn' + (x[0] === _dagTimerMode ? ' active' : '') + '" data-mode="' + x[0] + '">'
+            + escapeHtml(x[1]) + (sum ? ' <span class="set-tab-count">' + _fmtDagTimerHours(sum) + ' t</span>' : '') + '</button>';
+    }).join('');
+}
+function _dagTimerSetMode(mode) {
+    if (mode === _dagTimerMode) return;
+    _flushDagTimerInputs();   // det som står i feltene nå, før de byttes ut
+    _dagTimerMode = mode;
+    _renderDagTimerDayRows();
+    _bindDagTimerTotal();
+}
 // REGEL (29-11-2026, samme i Timebok): TIMER SKRIVER DU DER DEN STÅR — klokka er en kalkulator.
 // Mandag | Ord. | 50% | 100%: trykk på feltet = skriv direkte (ingen vindu). ⏱ ved dagnavnet (fast kolonne,
 // hele navnet trykkbart) åpner klokka: faner Ord./50%/100% (hvilket felt den fyller), hjul Start/Slutt,
@@ -8334,8 +8401,8 @@ function _renderDagTimerDayRows() {
     var bucket = _dagTimerActiveBuckets()[_dagTimerActiveWeek] || {};
     var head = document.createElement('div');
     head.className = 'dag-timer-col-head';
-    head.innerHTML = '<span class="dag-timer-modal-name"></span>' + _DAG_TIMER_COLS.map(function (c) {
-        return '<span class="dag-timer-col' + (c.ot ? ' dag-timer-col--ot' : '') + '">' + escapeHtml(c.label) + '</span>';
+    head.innerHTML = '<span class="dag-timer-modal-name"></span>' + _dtCols().map(function (c) {
+        return '<span class="dag-timer-col' + (timerTypePct(c.ot) ? ' dag-timer-col--ot' : '') + '">' + escapeHtml(c.label) + '</span>';
     }).join('');
     wrap.appendChild(head);
     ['ma','ti','on','to','fr','lo','so','_generelt'].forEach(function(dag) {
@@ -8364,7 +8431,7 @@ function _renderDagTimerDayRows() {
             if (pick) openDtClock(pick);
         });
         top.appendChild(label);
-        _DAG_TIMER_COLS.forEach(function (c) {
+        _dtCols().forEach(function (c) {
             var key = timerKey(dag, c.ot);
             var inp = document.createElement('input');
             inp.type = 'text';
@@ -8389,7 +8456,7 @@ function _renderDagTimerDayRows() {
             if (dag === '_generelt' && !c.ot) inp.id = 'dag-timer-generelt-input';
             var w = document.createElement('div');
             var clk = bucket._klokke && bucket._klokke[key];
-            w.className = 'dag-timer-input-wrap dag-timer-input-wrap--col' + (c.ot ? ' dag-timer-input-wrap--ot' : '') + (clk ? ' has-clock' : '');
+            w.className = 'dag-timer-input-wrap dag-timer-input-wrap--col' + (timerTypePct(c.ot) ? ' dag-timer-input-wrap--ot' : '') + (clk ? ' has-clock' : '');
             if (clk) w.title = clk.start + '–' + clk.end;
             w.appendChild(inp);
             top.appendChild(w);
@@ -8415,6 +8482,9 @@ function openDtClock(inp) {
     var b = ab[_dagTimerActiveWeek] || (ab[_dagTimerActiveWeek] = {});
     var clk = (b._klokke || {})[key] || null;
     var dayName = day === '_generelt' ? t('timer_overview_other') : dagNameMap[day];
+    // Reise: tittelen sier det («Mandag · Reise»), fanene er de samme Ord. · 50% · 100%.
+    if (timerTypeIsReise(ot)) dayName += ' \u00b7 ' + t('dag_timer_mode_travel');
+    var cols = _dtCols();
     var rowEl = inp.closest('.dag-timer-modal-row-top');
     var apply = function (hours, clock) {
         if (hours && !_timerNum(hours)) hours = '';
@@ -8433,9 +8503,9 @@ function openDtClock(inp) {
     // Fanene Ord. · 50% · 100% sier hvilket felt klokka fyller (klokka åpnes fra dagen, ikke fra et felt).
     openTimeRange({
         title: dayName,
-        tabs: _DAG_TIMER_COLS.map(function (c) { return { label: c.label, active: c.ot === ot }; }),
+        tabs: cols.map(function (c) { return { label: c.label, active: c.ot === ot }; }),
         onTab: function (i) {
-            var next = rowEl && rowEl.querySelector('.dag-timer-modal-input[data-dag="' + timerKey(day, _DAG_TIMER_COLS[i].ot) + '"]');
+            var next = rowEl && rowEl.querySelector('.dag-timer-modal-input[data-dag="' + timerKey(day, cols[i].ot) + '"]');
             if (next) openDtClock(next); else closeTimebokClock();
         },
         start: clk ? clk.start : '', end: clk ? clk.end : '',
@@ -8477,17 +8547,20 @@ function _updateDagTimerTotal() {
     // Én sum pr. kolonne (Ord. · 50% · 100%), på linje med feltene over, og
     // totalen for alle timene ved siden av «Total».
     var fmt = function (v) { return (Math.round(v * 10) / 10).toString().replace('.', ',') + ' t'; };
+    // Kolonnesummene = den delen som vises (Arbeid eller Reise); «Total» = ALT (arbeid + reise),
+    // samme tall som «Ført uke». Fordelingen arbeid/reise står på bryteren over dagene.
     var grand = 0;
-    valueEl.innerHTML = _DAG_TIMER_COLS.map(function (c) {
+    [''].concat(TIMER_OT_TYPES).forEach(function (ot) { grand += _dagTimerTypeSum(ot); });
+    valueEl.innerHTML = _dtCols().map(function (c) {
         var v = _dagTimerTypeSum(c.ot);
-        grand += v;
-        return '<span class="dag-timer-col' + (c.ot ? ' dag-timer-col--ot' : '') + '">' + fmt(v) + '</span>';
+        return '<span class="dag-timer-col' + (timerTypePct(c.ot) ? ' dag-timer-col--ot' : '') + '">' + fmt(v) + '</span>';
     }).join('');
     var labelEl = document.getElementById('dag-timer-total-label');
     if (labelEl) labelEl.innerHTML = 'Total <b class="dag-timer-grand">' + fmt(grand) + '</b>';
     // Kolonnesummene vises ALLTID (brukerens valg), også når det ikke er overtid.
     _renderDagTimerTabs();        // delsummene på uke-fanene holdes i takt
     _renderDagTimerPersonRow();   // ...og på person-fanene
+    _renderDagTimerModeSeg();     // ...og på Arbeid | Reise
 }
 
 // Etikett + live-oppdatering. Etiketten bygges fra t('order_days') så den er
