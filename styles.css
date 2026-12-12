@@ -1884,7 +1884,7 @@ body.kbd-editing .toolbar:not(.toolbar--inflow) {
     margin-top: 4px;
     padding-top: 10px;
     border-top: 1px solid #eee;
-    cursor: default;
+    cursor: pointer;   /* trykk her åpner skjemaet som resten av kortet (12-12-2026) */
 }
 /* Hver bestilling (ordreseddel) som eget nummerert kort → tydelig atskilt. */
 .saved-item-order {

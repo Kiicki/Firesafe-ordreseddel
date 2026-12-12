@@ -12614,8 +12614,9 @@ document.getElementById('saved-list').addEventListener('click', function(e) {
         return;
     }
 
-    // Klikk inne i beskrivelse-panelet skal ikke åpne skjemaet (man ekspanderer for å lese).
-    if (e.target.closest('.saved-item-details')) return;
+    // Trykk i det utvidede feltet (beskrivelse, etasje, montører) åpner skjemaet som resten av kortet
+    // (12-12-2026, bruker: «burde ikke det feltet også være klikkbart?»). Var sperret «for å lese», men
+    // rulling og trykk-og-hold (kopier tekst) gir ikke klikk — sperren ga bare en død flate midt i kortet.
     // Click on item row - load the form
     loadFormDirect(savedItem._formData);
 });
@@ -12661,8 +12662,9 @@ document.getElementById('service-list').addEventListener('click', function(e) {
         return;
     }
 
-    // Klikk inne i beskrivelse-panelet skal ikke åpne skjemaet (man ekspanderer for å lese).
-    if (e.target.closest('.saved-item-details')) return;
+    // Trykk i det utvidede feltet (beskrivelse, etasje, montører) åpner skjemaet som resten av kortet
+    // (12-12-2026, bruker: «burde ikke det feltet også være klikkbart?»). Var sperret «for å lese», men
+    // rulling og trykk-og-hold (kopier tekst) gir ikke klikk — sperren ga bare en død flate midt i kortet.
     // Click on item row - load the service form
     loadServiceFormDirect(formData);
 });
