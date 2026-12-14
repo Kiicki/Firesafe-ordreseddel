@@ -547,6 +547,7 @@ const TRANSLATIONS = {
         bulk_section_combined_pdf: 'Samlet PDF (1 fil)',
         bulk_section_separate_pdf: 'Separate PDF-filer',
         bulk_section_separate_pdf_n: 'Separate PDF-filer ({0} filer)',
+        bulk_section_both_pdf_n: 'Samlet + separate ({0} filer)',
         bulk_section_separate_png: 'Separate PNG-filer',
         bulk_combine_pdf_label: 'Samle alle PDF-er til én fil',
 
@@ -2145,6 +2146,7 @@ const TRANSLATIONS = {
         bulk_section_combined_pdf: 'Combined PDF (1 file)',
         bulk_section_separate_pdf: 'Separate PDF files',
         bulk_section_separate_pdf_n: 'Separate PDF files ({0} files)',
+        bulk_section_both_pdf_n: 'Combined + separate ({0} files)',
         bulk_section_separate_png: 'Separate PNG files',
         bulk_combine_pdf_label: 'Combine all PDFs into one file',
 

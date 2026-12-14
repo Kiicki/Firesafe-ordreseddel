@@ -11916,6 +11916,76 @@ async function _bulkFinishAfterExport(markSent) {
     }
 }
 
+// Samlet + separate: én samlet PDF først, så én fil pr. skjema. Samme byggere som valgene hver for seg.
+function _bulkBuildCombinedPdf() {
+    return _selectTab === 'kvittering' ? buildKvitteringPdfDocMulti(_getSelectedForms()) : _selectTab === 'service' ? _bulkBuildServicePDF() : (_selectTab === 'kappe' ? _bulkBuildKappePDF() : _bulkBuildOwnPDF());
+}
+function _bulkBuildSeparateFiles() {
+    return _selectTab === 'kvittering' ? _bulkBuildKvitteringPDFsSeparate() : _selectTab === 'service' ? _bulkBuildServicePDFsSeparate() : (_selectTab === 'kappe' ? _bulkBuildKappePDFsSeparate() : _bulkBuildOwnPDFsSeparate());
+}
+async function _bulkBuildBothFiles() {
+    var pdf = await _bulkBuildCombinedPdf();
+    var files = [];
+    if (pdf) files.push(new File([pdf.output('blob')], _bulkFilename('pdf', _selectTab), { type: 'application/pdf' }));
+    return files.concat(await _bulkBuildSeparateFiles() || []);
+}
+async function doBulkExportPDFBoth() {
+    if (_selectedSet.size === 0) return;
+    _beginBulkRun();
+    var loading = document.getElementById('loading');
+    loading.classList.add('active');
+    try {
+        var files = await _bulkBuildBothFiles();
+        for (var i = 0; i < files.length; i++) {
+            var url = URL.createObjectURL(files[i]);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = files[i].name;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function(u) { return function() { URL.revokeObjectURL(u); }; }(url), 2000);
+            await new Promise(function(r) { setTimeout(r, 150); });
+        }
+        await _bulkFinishAfterExport(false);   // last ned ≠ sendt
+    } catch (e) {
+        showNotificationModal(t('export_pdf_error') + e.message);
+    } finally {
+        loading.classList.remove('active');
+        _endBulkRun();
+    }
+}
+// E-postemnet = det samme som de andre delingene («Ordresedler – prosjekt – Uke N», brødtekst = numrene):
+// det er de samme skjemaene, og filnavnene (…_samlet_… / ett pr. skjema) viser hva som er hva.
+async function doBulkSharePDFBoth() {
+    if (_selectedSet.size === 0) return;
+    if (!(navigator.share && navigator.canShare)) {
+        showNotificationModal(t('share_not_supported') || 'Deling ikke støttet');
+        return;
+    }
+    _beginBulkRun();
+    var loading = document.getElementById('loading');
+    loading.classList.add('active');
+    try {
+        var files = await _bulkBuildBothFiles();
+        if (!files.length) return;
+        if (!navigator.canShare({ files: files })) {
+            showNotificationModal(t('share_not_supported') || 'Deling ikke støttet');
+            return;
+        }
+        loading.classList.remove('active');
+        var result = await _safeShare(files, _bulkShareText(_selectTab));
+        if (result === 'shared') await _bulkFinishAfterExport(true);   // fullført deling → sendt
+    } catch (e) {
+        showNotificationModal(t('share_error') + e.message);
+    } finally {
+        loading.classList.remove('active');
+        _endBulkRun();
+    }
+}
+window.doBulkExportPDFBoth = doBulkExportPDFBoth;
+window.doBulkSharePDFBoth = doBulkSharePDFBoth;
+
 async function doBulkExportPDF() {
     if (_selectedSet.size === 0) return;
     _beginBulkRun();   // frys utvalget for HELE kjøringen (bygging + markering etter deling)
@@ -27511,7 +27581,11 @@ function bulkAction(kind) {
     document.getElementById('action-popup-buttons').innerHTML = _actionMenuHtml([
         { icon: ic, label: t('bulk_section_combined_pdf'), onclick: 'closeActionPopup(); ' + (share ? 'doBulkSharePDF()' : 'doBulkExportPDF()') },
         { icon: ic, label: t('bulk_section_separate_pdf_n', n), onclick:   // begge viser antall filer (bruker 29-11-2026)
-           'closeActionPopup(); ' + (share ? 'doBulkSharePDFSeparate()' : 'doBulkExportPDFSeparate()') }
+           'closeActionPopup(); ' + (share ? 'doBulkSharePDFSeparate()' : 'doBulkExportPDFSeparate()') },
+        // Begge deler (14-12-2026, bruker: «hva om vi fører en knapp til altså separate + samlet?») — sist, brukes
+        // sjeldnest; antall filer står i teksten så ingen får dobbelt uten å ha valgt det.
+        { icon: ic, label: t('bulk_section_both_pdf_n', n + 1), onclick:
+           'closeActionPopup(); ' + (share ? 'doBulkSharePDFBoth()' : 'doBulkExportPDFBoth()') }
     ]);
     popup.classList.add('active');
 }
