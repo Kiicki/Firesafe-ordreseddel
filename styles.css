@@ -15465,3 +15465,7 @@ html.popup-sheets .mat-type-dropdown .dd-nav::before {
 .tw-days .tw-row { cursor: default; }
 .tw-day-names { color: var(--text-2); font-size: 13px; }
 .tw-wide-nr { grid-column: 1 / 3; }
+
+/* Merke-linja (velg flere) ligger UNDER den mørke flaten mens et vindu er åpent — som verktøylinja (14-12-2026,
+   bruker: «Del»/«Merk som» som ark ble delvis dekket av merke-linja, z-index 200). Gjelder alle enheter. */
+body:has(:is(.confirm-modal, .spec-popup-backdrop, .fakturaadresse-popup-backdrop, .picker-overlay).active:not([class*="--hidden"])) .bulk-action-bar { z-index: 15; }

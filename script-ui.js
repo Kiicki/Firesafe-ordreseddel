@@ -3729,7 +3729,13 @@ function _fsSendAllowed(forms, tab) {
 function _statusMenuOptionsHtml(tab, forms, bulk) {
     var blockSend = _fsNotFerdigCount(forms, tab) > 0;
     var blockFerdig = _fsFerdigMissing(forms, tab).length > 0;
-    return _statusOptionsForTab(tab).map(function (target) {
+    // Bare statuser som ENDRER noe (14-12-2026, bruker: «om jeg ser på lagrete skjemaer, hvorfor kan jeg merke de
+    // som lagret når de allerede er lagret?»): har ALLE valgte skjemaer allerede en status, vises den ikke. Styrt av
+    // det som er VALGT (ikke fanen), så det gjelder også «Alle» og ⋮ › Merk som for ett skjema.
+    var list = (forms || []).filter(Boolean);
+    return _statusOptionsForTab(tab).filter(function (target) {
+        return !list.length || !list.every(function (f) { return _formStatusOf(f) === target; });
+    }).map(function (target) {
         var blk = (target === 'sendt' && blockSend) || (target === 'ferdig' && blockFerdig);
         return '<button class="bulk-status-option' + (blk ? ' is-blocked' : '') + '" data-target="' + target + '"' +
             (bulk ? ' onclick="closeActionPopup(); bulkSetStatus(\'' + target + '\')"' : '') + '>' +
