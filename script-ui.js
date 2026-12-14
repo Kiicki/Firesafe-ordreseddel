@@ -1442,15 +1442,10 @@ function _listSetTab(btn, tab) {
     listEl.setAttribute('data-list-tab', tab);
     listEl.querySelectorAll(':scope > .list-status-seg .tb-seg-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
     _listExpandUpdate(listEl);
-    // Valg i fler-valg gjelder bare det som vises — fjern markeringer på det som nå skjules.
-    if (typeof _selectMode !== 'undefined' && _selectMode && typeof _selectedSet !== 'undefined') {
-        listEl.querySelectorAll(tab === 'alle' ? '.list-group-none' : '.list-group:not([data-group="' + tab + '"]) .saved-item.selected').forEach(function (el) {
-            var idx = parseInt(el.getAttribute('data-index'), 10);
-            if (!isNaN(idx)) _selectedSet.delete(idx);
-            el.classList.remove('selected');
-        });
-        if (typeof updateSelectionUI === 'function') updateSelectionUI();
-    }
+    // Bytte fane AVSLUTTER merkingen (14-12-2026, bruker: valget ble tømt, men ☑/«Velg skjemaer»/merke-linja sto
+    // igjen — halvveis tilbakestilt). Som Gmail/Mail og som Dokumenter (ny mappe/fane = ut av valget). Å beholde
+    // valget på tvers av fanene ble valgt bort: da gjelder Del/Merk som skjemaer man ikke ser.
+    if (typeof _selectMode !== 'undefined' && _selectMode && typeof toggleSelectMode === 'function') toggleSelectMode();
     listEl.scrollTop = 0;
 }
 window._listSetTab = _listSetTab;
