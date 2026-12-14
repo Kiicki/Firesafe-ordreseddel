@@ -469,6 +469,13 @@ Brukeren tester appen som PWA på mobil — service worker cacher filer aggressi
 Bump kun versjonen på filene som faktisk ble endret + service-worker.js.
 
 
+## Språk: norsk + engelsk — oversettingen tar aldri appens egne tekster (14-12-2026)
+
+Bruker: «jeg har ikke endret språk og jeg har alltid valgt norsk, så da blir det dumt at noe blir oversatt som ordresedler til skjemaer … den skal støtte norsk og engelsk, så enkelt er det bare». All tekst står ferdig skrevet på begge språk i lang.js; `applyTranslations` (script.js) skriver merkede tekster (`data-i18n`) fra lista. Den kjører ved oppstart, når innloggingen er klar (språkvalget fra Firebase), ved språkbytte og når Timebok tegnes. Før satte den ALLE merkede tekster tilbake til standardteksten — også dem appen selv hadde byttet («Ordresedler» → «Skjemaer» etter oppdatering, «Spør AI», «2 valgt»).
+- Nå skrives en tekst bare hvis den fortsatt er det oversettingen la inn sist (`el._i18nLast`; HTML-teksten = standard). Har appen satt noe annet, står det. Lik tekst skrives ikke (norsk → norsk = ingenting skjer).
+- **Bytter appen en merket tekst til en annen tekst fra lista: bruk `i18nSet(el, nøkkel, …args)`** (aldri `el.textContent = t(…)` på et `data-i18n`-element) — da følger den med ved språkbytte. Sammensatte tekster («2 valgt») kan settes rett; de står til appen tegner dem på nytt.
+- Test: kjør `applyTranslations()` på hver side og sammenlign alle merkede tekster før/etter (0 endringer på norsk), og `setLanguage('en')`/`('no')` → alle tekster = `t(nøkkel)` (scratch `i18n.js`/`i18n2.js`-mønster).
+
 ## Filstruktur
 
 ```

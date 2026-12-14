@@ -1538,12 +1538,13 @@ async function loadMoreSavedForms() {
 // åpnet fra den delte knappen på Hjem (navnet = lista, «+» = nytt skjema). Lista er
 // den samme saved-modal-en som før (søk, Velg, eksport), bare uten fane-raden og
 // med typens navn som tittel.
-function _hentTitle(tab) {
+function _hentTitleKey(tab) {
     tab = tab || _hentLastTab;
-    if (tab === 'servicebil' || tab === 'service') return t('tab_servicebil');
-    if (tab === 'kappe') return t('hent_title_kappe');
-    return t('hent_title_own');
+    if (tab === 'servicebil' || tab === 'service') return 'tab_servicebil';
+    if (tab === 'kappe') return 'hent_title_kappe';
+    return 'hent_title_own';
 }
+function _hentTitle(tab) { return t(_hentTitleKey(tab)); }
 function openFormList(tab) {
     if (tab === 'sjekkliste') { sjOpenOverview(); return; }
     showSavedForms(tab);
@@ -1743,7 +1744,7 @@ function loadFormDirect(formData) {
     sessionStorage.setItem('firesafe_form_type', 'own');
     sessionStorage.setItem('firesafe_current', JSON.stringify(getFormData()));
     // Update form header title
-    document.getElementById('form-header-title').textContent = t('form_title');
+    i18nSet(document.getElementById('form-header-title'), 'form_title');
     // Skjema skal ALLTID åpnes fra toppen. closeModal() viser #view-form,
     // men `body.saved-modal-open` fjernes først etterpå — så en synkron
     // scroll-reset her treffer mens viewet ennå er display:none og fester
@@ -1812,7 +1813,7 @@ async function duplicateFormDirect(form) {
     sessionStorage.setItem('firesafe_form_type', 'own');
     sessionStorage.setItem('firesafe_current', JSON.stringify(getFormData()));
     // Update form header title
-    document.getElementById('form-header-title').textContent = t('form_title');
+    i18nSet(document.getElementById('form-header-title'), 'form_title');
     _resetFormViewScroll();
     showNotificationModal(t('duplicated_success'), true);
 }
@@ -1878,7 +1879,7 @@ function switchHentTab(tab) {
     sessionStorage.setItem('firesafe_hent_tab', tab);
     _hentLastTab = tab;
     var hentTitleEl = document.getElementById('saved-modal-title');
-    if (hentTitleEl && !_selectMode) hentTitleEl.textContent = _hentTitle(tab);
+    if (hentTitleEl && !_selectMode) i18nSet(hentTitleEl, _hentTitleKey(tab));
     const tabs = document.querySelectorAll('#saved-modal .modal-tab');
     tabs.forEach(t => t.classList.remove('active'));
 
@@ -5175,7 +5176,7 @@ function closeTemplateModal() {
     updateToolbarState();
     window.location.hash = 'skjema';
     sessionStorage.setItem('firesafe_form_type', 'own');
-    document.getElementById('form-header-title').textContent = t('form_title');
+    i18nSet(document.getElementById('form-header-title'), 'form_title');
     updateOrderDeleteStates();
     sessionStorage.setItem('firesafe_current', JSON.stringify(getFormData()));
     lastSavedData = getFormDataSnapshot();
@@ -10085,13 +10086,13 @@ function toggleSelectMode() {
         modal.classList.add('select-mode');
         document.body.classList.add('bulk-select-active');
         if (btn) btn.classList.add('active');   // ☑ lyser oransje; trykk igjen = avslutt
-        if (title) title.textContent = t('select_mode_title');
+        i18nSet(title, 'select_mode_title');
     } else {
         _selectTab = null;
         modal.classList.remove('select-mode');
         document.body.classList.remove('bulk-select-active');
         if (btn) btn.classList.remove('active');
-        if (title) title.textContent = _hentTitle();
+        i18nSet(title, _hentTitleKey());
         // Fjern markering fra alle lister (ordreseddel, kappe, og servicebil-uttak-kort)
         document.querySelectorAll(
             '#saved-list .saved-item.selected, ' +
@@ -10145,7 +10146,7 @@ function updateSelectionUI() {
     // Telleren står i TITTELEN («2 valgt», som på telefonen), ikke i merke-linja — plass til Vis ⤓ ⤴
     // (29-11-2026). Ingen valgt ennå: «Velg skjemaer».
     var selTitle = document.getElementById('saved-modal-title');
-    if (selTitle && _selectMode) selTitle.textContent = count ? (count + ' ' + t('bulk_count_suffix')) : t('select_mode_title');
+    if (selTitle && _selectMode) { if (count) selTitle.textContent = count + ' ' + t('bulk_count_suffix'); else i18nSet(selTitle, 'select_mode_title'); }
     var viewBtn = document.getElementById('bulk-view-btn');
     if (viewBtn) viewBtn.disabled = count === 0;
     ['bulk-download-btn', 'bulk-share-btn'].forEach(function (id) { var b = document.getElementById(id); if (b) b.disabled = count === 0; });
@@ -14808,7 +14809,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     var formTypeFromSession = sessionStorage.getItem('firesafe_form_type');
     if (hash === 'skjema' || (!hash && formTypeFromSession)) {
-        document.getElementById('form-header-title').textContent = t('form_title');
+        i18nSet(document.getElementById('form-header-title'), 'form_title');
         const wasSent = sessionStorage.getItem('firesafe_current_sent') === '1';
         if (wasSent) {
             document.getElementById('sent-banner').style.display = 'block';
@@ -14978,7 +14979,7 @@ function _applyHashNavigation(hash) {
     } else if (hash === 'skjema') {
         showView('view-form');
         document.body.classList.remove('template-modal-open', 'saved-modal-open', 'settings-modal-open');
-        document.getElementById('form-header-title').textContent = t('form_title');
+        i18nSet(document.getElementById('form-header-title'), 'form_title');
         updateToolbarState();
     } else if (hash === 'service') {
         if (!document.body.classList.contains('service-view-open')) {
@@ -16829,7 +16830,7 @@ function _tbExpRender(keepInputs) {
     var dg = getTimebokSettings().travelStyle === 'damsgard';
     var expBtn = document.getElementById('tb-exp-btn');
     expBtn.disabled = !dg;
-    expBtn.textContent = dg ? t('timebok_exp_btn') : t('timebok_export_fs_soon');
+    i18nSet(expBtn, dg ? 'timebok_exp_btn' : 'timebok_export_fs_soon');
     var key = e.start + '|' + e.end;
     e.key = key;
     var draw = function (docs) {
@@ -24790,6 +24791,7 @@ window._showFastenerPopupAfterPicker = _showFastenerPopupAfterPicker;
 // ordresedlene i uka (den åpne telles live), ingenting annet. Trykk → ukas ordresedler med
 // timer pr. person; trykk en → den åpnes (vanlig ulagret-varsel). Ingen dagsoppdeling, ingen
 // redigering av andre ordresedler inne i oversikten (det var det som gjorde den komplisert).
+// 14-12-2026: «Per dag» lagt til i vinduet etter brukerens ønske (se blokken PER DAG).
 var TIMER_DAY_KEYS = ['ma', 'ti', 'on', 'to', 'fr', 'lo', 'so'];
 
 function _orderTimerObj(card) {
@@ -24883,7 +24885,73 @@ function _phShowList(list) {
     return String(list[0].navn || '').trim().toLowerCase() !== me;
 }
 
-// { uke, rows:[{ current, nr, navn, persons:[…], form }], total:[…] }
+// ── PER DAG (14-12-2026) ── Bruker: «jeg savner hvor mange timer er ført per dag … jeg jobber 7,5 timer en
+// dag, da vil jeg se et rødt flagg om det står noe mer enn det. eller om jeg jobber 7,5 og en kollega var kun 2,5
+// timer på jobb så ser jeg at over 10 timer er feil». Erstatter «ingen dagsoppdeling, ingen fasit» fra 26-11-2026
+// (brukerens eget ønske nå). Timene pr. dag for ALLE ordresedlene i uka (alle prosjekter — det er dagen din som
+// har en grense, ikke prosjektet), med hvem som har ført. Lag-timer er lagets TOTAL (timerEntryMembers), så
+// grensen er pr. dag: 7,5 t ORDINÆR tid × antall ulike montører den dagen (overtid og reise føres nettopp for
+// tiden utover, så de teller ikke mot grensen). Regelen står skrevet i vinduet (ingen skjulte regler). 7,5 t =
+// samme normale dag som Timebok bruker.
+var TIMER_DAY_NORM = 7.5;
+function _orderDayAdd(dacc, tm, want, attrib, owner) {
+    if (!tm || typeof tm !== 'object') return;
+    var add = function (w, b, names) {
+        if (!b || typeof b !== 'object') return;
+        TIMER_BUCKET_KEYS.forEach(function (d) {
+            var all = timerDayHours(b, d);
+            if (!(all > 0)) return;
+            var k = (w || '') + '|' + d;
+            var e = dacc[k] || (dacc[k] = { w: w || '', d: d, all: 0, ord: 0, names: {} });
+            e.all += all;
+            e.ord += timerDayValue(b, d, '');
+            names.forEach(function (n) { n = String(n || '').trim() || '?'; if (!e.names[n.toLowerCase()]) e.names[n.toLowerCase()] = n; });
+        });
+    };
+    if (timerHasPersons(tm)) {
+        tm.personer.forEach(function (p) {
+            var uk = (p && p.uker) || {};
+            var names = timerEntryMembers(p);
+            if (!names.length) names = [(p && p.navn) || '?'];
+            Object.keys(uk).forEach(function (w) { if (!want || want[w]) add(w, uk[w], names); });
+        });
+        return;
+    }
+    var names = [owner || '?'];
+    if (tm.uker && typeof tm.uker === 'object' && Object.keys(tm.uker).length) {
+        Object.keys(tm.uker).forEach(function (w) { if (!want || want[w]) add(w, tm.uker[w], names); });
+    } else if (!want) add('', tm, names);
+    else if (attrib && want[attrib]) add(attrib, tm, names);
+}
+// Mandag i ISO-uke w — året som ligger nærmest i dag (uke 52 i januar = i fjor).
+function _isoWeekMonday(w) {
+    w = parseInt(w, 10);
+    if (!(w >= 1 && w <= 53)) return null;
+    var now = new Date(), y = now.getFullYear();
+    var cur = (typeof getWeekNumber === 'function') ? getWeekNumber(now) : w;
+    if (w - cur > 26) y--; else if (cur - w > 26) y++;
+    var jan4 = new Date(y, 0, 4), dow = (jan4.getDay() + 6) % 7;
+    return new Date(y, 0, 4 - dow + (w - 1) * 7);
+}
+function _dayRows(dacc) {
+    var order = TIMER_DAY_KEYS.concat(['_generelt']);
+    return Object.keys(dacc).map(function (k) { return dacc[k]; }).sort(function (a, b) {
+        if (a.w !== b.w) return (parseInt(a.w, 10) || 0) - (parseInt(b.w, 10) || 0);
+        return order.indexOf(a.d) - order.indexOf(b.d);
+    }).map(function (e) {
+        var names = Object.keys(e.names).map(function (k) { return e.names[k]; });
+        var gen = e.d === '_generelt';
+        var label = gen ? t('timer_overview_other') : (dagShortMap[e.d] || e.d);
+        if (!gen) {
+            var mon = e.w ? _isoWeekMonday(e.w) : null;
+            if (mon) { var dt = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + TIMER_DAY_KEYS.indexOf(e.d)); label += ' ' + dt.getDate() + '.' + (dt.getMonth() + 1); }
+        }
+        var max = TIMER_DAY_NORM * Math.max(1, names.length);
+        return { label: label, gen: gen, names: names, all: e.all, ord: e.ord, max: max, over: !gen && e.ord > max + 0.001 };
+    });
+}
+
+// { uke, rows:[{ current, nr, navn, persons:[…], form }], total:[…], days:[…] }
 function _weekPersonData() {
     var uke = _currentFormUke();
     var weeks = currentFormUkeNumbers();
@@ -24891,11 +24959,12 @@ function _weekPersonData() {
     var want = weeks.length ? toSet(weeks) : null;
     var me = _myNameForHours();
     var currentNr = String(((document.getElementById('mobile-ordreseddel-nr') || {}).value) || '').trim();
-    var total = {}, rows = [];
+    var total = {}, rows = [], days = {};
     // Den ÅPNE ordreseddelen — live fra kortene, så tallet følger med mens du fører.
     var cur = {};
     document.querySelectorAll('#mobile-orders .mobile-order-card').forEach(function (card) {
         _orderPersonHours(cur, _orderTimerObj(card), want, weeks.length ? String(weeks[0]) : null, me);
+        _orderDayAdd(days, _orderTimerObj(card), want, weeks.length ? String(weeks[0]) : null, me);
     });
     _phMerge(total, cur);
     rows.push({ current: true, nr: currentNr, navn: ((document.getElementById('mobile-prosjektnavn') || {}).value) || '', persons: _phList(cur, me) });
@@ -24929,6 +24998,7 @@ function _weekPersonData() {
             var acc = {};
             (Array.isArray(f.orders) ? f.orders : []).forEach(function (o) {
                 _orderPersonHours(acc, o && o.timer, fWant, attrib, owner);
+                _orderDayAdd(days, o && o.timer, fWant, attrib, owner);
             });
             if (!Object.keys(acc).length) return;   // deler uke, men ingen timer der
             _phMerge(total, acc);
@@ -24942,7 +25012,7 @@ function _weekPersonData() {
     var curProj = String(((document.getElementById('mobile-prosjektnavn') || {}).value) || '').trim();
     var projSum = {};
     rows.forEach(function (r) { var k = String(r.navn || '').trim(); projSum[k] = (projSum[k] || 0) + _phSum(r.persons); });
-    return { uke: uke, rows: rows, total: _phList(total, me), curProj: curProj, projSum: projSum, projCount: Object.keys(projSum).filter(function (k) { return projSum[k] > 0; }).length };
+    return { uke: uke, rows: rows, total: _phList(total, me), days: _dayRows(days), curProj: curProj, projSum: projSum, projCount: Object.keys(projSum).filter(function (k) { return projSum[k] > 0; }).length };
 }
 
 function updateTimerChip() {
@@ -25018,6 +25088,30 @@ function openWeekTimerOverview() {
         '<span class="tw-name tw-wide tw-total">' + esc(t('timer_week_total')) + '</span><b class="tw-h tw-total">' + fh(_phSum(data.total)) + '</b><span class="tw-chev"></span>' +
         sumPersons + '</div>';
     list.appendChild(sum);
+    // Per dag: alle prosjekter, hvem som har ført, rødt over grensen (se «PER DAG» over _weekPersonData).
+    if (data.days && data.days.length) {
+        var dh = document.createElement('div');
+        dh.className = 'tw-section-title';
+        dh.textContent = t('timer_week_per_day');
+        list.appendChild(dh);
+        var dc = document.createElement('div');
+        dc.className = 'tw-card tw-days';
+        dc.innerHTML = data.days.map(function (d) {
+            // «Uspesifisert» (timer uten dag) er bredere enn dag-kolonnen → hele bredden, navnene på linja under.
+            return '<div class="tw-row tw-grid' + (d.over ? ' tw-over' : '') + '">' +
+                (d.gen ? '<span class="tw-nr tw-wide-nr">' + esc(d.label) + '</span><b class="tw-h">' + fh(d.all) + '</b><span class="tw-chev"></span>' +
+                    '<span class="tw-name tw-wide tw-day-names">' + esc(d.names.join(', ')) + '</span><span class="tw-chev"></span></div>' : '') +
+                (d.gen ? '' : '<span class="tw-nr">' + esc(d.label) + '</span>' +
+                '<span class="tw-name tw-day-names">' + esc(d.names.join(', ')) +
+                    (d.over ? '<span class="tw-over-why">' + esc(t('timer_day_over', _fmtHours(d.ord), _fmtHours(d.max))) + '</span>' : '') + '</span>' +
+                '<b class="tw-h">' + (d.over ? '<span class="tw-flag" aria-hidden="true">!</span>' : '') + fh(d.all) + '</b><span class="tw-chev"></span></div>');
+        }).join('');
+        list.appendChild(dc);
+        var dr = document.createElement('div');
+        dr.className = 'tw-day-rule';
+        dr.textContent = t('timer_day_rule', _fmtHours(TIMER_DAY_NORM));
+        list.appendChild(dr);
+    }
     // Ordresedler pr. prosjekt (den åpne først, så i nr-rekkefølge — som før)
     var groups = [], byProj = {};
     data.rows.forEach(function (r) {
@@ -32419,11 +32513,11 @@ function _sjRender() {
     var listBtn = document.getElementById('sj-list-btn');
     if (listBtn) listBtn.style.display = (_sjMode === 'form') ? '' : 'none';
     if (_sjMode === 'form') {
-        if (title) title.textContent = t(_sjForm && _sjForm.id ? 'sj_edit_title' : 'sj_new_title');
-        if (btnLbl) btnLbl.textContent = t('toolbar_save');
+        i18nSet(title, _sjForm && _sjForm.id ? 'sj_edit_title' : 'sj_new_title');
+        i18nSet(btnLbl, 'toolbar_save');
         if (btn) { btn.onclick = function () { sjSave(false); }; btn.classList.remove('sj-head-btn-new'); }
     } else {
-        if (title) title.textContent = t('sj_title');
+        i18nSet(title, 'sj_title');
     }
     // Listesider (DESIGNSTANDARD «Listesider»): ny = «+» i headeren på listene; «Lagre» i skjemaet.
     if (btn) btn.style.display = (_sjMode === 'form') ? '' : 'none';
@@ -33724,7 +33818,7 @@ async function sjSave(finish) {
             f.savedSnap = _sjSnapshot(f.data);
             _sjPersistSession();
             var ttl = document.getElementById('sj-title');
-            if (ttl) ttl.textContent = t('sj_edit_title');
+            i18nSet(ttl, 'sj_edit_title');
             showNotificationModal(t(done ? 'sj_saved' : 'sj_saved_draft'), true);
             return;
         }
@@ -34507,7 +34601,7 @@ function _docsSelFiles() {
 }
 function _docsSelHeader() {
     var ttl = document.getElementById('docs-title');
-    if (ttl && _docsSel) ttl.textContent = t('docs_select_title');
+    if (ttl && _docsSel) i18nSet(ttl, 'docs_select_title');
     // ☑ (velg flere) står i HEADEREN (som i Skjemaer): synlig når det finnes noe å velge her,
     // eller valget er i gang (oransje; trykk igjen = avslutt). Skjult i AI-visningen.
     var selHead = document.getElementById('docs-sel-head');
@@ -34521,7 +34615,7 @@ function _docsSelHeader() {
 function _docsSelBar() {
     var n = _docsSelIds().length, files = _docsSelFiles(), admin = !!_acc.admin;
     var c = document.getElementById('docs-bulk-count'); if (c) c.textContent = n + ' ' + t('bulk_count_suffix');
-    var ttl = document.getElementById('docs-title'); if (ttl && _docsSel) ttl.textContent = n ? (n + ' ' + t('bulk_count_suffix')) : t('docs_select_title');   // som Skjemaer
+    var ttl = document.getElementById('docs-title'); if (ttl && _docsSel) { if (n) ttl.textContent = n + ' ' + t('bulk_count_suffix'); else i18nSet(ttl, 'docs_select_title'); }   // som Skjemaer
     var items = _docsSelItems(), all = items.length && items.every(function (d) { return _docsSel && _docsSel[d.id]; });
     var a = document.getElementById('docs-bulk-all'); if (a) (a.querySelector('.bulk-lbl') || a).textContent = t(all ? 'btn_deselect_all' : 'btn_select_all');
     var set = function (id, show, on) { var b = document.getElementById(id); if (!b) return; b.style.display = show ? '' : 'none'; b.disabled = !on; };
@@ -34685,7 +34779,7 @@ function _docsRender() {
     document.getElementById('docs-modal').classList.toggle('docs-ai-mode', aiMode);
     // Tittel i headeren = knappen som åpnet siden: «Spør AI» (Hjem/Dokumenter) eller «Dokumenter».
     var ttl = document.getElementById('docs-title');
-    if (ttl) ttl.textContent = (aiMode && !l.ai.docId) ? t('docs_ai_title') : t('docs_title');
+    i18nSet(ttl, (aiMode && !l.ai.docId) ? 'docs_ai_title' : 'docs_title');
     var fab = document.getElementById('docs-fab');
     if (aiMode) {
         if (_docsSel) _docsSelExit(true); var sb = document.getElementById('docs-sel-head'); if (sb) sb.style.display = 'none'; if (fab) fab.style.display = 'none';

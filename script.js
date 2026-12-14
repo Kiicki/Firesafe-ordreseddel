@@ -2398,12 +2398,41 @@ function setLanguage(lang) {
     }
 }
 
+// SPRÅK: NORSK + ENGELSK, OG APPENS EGNE TEKSTER STÅR (14-12-2026). Bruker: «jeg har ikke endret språk og jeg har
+// alltid valgt norsk, så da blir det dumt at noe blir oversatt som ordresedler til skjemaer». applyTranslations
+// kjøres ved oppstart, når innloggingen er klar (språkvalget hentes fra Firebase), ved språkbytte og når Timebok
+// tegnes. Før skrev den ALLE merkede tekster (data-i18n) tilbake til standardteksten — også dem appen selv hadde
+// satt («Skjemaer» → «Ordresedler» i lista, «Spør AI», «2 valgt» …). Nå:
+//  - En tekst skrives bare hvis den fortsatt er den oversettingen la inn sist (el._i18nLast; HTML-teksten regnes
+//    som standard). Har appen satt noe annet, står det.
+//  - Er teksten allerede riktig (norsk → norsk), skrives ingenting.
+//  - Bytter appen en tekst til en ANNEN tekst fra lista, brukes i18nSet(el, nøkkel) — da følger den med ved
+//    språkbytte. Ny kode som endrer en tekst med data-i18n: bruk i18nSet (sammensatte tekster som «2 valgt»
+//    kan settes rett, de står til appen selv tegner dem på nytt).
+document.querySelectorAll('[data-i18n]').forEach(function (el) { el._i18nLast = el.textContent; });
+document.querySelectorAll('[data-i18n-placeholder]').forEach(function (el) { el._i18nLastPh = el.placeholder; });
+function i18nSet(el, key) {
+    if (!el) return;
+    var args = Array.prototype.slice.call(arguments, 2);
+    el.setAttribute('data-i18n', key);
+    if (args.length) el.setAttribute('data-i18n-args', JSON.stringify(args)); else el.removeAttribute('data-i18n-args');
+    var txt = t.apply(null, [key].concat(args));
+    if (el.textContent !== txt) el.textContent = txt;
+    el._i18nLast = txt;
+}
 function applyTranslations() {
     document.querySelectorAll('[data-i18n]').forEach(el => {
-        el.textContent = t(el.getAttribute('data-i18n'));
+        if (el._i18nLast !== undefined && el.textContent !== el._i18nLast) return;   // appens egen tekst står
+        var a = el.getAttribute('data-i18n-args');
+        var txt = a ? t.apply(null, [el.getAttribute('data-i18n')].concat(JSON.parse(a))) : t(el.getAttribute('data-i18n'));
+        if (el.textContent !== txt) el.textContent = txt;
+        el._i18nLast = txt;
     });
     document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
-        el.placeholder = t(el.getAttribute('data-i18n-placeholder'));
+        if (el._i18nLastPh !== undefined && el.placeholder !== el._i18nLastPh) return;
+        var txt = t(el.getAttribute('data-i18n-placeholder'));
+        if (el.placeholder !== txt) el.placeholder = txt;
+        el._i18nLastPh = txt;
     });
     // Update login button
     updateLoginButton();
@@ -3312,7 +3341,7 @@ function openFakturaadressePopup(target) {
         document.getElementById('template-editor-overlay').classList.remove('active');
     }
     var titleEl = document.getElementById('fak-popup-title');
-    if (titleEl) titleEl.textContent = (typeof t === 'function') ? t(titleKey) : (titleKey === 'kappe_section_delivery' ? 'Leveringsadresse' : 'Fakturaadresse');
+    i18nSet(titleEl, titleKey);
     var parsed = parseFakturaadresse(currentVal);
     document.getElementById('fak-popup-gate').value = parsed.gate;
     document.getElementById('fak-popup-postnr').value = parsed.postnr;
@@ -8123,9 +8152,9 @@ function openPersonPicker(editIndex) {
     // Standard Sammen (det vanligste: noen jobbet MED deg / med hverandre).
     _personPickerTogether = true;
     var ttl = document.getElementById('person-popup-title');
-    if (ttl) ttl.textContent = t(edit >= 0 ? 'dag_timer_who' : 'dag_timer_person_add');
+    i18nSet(ttl, edit >= 0 ? 'dag_timer_who' : 'dag_timer_person_add');
     var okBtn = document.getElementById('person-popup-ok');
-    if (okBtn) okBtn.textContent = t(edit >= 0 ? 'btn_ok' : 'timebok_add_codes_ok');
+    i18nSet(okBtn, edit >= 0 ? 'btn_ok' : 'timebok_add_codes_ok');
     _personPickerOkSync();
     // Enter i feltet legger til, så man slipper å sikte på knappen.
     var newInp = document.getElementById('person-popup-new');
