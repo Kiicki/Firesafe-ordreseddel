@@ -1097,7 +1097,10 @@ function _listCountsFetch(listId, loadedDrafts, loadedSent) {
 // «Åpne alle / Lukk alle» i skjemalistene (30-11-2026, bruker: «vi kan nå bare ekspandere 1 og 1 … jeg ønsker en knapp
 // for å ekspandere og kollapse alle»). SAMME knapp og stil som i skjemaene («Bestillinger … Lukk alle»,
 // .collapse-all-btn): høyre, rett over radene. Gjelder bare radene som VISES (valgt fane). Teksten følger
-// tilstanden: noe åpent → «Lukk alle», ellers «Åpne alle». Deaktivert når færre enn 2 rader kan åpnes.
+// tilstanden: ALLE åpne → «Lukk alle», ellers «Åpne alle» (14-12-2026, bruker: «jeg ekspanderte et felt men nå
+// sier den "lukk alle" … er det ikke mer naturlig at den forblir på åpne alle når ikke alle er åpen?» — før:
+// noe åpent → «Lukk alle»). Knappen gjør alltid det som står på den. SAMME regel i skjemaene (_collapseAllUpdate).
+// Deaktivert når færre enn 2 rader kan åpnes.
 // Brukes av alle skjemalistene (Ordreseddel, Kappeskjema, Kvittering via _listGroupStatus; Servicebil direkte).
 // Hvilke rader som vises avgjøres av FANEN (data-list-tab), ikke av offsetParent: lista bygges ofte
 // mens den er skjult (Lagre i skjemaet tegner lista i bakgrunnen) → alt så «usynlig» ut og knappen
@@ -1117,16 +1120,17 @@ function _listExpandUpdate(listEl) {
     var btn = listEl && listEl.querySelector(':scope > .list-expand-row .collapse-all-btn');
     if (!btn) return;
     var items = _listExpandables(listEl);
-    var anyOpen = items.some(function (el) { return !el.querySelector('.saved-item-details').hasAttribute('hidden'); });
+    var allOpen = items.length > 0 && items.every(function (el) { return !el.querySelector('.saved-item-details').hasAttribute('hidden'); });
     btn.disabled = items.length < 2;
-    var key = anyOpen ? 'collapse_all' : 'expand_all';
+    var key = allOpen ? 'collapse_all' : 'expand_all';
     if (btn.getAttribute('data-i18n') !== key) { btn.setAttribute('data-i18n', key); btn.textContent = t(key); }
 }
 function _listExpandAll(btn) {
     var listEl = btn && btn.closest('.modal-body');
     if (!listEl) return;
     var items = _listExpandables(listEl);
-    var open = !items.some(function (el) { return !el.querySelector('.saved-item-details').hasAttribute('hidden'); });
+    // Ikke alle åpne → åpne alle (også når noen allerede er åpne); alle åpne → lukk alle.
+    var open = !items.every(function (el) { return !el.querySelector('.saved-item-details').hasAttribute('hidden'); });
     items.forEach(function (el) {
         var d = el.querySelector('.saved-item-details');
         if (open) d.removeAttribute('hidden'); else d.setAttribute('hidden', '');
@@ -28814,9 +28818,11 @@ function _collapseAllWrap(card) {
 function _collapseAllUpdate(cfg) {
     if (!cfg._btn) return;
     var cards = _collapseAllCards(cfg);
-    var anyOpen = cards.some(function(card) { var w = _collapseAllWrap(card); return w && w.classList.contains('expanded'); });
+    // ALLE åpne → «Lukk alle», ellers «Åpne alle» — samme regel som skjemalistene (_listExpandUpdate, 14-12-2026).
+    var wraps = cards.map(_collapseAllWrap).filter(Boolean);
+    var allOpen = wraps.length > 0 && wraps.every(function(w) { return w.classList.contains('expanded'); });
     cfg._btn.disabled = cards.length < 2;
-    var key = anyOpen ? 'collapse_all' : 'expand_all';
+    var key = allOpen ? 'collapse_all' : 'expand_all';
     if (cfg._btn.getAttribute('data-i18n') !== key) {
         cfg._btn.setAttribute('data-i18n', key);
         cfg._btn.textContent = t(key);
@@ -28825,7 +28831,8 @@ function _collapseAllUpdate(cfg) {
 function _collapseAllToggle(cfg) {
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     var cards = _collapseAllCards(cfg);
-    var open = !cards.some(function(card) { var w = _collapseAllWrap(card); return w && w.classList.contains('expanded'); });
+    // Ikke alle åpne → åpne alle (også når noen allerede er åpne); alle åpne → lukk alle.
+    var open = !cards.every(function(card) { var w = _collapseAllWrap(card); return !w || w.classList.contains('expanded'); });
     cards.forEach(function(card) {
         var w = _collapseAllWrap(card);
         if (!w) return;
