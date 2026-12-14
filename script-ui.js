@@ -504,6 +504,23 @@ function _cmpIsoDesc(a, b) {
     return a < b ? 1 : a > b ? -1 : 0;
 }
 
+// SKJEMALISTENE: NYESTE LAGET FØRST, IKKE SIST ENDRET (14-12-2026, bruker: «når vi gjør en endring og
+// lagrer så havner det på toppen … du husker stort sett nummer som 1,2,3,4 … lister hopper»). Et skjema
+// man retter blir stående der det står; et nytt havner øverst. Status-fanene (Lagret/Ferdig/Lukket) er
+// fortsatt første sortering. Tidspunktet ligger allerede i ID-en: den lages ved FØRSTE lagring som
+// Date.now() (+ ev. tilfeldig hale, _newFormId) og beholdes ved endring, Ferdig, sending, gjenåpning og
+// nytt ordrenummer — så ingen nye felt og ingen utfylling av gamle skjemaer. Duplisering = ny ID = nytt
+// skjema (riktig). ID uten tidsstempel (svært gamle/importerte) → savedAt.
+// Firebase henter fortsatt 50 om gangen etter savedAt (getSavedForms skal ikke endres); «Last flere»
+// sorterer hele lista på nytt, så rekkefølgen er riktig for alt som er lastet.
+function _formCreatedMs(f) {
+    var m = /^(\d{13})/.exec(String((f && f.id) || ''));
+    if (m) return +m[1];
+    var s = Date.parse((f && f.savedAt) || '');
+    return isNaN(s) ? 0 : s;
+}
+function _cmpCreatedDesc(a, b) { return _formCreatedMs(b) - _formCreatedMs(a); }
+
 // Skroll-nullstilling ved visningsbytte UTEN tvungen layout. Å sette scrollTop /
 // window.scrollTo midt i et bytte tvinger nettleseren til å regne ut layouten for
 // HELE dokumentet (alle views ligger i samme DOM) — 30–60 ms per gang på mobil, og ett
@@ -693,7 +710,7 @@ function _statusSortRank(item) {
 function _savedFormsStatusCompare(a, b) {
     var ra = _statusSortRank(a), rb = _statusSortRank(b);
     if (ra !== rb) return ra - rb;
-    return _cmpIsoDesc(a.savedAt, b.savedAt);
+    return _cmpCreatedDesc(a, b);   // nyeste laget først — et endret skjema flytter seg ikke
 }
 
 // Kebab (tre vertikale prikker) — samler kopier/dupliser/slett i én meny.
@@ -1260,7 +1277,7 @@ async function loadMoreSavedForms() {
         _sentHasMore = result2.hasMore;
         newForms = newForms.concat(result2.forms.map(function(f) { return Object.assign({}, f, { _isSent: true }); }));
     }
-    newForms.sort(function(a, b) { return _cmpIsoDesc(a.savedAt, b.savedAt); });
+    newForms.sort(_cmpCreatedDesc);
     renderSavedFormsList(newForms, true, _savedHasMore || _sentHasMore);
 }
 
@@ -19962,7 +19979,8 @@ function renderBilHistory() {
                 // gjorde at prikk-logikken her måtte duplisere seg selv.
                 _isSent: !!form._isSent,
                 dato: entry.dato || '',
-                createdAt: form.savedAt || '',
+                // Når skjemaet ble LAGET (ikke sist lagret) — en rettet uttak-linje flytter seg ikke (14-12-2026).
+                createdAt: new Date(_formCreatedMs(form)).toISOString(),
                 prosjektnr: entry.prosjektnr || '',
                 prosjektnavn: entry.prosjektnavn || '',
                 materials: entry.materials
@@ -25799,7 +25817,7 @@ function loadKappeTab() {
         .concat(cachedSent.map(function(f) { return Object.assign({}, f, { _isSent: true }); }))
         .sort(function(a, b) {
             if (a._isSent !== b._isSent) return a._isSent ? 1 : -1;
-            return _cmpIsoDesc(a.savedAt, b.savedAt);
+            return _cmpCreatedDesc(a, b);
         });
     renderKappeFormsList(cachedForms);
 
@@ -25840,7 +25858,7 @@ function loadKappeTab() {
                 .concat(fbSent.map(function(f) { return Object.assign({}, f, { _isSent: true }); }))
                 .sort(function(a, b) {
                     if (a._isSent !== b._isSent) return a._isSent ? 1 : -1;
-                    return _cmpIsoDesc(a.savedAt, b.savedAt);
+                    return _cmpCreatedDesc(a, b);
                 });
             if (document.body.classList.contains('saved-modal-open')) {
                 renderKappeFormsList(allForms);
@@ -29953,7 +29971,7 @@ function _kvRenderEditor() {
 function _kvSortForms(list) {
     return list.sort(function(a, b) {
         if (a._isSent !== b._isSent) return a._isSent ? 1 : -1;
-        return _cmpIsoDesc(a.savedAt, b.savedAt);
+        return _cmpCreatedDesc(a, b);
     });
 }
 function _kvCombined(saved, sent) {
