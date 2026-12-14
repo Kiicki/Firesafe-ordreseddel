@@ -24885,15 +24885,11 @@ function _phShowList(list) {
     return String(list[0].navn || '').trim().toLowerCase() !== me;
 }
 
-// ── PER DAG (14-12-2026) ── Bruker: «jeg savner hvor mange timer er ført per dag … jeg jobber 7,5 timer en
-// dag, da vil jeg se et rødt flagg om det står noe mer enn det. eller om jeg jobber 7,5 og en kollega var kun 2,5
-// timer på jobb så ser jeg at over 10 timer er feil». Erstatter «ingen dagsoppdeling, ingen fasit» fra 26-11-2026
-// (brukerens eget ønske nå). Timene pr. dag for ALLE ordresedlene i uka (alle prosjekter — det er dagen din som
-// har en grense, ikke prosjektet), med hvem som har ført. Lag-timer er lagets TOTAL (timerEntryMembers), så
-// grensen er pr. dag: 7,5 t ORDINÆR tid × antall ulike montører den dagen (overtid og reise føres nettopp for
-// tiden utover, så de teller ikke mot grensen). Regelen står skrevet i vinduet (ingen skjulte regler). 7,5 t =
-// samme normale dag som Timebok bruker.
-var TIMER_DAY_NORM = 7.5;
+// ── PER DAG (14-12-2026) ── Bruker: «jeg savner hvor mange timer er ført per dag … da kan jeg lett se om jeg
+// har skrevet for mye eller for lite». Timene pr. dag for ALLE ordresedlene i uka (alle prosjekter — det er dagen
+// man kjenner igjen), med hvem som har ført (lag-timer = lagets total). BARE OVERSIKT: ingen grense, ingen
+// varsel/rødt flagg (prøvd og fjernet samme dag, bruker: «hvordan kan du vite hva for mange timer er uten at du
+// vet hvor lenge de har jobbet? jeg ønsket bare en oversikt»).
 function _orderDayAdd(dacc, tm, want, attrib, owner) {
     if (!tm || typeof tm !== 'object') return;
     var add = function (w, b, names) {
@@ -24902,9 +24898,8 @@ function _orderDayAdd(dacc, tm, want, attrib, owner) {
             var all = timerDayHours(b, d);
             if (!(all > 0)) return;
             var k = (w || '') + '|' + d;
-            var e = dacc[k] || (dacc[k] = { w: w || '', d: d, all: 0, ord: 0, names: {} });
+            var e = dacc[k] || (dacc[k] = { w: w || '', d: d, all: 0, names: {} });
             e.all += all;
-            e.ord += timerDayValue(b, d, '');
             names.forEach(function (n) { n = String(n || '').trim() || '?'; if (!e.names[n.toLowerCase()]) e.names[n.toLowerCase()] = n; });
         });
     };
@@ -24946,8 +24941,7 @@ function _dayRows(dacc) {
             var mon = e.w ? _isoWeekMonday(e.w) : null;
             if (mon) { var dt = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + TIMER_DAY_KEYS.indexOf(e.d)); label += ' ' + dt.getDate() + '.' + (dt.getMonth() + 1); }
         }
-        var max = TIMER_DAY_NORM * Math.max(1, names.length);
-        return { label: label, gen: gen, names: names, all: e.all, ord: e.ord, max: max, over: !gen && e.ord > max + 0.001 };
+        return { label: label, gen: gen, names: names, all: e.all };
     });
 }
 
@@ -25088,7 +25082,7 @@ function openWeekTimerOverview() {
         '<span class="tw-name tw-wide tw-total">' + esc(t('timer_week_total')) + '</span><b class="tw-h tw-total">' + fh(_phSum(data.total)) + '</b><span class="tw-chev"></span>' +
         sumPersons + '</div>';
     list.appendChild(sum);
-    // Per dag: alle prosjekter, hvem som har ført, rødt over grensen (se «PER DAG» over _weekPersonData).
+    // Per dag: alle prosjekter og hvem som har ført — bare oversikt (se «PER DAG» over _weekPersonData).
     if (data.days && data.days.length) {
         var dh = document.createElement('div');
         dh.className = 'tw-section-title';
@@ -25098,19 +25092,14 @@ function openWeekTimerOverview() {
         dc.className = 'tw-card tw-days';
         dc.innerHTML = data.days.map(function (d) {
             // «Uspesifisert» (timer uten dag) er bredere enn dag-kolonnen → hele bredden, navnene på linja under.
-            return '<div class="tw-row tw-grid' + (d.over ? ' tw-over' : '') + '">' +
+            return '<div class="tw-row tw-grid">' +
                 (d.gen ? '<span class="tw-nr tw-wide-nr">' + esc(d.label) + '</span><b class="tw-h">' + fh(d.all) + '</b><span class="tw-chev"></span>' +
                     '<span class="tw-name tw-wide tw-day-names">' + esc(d.names.join(', ')) + '</span><span class="tw-chev"></span></div>' : '') +
                 (d.gen ? '' : '<span class="tw-nr">' + esc(d.label) + '</span>' +
-                '<span class="tw-name tw-day-names">' + esc(d.names.join(', ')) +
-                    (d.over ? '<span class="tw-over-why">' + esc(t('timer_day_over', _fmtHours(d.ord), _fmtHours(d.max))) + '</span>' : '') + '</span>' +
-                '<b class="tw-h">' + (d.over ? '<span class="tw-flag" aria-hidden="true">!</span>' : '') + fh(d.all) + '</b><span class="tw-chev"></span></div>');
+                '<span class="tw-name tw-day-names">' + esc(d.names.join(', ')) + '</span>' +
+                '<b class="tw-h">' + fh(d.all) + '</b><span class="tw-chev"></span></div>');
         }).join('');
         list.appendChild(dc);
-        var dr = document.createElement('div');
-        dr.className = 'tw-day-rule';
-        dr.textContent = t('timer_day_rule', _fmtHours(TIMER_DAY_NORM));
-        list.appendChild(dr);
     }
     // Ordresedler pr. prosjekt (den åpne først, så i nr-rekkefølge — som før)
     var groups = [], byProj = {};
