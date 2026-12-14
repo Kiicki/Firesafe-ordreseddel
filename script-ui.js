@@ -963,6 +963,7 @@ window._singleFormExport = _singleFormExport;
 var _singleExportCtx = null;
 
 var _SIO_ICON_PIN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+var _SIO_ICON_CLOCK = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>';
 var _SIO_ICON_USER = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>';
 function _buildSavedItemHtml(item, index) {
     var ordrenr = item.ordreseddelNr || '';
@@ -1008,7 +1009,11 @@ function _buildSavedItemHtml(item, index) {
             : (hasHours && _montor ? [_montor] : []);
         // Område (rom/kontrollområde) i samme ryddede form som eksporten (formatOmradeLabel) — 30-11-2026.
         var omr = (typeof formatOmradeLabel === 'function') ? formatOmradeLabel(o.omrade) : String(o.omrade || '').trim();
-        if (d || plans.length || omr || ppl.length) _orders.push({ d: d, plans: plans, omr: omr, ppl: ppl });
+        // Timer på bestillingen (14-12-2026, bruker: «lett se hvor mange timer som er ført … om det er ført for mye
+        // eller for lite»): SUMMEN for alle montører, som «Total» i Arbeidstid (ordinær + overtid + reise). Ikke pr.
+        // montør — navnene står rett foran, og fordelingen står i Arbeidstid / «Ført uke».
+        var hrs = (typeof orderTimerSum === 'function') ? orderTimerSum(o.timer) : 0;
+        if (d || plans.length || omr || ppl.length || hrs) _orders.push({ d: d, plans: plans, omr: omr, ppl: ppl, hrs: hrs });
     });
     var expandBtn = _orders.length
         ? '<button class="saved-item-action-btn saved-item-expand-btn" title="' + t('show_description') + '" aria-label="' + t('show_description') + '">' + _CHEV_SVG + '</button>'
@@ -1025,12 +1030,13 @@ function _buildSavedItemHtml(item, index) {
         ? '<div class="saved-item-details" hidden>' +
               _orders.map(function (o, i) {
                   var num = _multiDesc ? '<span class="saved-item-order-num">' + (i + 1) + '</span>' : '';
-                  // Etasje og personer med hvert sitt lille ikon (ikke «Etasje …»-tekst + prikk).
+                  // Etasje, montører og timer med hvert sitt lille ikon (ikke «Etasje …»-tekst + prikk).
                   var pl = _planTxt(o.plans);   // «Etasje 6, 7» / «Generelt» — ordet beholdes (bare tall kunne vært rom)
                   // Etasje og område hører sammen (samme felt på kortet, «Etasje og område») → samme 📍: «Etasje 6 · 6.333 møterom».
                   var where = [pl, o.omr].filter(Boolean).join(' \u00b7 ');
                   var meta = (where ? '<span class="sio-meta-it">' + _SIO_ICON_PIN + escapeHtml(where) + '</span>' : '') +
-                      (o.ppl.length ? '<span class="sio-meta-it">' + _SIO_ICON_USER + escapeHtml(o.ppl.join(', ')) + '</span>' : '');
+                      (o.ppl.length ? '<span class="sio-meta-it">' + _SIO_ICON_USER + escapeHtml(o.ppl.join(', ')) + '</span>' : '') +
+                      (o.hrs ? '<span class="sio-meta-it sio-meta-hrs">' + _SIO_ICON_CLOCK + escapeHtml(formatLocaleNum(o.hrs, 2) + ' t') + '</span>' : '');
                   return '<div class="saved-item-order">' + num + '<span class="saved-item-order-body">' +
                       (o.d ? '<span class="saved-item-order-text">' + escapeHtml(o.d) + '</span>' : '') +
                       (meta ? '<span class="saved-item-order-meta">' + meta + '</span>' : '') +

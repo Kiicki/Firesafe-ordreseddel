@@ -15457,3 +15457,6 @@ html.popup-sheets .mat-type-dropdown .dd-nav::before {
 :is(.spec-popup-sheet, .template-editor-content, .confirm-modal-content, .fakturaadresse-popup-sheet) .set-card > .settings-list-container:empty + .add-row { margin-top: 0 !important; }
 /* Etasjevelger / montørvelger: raden under valgene. */
 #plan-popup .plan-popup-add, #person-popup .plan-popup-add { margin-top: 8px; }
+
+/* Timer i den utvidede raden i Ordresedler («🕐 14,5 t») — tallet og «t» deles aldri over to linjer (14-12-2026). */
+.sio-meta-hrs { white-space: nowrap; }
