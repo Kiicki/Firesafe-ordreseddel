@@ -415,12 +415,16 @@ function refreshActiveView() {
     } else if (id === 'timebok-view') {
         // Hent gjeldende periode på nytt; hopp over hvis vi nettopp lagret lokalt.
         var range = _timebokPeriodRange();
-        getTimebokDays(range.start, range.end).then(function(days) {
-            if (Date.now() - _lastLocalSaveTs < 5000) return;
-            // Oppdater cache med disse dagene (merge inn i 60-vinduet).
-            _timebokMergeDaysToCache(days);
-            if (document.body.classList.contains('timebok-view-open') && !_timebokIsDirty()) renderTimebok();
-        }).catch(function(e) { console.error('Refresh timebok:', e); });
+        _bgFetchOnce('timebok', function () {
+            return getTimebokDays(range.start, range.end).then(function(days) {
+                if (Date.now() - _lastLocalSaveTs < 5000) return;
+                // Oppdater cache med disse dagene (merge inn i 60-vinduet). Tegnes bare på nytt hvis noe faktisk
+                // endret seg, og aldri midt i arbeid (_timebokBgRender).
+                var before = JSON.stringify(_timebokGetCache());
+                _timebokMergeDaysToCache(days);
+                if (JSON.stringify(_timebokGetCache()) !== before) _timebokBgRender();
+            });
+        });
     } else if (id === 'sjekkliste-view') {
         _sjRefreshActive();
     } else if (id === 'docs-modal') {
@@ -429,19 +433,85 @@ function refreshActiveView() {
     } else if (id === 'settings-modal') {
         // Innstillingssiden ble tegnet FØR innlogging/admin-status var klar (Admin-sidene ble da
         // tomme, f.eks. Brukere). Tegn den åpne undersiden på nytt — men ikke midt i skriving.
+        // _settingsPageRefresh: bare når tilgangen faktisk er en annen enn da siden ble tegnet, aldri midt i
+        // arbeid, og rullingen / fanen / det du har skrevet står (14-12-2026).
         var page = sessionStorage.getItem('firesafe_settings_page');
-        var pageEl = page && document.getElementById('settings-page-' + page);
-        var editing = pageEl && pageEl.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-        if (page && document.body.classList.contains('settings-subpage-open') && !editing) showSettingsPage(page, true);
+        if (page && document.body.classList.contains('settings-subpage-open')) _settingsPageRefresh(page);
     }
 }
+// MENY-SIDER: BAKGRUNNSHENTING TAR ALDRI FRA DEG DET DU HAR GJORT (14-12-2026). Undersiden tegnes på nytt når
+// innloggingen er klar (den kan ha blitt tegnet uten admin-tilgang). Før: to ganger etter hverandre, hver
+// gang rullet til toppen, første fane, Fra/Til-feltene og «ny dimensjon/plate» tømt, Satser tilbake til egen
+// arbeidsgiver. Nå: ingenting skjer hvis tilgangen (bruker, admin, firma, moduler) er den samme som da siden
+// ble tegnet; ellers venter den til du ikke skriver / har et vindu åpent, og legger tilbake rullingen, fanen
+// og feltene du har skrevet i (merket ved 'input', se under).
+var _settingsRefreshing = false;
+function _settingsAccSig() {
+    return [currentUser ? currentUser.uid : '', _acc.admin ? 1 : 0, _acc.adminKnown ? 1 : 0, typeof _firma === 'function' ? _firma() : '',
+        JSON.stringify((_acc.entry && _acc.entry.modules) || null)].join('|');
+}
+function _settingsPageRefresh(page) {
+    var pageEl = document.getElementById('settings-page-' + page);
+    if (!pageEl) return;
+    if (pageEl._accSig === _settingsAccSig()) return;   // tegnet med samme tilgang → ingenting å gjøre
+    _uiWhenIdle('settings', pageEl, function () {
+        if (!document.body.classList.contains('settings-subpage-open') || sessionStorage.getItem('firesafe_settings_page') !== page) return;
+        if (pageEl._accSig === _settingsAccSig()) return;
+        var body = _settingsBody(), y = body ? body.scrollTop : 0;
+        var tabBtn = pageEl.querySelector('.set-tabs .tb-seg-btn.active');
+        var tab = tabBtn ? tabBtn.getAttribute('data-tab') : null;
+        var formsSel = document.getElementById('adm-forms-sel'), formsTab = page === 'admin-forms' && formsSel ? formsSel.value : null;
+        var typed = [];
+        pageEl.querySelectorAll('input[id], textarea[id]').forEach(function (el) { if (el._userTyped) typed.push([el.id, el.value]); });
+        _settingsRefreshing = true;
+        try { showSettingsPage(page, true); } finally { _settingsRefreshing = false; }
+        if (tab) {
+            var b = pageEl.querySelector('.set-tabs .tb-seg-btn[data-tab="' + tab + '"]');
+            if (b && b.offsetParent !== null) setSettingsTab(b, true);
+        }
+        if (formsTab) setAdminFormsTab(formsTab);
+        typed.forEach(function (x) { var el = document.getElementById(x[0]); if (el && el.value !== x[1]) { el.value = x[1]; el._userTyped = true; } });
+        if (body) body.scrollTop = y;
+    });
+}
+// Felt du har skrevet i på en Meny-side (så en ny tegning ikke tømmer dem).
+document.addEventListener('input', function (e) {
+    var el = e.target;
+    if (el && el.closest && el.closest('#settings-modal .settings-page')) el._userTyped = true;
+}, true);
 // Lagret-lista: hent fanen som står åpen (Egne / Servicebil / Kappeskjema), ikke bare Egne.
 function _hentRefreshActiveTab() {
     if (!currentUser || !db) return;
     var tab = sessionStorage.getItem('firesafe_hent_tab') || 'own';
     if (tab === 'kappe') { if (typeof loadKappeTab === 'function') loadKappeTab(); return; }
     if (tab === 'servicebil') { _hentRefreshServicebil(); return; }
-    Promise.all([getSavedForms(), getSentForms()]).then(function(results) {
+    if (tab === 'kvittering') { if (typeof loadKvitteringTab === 'function') loadKvitteringTab(); return; }
+    _savedRefreshFromFirestore();
+}
+// Ordreseddel-lista fra Firebase — ÉN funksjon for alle veiene (åpne lista, innlogging klar, full synk,
+// oppdatering på #hent). Bare én henting om gangen: kommer et nytt ønske mens en går (innlogging + full synk
+// rett etter hverandre ved oppdatering), hentes det én gang til ETTERPÅ — aldri to som kan krysse hverandre.
+// Resultatet går via _listBgApply → samme innhold = ingen ny tegning; ellers ny tegning med det du hadde
+// gjort (BAKGRUNNSHENTING TAR ALDRI FRA DEG DET DU HAR GJORT, ved _listStateCapture).
+// Én henting om gangen pr. nøkkel. Ønskes en ny mens den går, kjøres den ÉN gang til etterpå (så det nyeste
+// alltid kommer med), aldri parallelt (to svar som kommer i feil rekkefølge kunne tegnet gamle data sist).
+var _bgBusy = {};
+function _bgFetchOnce(key, run) {
+    var b = _bgBusy[key] || (_bgBusy[key] = {});
+    if (b.busy) { b.again = true; return; }
+    b.busy = true;
+    Promise.resolve().then(run).catch(function (e) { console.error('Henting ' + key + ':', e); }).then(function () {
+        b.busy = false;
+        if (b.again) { b.again = false; _bgFetchOnce(key, run); }
+    });
+}
+function _savedRefreshFromFirestore() {
+    if (!currentUser || !db) return;
+    _bgFetchOnce('saved', _savedFetchRun);
+}
+function _savedFetchRun() {
+    if (!currentUser || !db) return;
+    return Promise.all([getSavedForms(), getSentForms()]).then(function(results) {
         if (Date.now() - _lastLocalSaveTs < 5000) return;
         var savedResult = results[0], sentResult = results[1];
         _savedLastDoc = savedResult.lastDoc;
@@ -450,24 +520,28 @@ function _hentRefreshActiveTab() {
         _sentHasMore = sentResult.hasMore;
         safeSetItem(STORAGE_KEY, JSON.stringify(savedResult.forms.slice(0, 50)));
         safeSetItem(ARCHIVE_KEY, JSON.stringify(sentResult.forms.slice(0, 50)));
-        window.loadedForms = _mergeAndDedup(
+        var merged = _mergeAndDedup(
             savedResult.forms.map(function(f) { return Object.assign({}, f, { _isSent: false }); }),
             sentResult.forms.map(function(f) { return Object.assign({}, f, { _isSent: true }); })
         );
         if (document.body.classList.contains('saved-modal-open')) {
-            renderSavedFormsList(window.loadedForms, false, _savedHasMore || _sentHasMore);
+            _listBgApply('saved-list', merged, function () { renderSavedFormsList(merged, false, _savedHasMore || _sentHasMore); });
+        } else {
+            window.loadedForms = merged;
         }
-    }).catch(function(e) { console.error('Refresh saved forms:', e); });
+    });
 }
 // Servicebil-fanen: påfylling (INNTAK) + sendte service-skjemaer (UTTAK) fra Firebase.
 function _hentRefreshServicebil() {
     if (!(currentUser && db && typeof getServiceForms === 'function' && typeof getServiceSentForms === 'function')) return;
-    Promise.all([getServiceForms(), getServiceSentForms()]).then(function(results) {
-        if (Date.now() - _lastLocalSaveTs < 5000) return;
-        safeSetItem(SERVICE_STORAGE_KEY, JSON.stringify((results[0].forms || []).slice(0, 50)));
-        safeSetItem(SERVICE_ARCHIVE_KEY, JSON.stringify((results[1].forms || []).slice(0, 50)));
-        if (document.body.classList.contains('saved-modal-open')) renderBilHistory();
-    }).catch(function() {});
+    _bgFetchOnce('servicebil', function () {   // én henting om gangen
+        return Promise.all([getServiceForms(), getServiceSentForms()]).then(function(results) {
+            if (Date.now() - _lastLocalSaveTs < 5000) return;
+            safeSetItem(SERVICE_STORAGE_KEY, JSON.stringify((results[0].forms || []).slice(0, 50)));
+            safeSetItem(SERVICE_ARCHIVE_KEY, JSON.stringify((results[1].forms || []).slice(0, 50)));
+            if (document.body.classList.contains('saved-modal-open')) renderBilHistory();   // tar vare på det du har gjort
+        });
+    });
 }
 
 // Helper: format date with time
@@ -1150,6 +1224,147 @@ function _listAddExpandRow(listEl) {
     _listExpandUpdate(listEl);
 }
 
+// ── BAKGRUNNSHENTING TAR ALDRI FRA DEG DET DU HAR GJORT (14-12-2026) ─────────────────────────────────
+// Bruker: «jeg oppdaterer siden, trykker "åpne alle" og så tilbakestiller den til lukket … timing har vært et
+// problem flere steder … jeg ønsker ikke et problem med timing noen steder på siden!». Siden tegnes først fra
+// lagringen på enheten, så hentes den fra Firebase (innlogging klar, full synk) og tegnes PÅ NYTT — og det du
+// gjorde i mellomtiden (åpne rader, valgte skjemaer, rulling) ble borte. Valget var verst: det lagres som
+// PLASS i lista (_selectedSet = indekser), så en ny rekkefølge kunne peke på ANDRE skjemaer.
+// Regel for ALLE skjemalistene (Ordreseddel, Kappeskjema, Kvittering; Servicebil-historikken har egen variant
+// i renderBilHistory):
+//   1. Samme innhold → ingenting tegnes på nytt (_listSameRender: samme HTML = samme liste). Bare dataene byttes.
+//   2. Annet innhold → tegnes på nytt, og det du hadde gjort settes tilbake etter HVILKET SKJEMA det er
+//      (_formKey), ikke plassen: åpne rader, valgte skjemaer, rulling (_listStateCapture/_listStateRestore).
+//   3. Står det noe i søkefeltet, gjelder søket fortsatt for de nye dataene (_listBgApply).
+// Bare en lista som VISES tar vare på tilstanden — åpnes lista på nytt fra Hjem, starter den lukket som før.
+var _LIST_ARR = { 'saved-list': 'loadedForms', 'kappe-list': 'loadedKappeForms', 'kvittering-list': 'loadedKvitteringForms' };
+var _LIST_SEL_TAB = { 'saved-list': 'own', 'kappe-list': 'kappe', 'kvittering-list': 'kvittering' };
+function _formKey(f) {
+    if (!f) return '';
+    if (f.id) return 'id:' + f.id;
+    return 'nr:' + String(f.ordreseddelNr || '') + '|' + String(f.savedAt || '');
+}
+// Det som ruller lista: nærmeste rulleflate over den, ellers dokumentet.
+function _listScroller(el) {
+    for (var p = el && el.parentElement; p && p !== document.body; p = p.parentElement) {
+        var oy = getComputedStyle(p).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight + 1) return p;
+    }
+    return document.scrollingElement || document.documentElement;
+}
+function _listStateCapture(listEl) {
+    if (!listEl || !listEl.offsetParent || !listEl.querySelector('.saved-item')) return null;   // ikke synlig / tom
+    var st = { open: {}, sel: null, scroller: _listScroller(listEl) };
+    st.scroll = st.scroller.scrollTop;
+    listEl.querySelectorAll('.saved-item.expanded').forEach(function (el) {
+        var k = _formKey(el._formData);
+        if (k) st.open[k] = 1;
+    });
+    if (typeof _selectMode !== 'undefined' && _selectMode && _selectTab === _LIST_SEL_TAB[listEl.id]) {
+        // Indeksene i _selectedSet gjelder lista slik den ble TEGNET (_renderedKeys = kopi tatt ved tegning).
+        // Ikke window.loadedForms: flere steder bytter den ut / fjerner fra den før de tegner på nytt.
+        var keys = listEl._renderedKeys || (window[_LIST_ARR[listEl.id]] || []).map(_formKey);
+        st.sel = {};
+        _selectedSet.forEach(function (i) { var k = keys[i]; if (k) st.sel[k] = 1; });
+    }
+    return st;
+}
+function _listStateRestore(listEl, st) {
+    if (!st || !listEl) return;
+    listEl.querySelectorAll('.saved-item').forEach(function (el) {
+        if (!st.open[_formKey(el._formData)]) return;
+        var d = el.querySelector('.saved-item-details');
+        if (!d) return;
+        d.removeAttribute('hidden');
+        el.classList.add('expanded');
+    });
+    _listExpandUpdate(listEl);
+    if (st.sel && _selectMode && _selectTab === _LIST_SEL_TAB[listEl.id]) {
+        // Valget følger SKJEMAET: bygg indeksene på nytt fra den nye lista (et skjema som er borte, er ikke valgt).
+        var arr = window[_LIST_ARR[listEl.id]] || [];
+        _selectedSet.clear();
+        arr.forEach(function (f, i) { if (st.sel[_formKey(f)]) _selectedSet.add(i); });
+        listEl.querySelectorAll('.saved-item').forEach(function (el) {
+            var idx = parseInt(el.getAttribute('data-index'), 10);
+            el.classList.toggle('selected', !isNaN(idx) && _selectedSet.has(idx));
+        });
+        if (typeof updateSelectionUI === 'function') updateSelectionUI();
+    }
+    if (st.scroller && st.scroller.scrollTop !== st.scroll) st.scroller.scrollTop = st.scroll;
+}
+// Samme innhold som det som vises? Da byttes bare dataene bak radene (ingen ny tegning: åpne rader, valg,
+// rulling, et trykk som er på vei og fokus blir stående). sig = HTML-en radene ble bygget av + ekstra.
+function _listSameRender(listEl, sig, forms) {
+    if (!listEl || listEl._renderSig !== sig || !listEl.querySelector('.saved-item')) return false;
+    window[_LIST_ARR[listEl.id]] = forms;
+    listEl._renderedKeys = forms.map(_formKey);
+    listEl.querySelectorAll('.saved-item').forEach(function (el) {
+        var idx = parseInt(el.getAttribute('data-index'), 10);
+        if (!isNaN(idx) && forms[idx]) el._formData = forms[idx];
+    });
+    // Antallet på fanene hentes fortsatt (første tegning skjer ofte før innloggingen er klar).
+    var d = 0, s = 0;
+    forms.forEach(function (f) { if (_formStatusOf(f) === 'sendt') s++; else d++; });
+    _listCountsFetch(listEl.id, d, s);
+    return true;
+}
+function _listSearchActive(listId) {
+    var box = document.getElementById(_LIST_SEARCH_IDS[listId] || '');
+    return !!(box && String(box.value || '').trim());
+}
+// Ny liste fra en bakgrunnshenting: står det noe i søkefeltet, gjelder søket de nye dataene (før ble hele
+// lista vist mens søketeksten sto i feltet, og søket brukte den gamle kopien).
+function _listBgApply(listId, forms, renderAll) {
+    var sid = _LIST_SEARCH_IDS[listId];
+    if (_listSearchActive(listId)) {
+        if (listId === 'saved-list') _savedFormsAll = forms.slice();
+        else if (listId === 'kappe-list') _kappeFormsAll = forms.slice();
+        else if (listId === 'kvittering-list') _kvFormsAll = forms.slice();
+        filterList(listId, sid);
+        return;
+    }
+    renderAll();
+}
+// Sett innholdet bare hvis det er ANNERLEDES enn sist (ingen ny tegning av det samme), og behold rullingen.
+// Til lister som tegnes fra en HTML-streng (Sjekklister, Til godkjenning, Dokumenter …). Returnerer true
+// hvis den tegnet på nytt.
+function _uiSetHtml(el, html) {
+    if (!el) return false;
+    if (el._renderSig === html && el.firstChild) return false;
+    var sc = _listScroller(el), y = sc.scrollTop;
+    el.innerHTML = html;
+    el._renderSig = html;
+    if (sc.scrollTop !== y) sc.scrollTop = y;
+    return true;
+}
+// Holder brukeren på med noe der en ny tegning ville tatt det bort? Et tekstfelt i fokus inne i området, eller
+// et vindu/en liste som er åpent over siden (vinduet holder ofte på elementer i siden bak — tegnes siden på
+// nytt, skriver vinduet til elementer som ikke finnes lenger).
+var _UI_POPUP_OPEN_SEL = ['.confirm-modal', '.spec-popup-backdrop', '.fakturaadresse-popup-backdrop', '.picker-overlay',
+    '.signature-overlay', '.preview-overlay'].map(function (c) { return c + '.active:not([class*="--hidden"])'; }).join(', ') + ', .mat-type-dropdown';
+function _uiBusyIn(el) {
+    var a = document.activeElement;
+    if (a && el && el.contains(a) && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return true;
+    return !!document.querySelector(_UI_POPUP_OPEN_SEL);
+}
+// Kjør fn når brukeren ikke holder på i el (straks hvis ikke). Venter man, gjelder SISTE ønske pr. nøkkel;
+// fn må selv sjekke at siden fortsatt er åpen. Sjekkes hvert 0,4 s (billig) — aldri midt i skriving.
+var _uiIdle = {};
+function _uiWhenIdle(key, el, fn) {
+    var w = _uiIdle[key] || (_uiIdle[key] = {});
+    w.fn = fn;
+    if (w.t) return;
+    var tick = function () {
+        w.t = null;
+        if (!w.fn) return;
+        var target = typeof el === 'function' ? el() : el;
+        if (_uiBusyIn(target)) { w.t = setTimeout(tick, 400); return; }
+        var f = w.fn; w.fn = null;
+        f();
+    };
+    tick();
+}
+
 function _listGroupStatus(listEl, hasMore) {
     if (!listEl) return;
     var items = Array.prototype.filter.call(listEl.children, function (el) { return el.classList.contains('saved-item'); });
@@ -1224,24 +1439,35 @@ function renderSavedFormsList(forms, append, hasMore) {
     // Fasit-synk før visning: prosjektet i Innstillinger eier skrivemåten.
     forms = syncFormsWithProjects(forms, 'full');
     var listEl = document.getElementById('saved-list');
-    // Remove existing "load more" button
-    var existingBtn = listEl.querySelector('.load-more-btn');
-    if (existingBtn) existingBtn.remove();
+    // Det du har gjort i lista (åpne rader, valg, rulling) — settes tilbake etter ny tegning (BAKGRUNNSHENTING).
+    var keep = _listStateCapture(listEl);
 
     if (!append) {
         if (!forms || forms.length === 0) {
             listEl.innerHTML = '<div class="no-saved">' + t('no_saved_forms') + '</div>';
+            listEl._renderSig = null;
             return;
         }
+        var html = forms.map(function(item, i) { return _buildSavedItemHtml(item, i); }).join('');
+        var sig = html + '|' + (hasMore ? 1 : 0) + '|' + (_selectMode ? 1 : 0) + '|' + (_listSearchActive('saved-list') ? 1 : 0);
+        if (_listSameRender(listEl, sig, forms)) return;   // samme innhold → ingenting tegnes på nytt
+        var existingBtn = listEl.querySelector('.load-more-btn');
+        if (existingBtn) existingBtn.remove();
         window.loadedForms = forms;
-        listEl.innerHTML = forms.map(function(item, i) { return _buildSavedItemHtml(item, i); }).join('');
+        listEl.innerHTML = html;
+        listEl._renderSig = sig;
+        listEl._renderedKeys = forms.map(_formKey);
     } else {
+        var existingBtn2 = listEl.querySelector('.load-more-btn');
+        if (existingBtn2) existingBtn2.remove();
+        listEl._renderSig = null;
         // «Last flere»: legg til ny side, men RE-SORTER hele lista så status-
         // grupperingen (utkast→sendt→ikke godkjent→godkjent) holder på tvers av
         // sider — ellers ville den nye siden bare blitt limt på slutten. Full
         // re-render siden posisjoner kan endre seg.
         window.loadedForms = window.loadedForms.concat(forms).sort(_savedFormsStatusCompare);
         listEl.innerHTML = window.loadedForms.map(function(item, i) { return _buildSavedItemHtml(item, i); }).join('');
+        listEl._renderedKeys = window.loadedForms.map(_formKey);
     }
 
     // Attach form data to DOM elements
@@ -1263,6 +1489,7 @@ function renderSavedFormsList(forms, append, hasMore) {
         });
         updateSelectionUI();
     }
+    _listStateRestore(listEl, keep);
 }
 
 async function loadMoreSavedForms() {
@@ -1397,28 +1624,8 @@ function _showSavedFormsDirectly(tab) {
 
     switchHentTab(_accHentTab(tab || 'own'));
 
-    // Refresh from Firestore in background
-    if (currentUser && db) {
-        Promise.all([getSavedForms(), getSentForms()]).then(function([savedResult, sentResult]) {
-            // Hopp over Firestore-overskriving rett etter lokal save/markering
-            // for å unngå race condition der stale Firestore-data overskriver localStorage
-            if (Date.now() - _lastLocalSaveTs < 5000) return;
-            _savedLastDoc = savedResult.lastDoc;
-            _sentLastDoc = sentResult.lastDoc;
-            _savedHasMore = savedResult.hasMore;
-            _sentHasMore = sentResult.hasMore;
-            safeSetItem(STORAGE_KEY, JSON.stringify(savedResult.forms.slice(0, 50)));
-            safeSetItem(ARCHIVE_KEY, JSON.stringify(sentResult.forms.slice(0, 50)));
-            window.loadedForms = _mergeAndDedup(
-                savedResult.forms.map(f => ({ ...f, _isSent: false })),
-                sentResult.forms.map(f => ({ ...f, _isSent: true }))
-            );
-            // Only update if still on saved-modal
-            if (document.body.classList.contains('saved-modal-open')) {
-                renderSavedFormsList(window.loadedForms, false, _savedHasMore || _sentHasMore);
-            }
-        }).catch(function(e) { console.error('Refresh saved forms:', e); });
-    }
+    // Refresh from Firestore in background (hopper selv over rett etter lokal lagring, _lastLocalSaveTs).
+    _savedRefreshFromFirestore();
 }
 
 function setFormReadOnly(readOnly) {
@@ -4597,7 +4804,7 @@ function renderAdminInbox() {
                     'openPersonReview(\'' + escapeJsStringAttr(s.id) + '\')');
             }).join('') + '</div></div>';
     }
-    host.innerHTML = h;
+    _uiSetHtml(host, h);   // live-lista melder hver endring: samme innhold → ingen ny tegning, ellers står rullingen
     var cnt = document.getElementById('inbox-tab-count');
     if (cnt) cnt.textContent = (projs.length + mats.length + ppls.length) || '';
     _renderInboxRules();
@@ -5162,6 +5369,8 @@ function showSettingsPage(page, replace) {
         showSettingsMenu();
         return;
     }
+    pageEl2._accSig = _settingsAccSig();   // tilgangen siden ble tegnet med (_settingsPageRefresh)
+    if (!_settingsRefreshing) pageEl2.querySelectorAll('input, textarea').forEach(function (el) { el._userTyped = false; });
     var smb2 = _settingsBody();
     if (smb2 && !document.body.classList.contains('settings-subpage-open')) _settingsMenuScroll = smb2.scrollTop;   // fra menyen
     document.querySelectorAll('.settings-page').forEach(p => p.style.display = 'none');
@@ -5265,18 +5474,22 @@ function showSettingsPage(page, replace) {
         renderKappePlateSettings();   // Plater (flyttet hit fra Kappeskjema 15-11-2026)
         ['settings-new-plate-length', 'settings-new-plate-width'].forEach(function (id) { var el = document.getElementById(id); if (el) el.value = ''; });
         // Refresh from Firebase
+        // Aldri mens et vindu er åpent: materialvinduet lagrer på PLASSEN i settingsMaterials (openMatProductEditor(idx))
+        // — en ny liste midt i redigeringen kunne lagret endringen på feil materiale (14-12-2026).
         getMaterialSettings().then(function(data) {
-            if (!document.body.classList.contains('settings-modal-open')) return;
-            settingsMaterials = (data && data.materials) ? data.materials.slice() : [];
-            _sortSettingsMaterials(settingsMaterials);
-            renderMaterialSettingsItems();
+            _uiWhenIdle('mat-settings', pageEl2, function () {
+                if (!document.body.classList.contains('settings-modal-open') || sessionStorage.getItem('firesafe_settings_page') !== 'materials') return;
+                settingsMaterials = (data && data.materials) ? data.materials.slice() : [];
+                _sortSettingsMaterials(settingsMaterials);
+                renderMaterialSettingsItems();
+            });
         });
     } else if (page === 'admin-users') {
         renderAdminUsers();
     } else if (page === 'admin-employers') {
         renderAdminEmployers();
     } else if (page === 'admin-satser') {
-        _tbSatserEmp = null; _tbSatserSelId = null;   // starter på admins egen arbeidsgiver
+        if (!_settingsRefreshing) { _tbSatserEmp = null; _tbSatserSelId = null; }   // starter på admins egen arbeidsgiver (ikke ved ny tegning etter innlogging)
         _timebokSeedCompany();                         // første gang: overfør admins oppsett
         renderTimebokSatser();
     }
@@ -5455,7 +5668,15 @@ function _timebokSaveSettings(patch) {
 
 // ── Innstillinger → Timebok → Personlig: timesats, standard transport, reise-stil, auto-fyll ──
 // Alt her er brukerens egne valg (Satser = tariffen, felles for alle).
+// Meny › Timebok tegnes på nytt fra flere steder (innlogging, levende innstillinger fra admin, lagring). Skriver
+// du i Timesats, venter den til du er ferdig — ellers ble feltet tegnet på nytt midt i skrivingen (14-12-2026).
 function renderTimebokSettings() {
+    var host = document.getElementById('tb-settings');
+    var a = document.activeElement;
+    if (host && a && host.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) { _uiWhenIdle('tb-settings', host, _renderTimebokSettingsNow); return; }
+    _renderTimebokSettingsNow();
+}
+function _renderTimebokSettingsNow() {
     var payHost = document.getElementById('tb-settings-pay');
     var afHost = document.getElementById('tb-settings-af');
     if (!payHost || !afHost) return;
@@ -6369,11 +6590,11 @@ function _matProdSub(item) {
 function renderMaterialSettingsItems() {
     const container = document.getElementById('settings-material-items');
     if (!container) return;
-    container.innerHTML = settingsMaterials.map(function (item, idx) {
+    _uiSetHtml(container, settingsMaterials.map(function (item, idx) {
         return '<div class="adm-user mat-prod-item" onclick="openMatProductEditor(' + idx + ')">' +
             '<span class="adm-main"><span class="adm-name">' + escapeHtml(item.name) + '</span><span class="adm-sub">' + escapeHtml(_matProdSub(item)) + '</span></span>' +
             '<button type="button" class="settings-delete-btn" onclick="event.stopPropagation();removeSettingsMaterial(' + idx + ')" title="' + t('btn_remove') + '">' + deleteIcon + '</button></div>';
-    }).join('') || '<div class="sj-set-empty">' + escapeHtml(t('kappe_settings_no_products')) + '</div>';
+    }).join('') || '<div class="sj-set-empty">' + escapeHtml(t('kappe_settings_no_products')) + '</div>');
     // Isolasjon og festemidler (kappe-katalogen) har egne faner (15-11-2026) — _renderKappeProductLists.
     if (typeof _renderKappeProductLists === 'function') _renderKappeProductLists();
 }
@@ -8227,11 +8448,11 @@ function _renderSettingsTemplateListFromData(templates) {
     if (_projSharedOk && templates) templates = templates.filter(function (p) { return !p._own; });
 
     if (!templates || templates.length === 0) {
-        listEl.innerHTML = '';
+        _uiSetHtml(listEl, '');
         return;
     }
 
-    listEl.innerHTML = templates.map(function(tpl) {
+    _uiSetHtml(listEl, templates.map(function(tpl) {
         var isActive = tpl.active !== false;
         var name = escapeHtml(tpl.prosjektnavn) || t('no_name');
         var detail = [tpl.oppdragsgiver, tpl.prosjektnr].filter(function(x) { return x; }).map(escapeHtml).join(' \u2022 ');
@@ -8257,7 +8478,7 @@ function _renderSettingsTemplateListFromData(templates) {
                 '</button>' +
             '</div>' +
         '</div>';
-    }).join('');
+    }).join(''));
 }
 
 async function renderSettingsTemplateList() {
@@ -8941,7 +9162,7 @@ function _rerenderListsAfterProjectCorrection() {
             renderKappeFormsList(window.loadedKappeForms);
         }
         if (_isListVisible('bil-history-list') && typeof renderBilHistory === 'function') renderBilHistory();
-        if (document.body.classList.contains('timebok-view-open') && typeof renderTimebok === 'function' && !_timebokIsDirty()) renderTimebok();
+        if (document.body.classList.contains('timebok-view-open') && typeof _timebokBgRender === 'function') _timebokBgRender();
     } catch (e) {
         console.error('Rerender after project correction:', e);
     }
@@ -14571,25 +14792,8 @@ document.addEventListener('DOMContentLoaded', function() {
         _updateFormStatusButtons();
         updateToolbarState();
     } else if (hash === 'hent') {
-        // Trigger background Firestore refresh for saved forms list
-        if (currentUser && db) {
-            Promise.all([getSavedForms(), getSentForms()]).then(function([savedResult, sentResult]) {
-                if (Date.now() - _lastLocalSaveTs < 5000) return;
-                _savedLastDoc = savedResult.lastDoc;
-                _sentLastDoc = sentResult.lastDoc;
-                _savedHasMore = savedResult.hasMore;
-                _sentHasMore = sentResult.hasMore;
-                safeSetItem(STORAGE_KEY, JSON.stringify(savedResult.forms.slice(0, 50)));
-                safeSetItem(ARCHIVE_KEY, JSON.stringify(sentResult.forms.slice(0, 50)));
-                window.loadedForms = _mergeAndDedup(
-                    savedResult.forms.map(f => ({ ...f, _isSent: false })),
-                    sentResult.forms.map(f => ({ ...f, _isSent: true }))
-                );
-                if (document.body.classList.contains('saved-modal-open')) {
-                    renderSavedFormsList(window.loadedForms, false, _savedHasMore || _sentHasMore);
-                }
-            }).catch(function(e) { console.error('Refresh saved forms:', e); });
-        }
+        // Trigger background Firestore refresh for saved forms list (felles, én om gangen — se _savedRefreshFromFirestore)
+        _savedRefreshFromFirestore();
         // Show cached data immediately
         var cachedSaved = safeParseJSON(STORAGE_KEY, []);
         var cachedSent = safeParseJSON(ARCHIVE_KEY, []);
@@ -16415,6 +16619,39 @@ function _timebokIsDirty() {
     if (!v || !v.classList.contains('active')) return false;
     return _timebokDaySnapshot() !== _timebokBaseline;
 }
+// TIMEBOK: BAKGRUNNSHENTING TAR ALDRI FRA DEG DET DU HAR GJORT (14-12-2026). Nye data fra Firebase (innlogging
+// klar, prosjektrettelse) tegnes inn bare når det er trygt:
+//  - Kvittering / Kvitteringer: viser ikke dagene som ble hentet → ingenting tegnes (før: kvitteringen du skrev
+//    ble tegnet på nytt, og det du skrev de siste 0,7 s før autolagring forsvant).
+//  - Eksport: bare oppsummeringen; Fra/Til-feltene beholdes (_tbExpRender(true)).
+//  - Dag med ulagrede endringer, et felt i fokus eller et vindu åpent (klokka o.l.) → venter til du er ferdig.
+//  - Dag: prosjektkortene du har åpnet/lukket står som før. Uka/dagen: rullingen står.
+function _timebokBgRender() {
+    var view = document.getElementById('timebok-view');
+    var open = function () { return document.body.classList.contains('timebok-view-open') && view && view.classList.contains('active'); };
+    if (!open()) return;
+    var mode = _timebokViewMode;
+    if (mode === 'receipt' || mode === 'receipts') return;
+    if (mode === 'export') { if (typeof _tbExpRender === 'function') _tbExpRender(true); return; }
+    _uiWhenIdle('timebok', view, function () {
+        if (!open() || _timebokViewMode !== mode) return;
+        if (_timebokIsDirty()) { setTimeout(_timebokBgRender, 1500); return; }   // autolagres snart — prøv igjen da
+        var sc = _listScroller(view), y = sc.scrollTop;
+        var collapsed = mode === 'day' ? Array.prototype.map.call(document.querySelectorAll('#timebok-day-projects > .timebok-project-block'), function (b) {
+            return (b.getAttribute('data-project-id') || '') + '|' + (b.getAttribute('data-name') || '') + '=' + (b.classList.contains('collapsed') ? 1 : 0);
+        }) : null;
+        renderTimebok();
+        if (collapsed) {
+            var st = {};
+            collapsed.forEach(function (x) { var i = x.lastIndexOf('='); st[x.slice(0, i)] = x.slice(i + 1) === '1'; });
+            document.querySelectorAll('#timebok-day-projects > .timebok-project-block').forEach(function (b) {
+                var k = (b.getAttribute('data-project-id') || '') + '|' + (b.getAttribute('data-name') || '');
+                if (k in st) b.classList.toggle('collapsed', st[k]);
+            });
+        }
+        if (sc.scrollTop !== y) sc.scrollTop = y;
+    });
+}
 function _timebokOnDayInput() {
     _timebokUpdateDayTotals();
     _timebokScheduleAutoSave();
@@ -17085,8 +17322,15 @@ function renderTimebokReceipts() {
     });
     h += '<button type="button" class="tb-rc-newbtn" onclick="timebokNewReceipt()">' + _TB_PLUS_ICON + '<span>' + escapeHtml(t('tb_rcp_new')) + '</span></button>';
     h += '</div>';
-    host.innerHTML = h;
-    _tbRcLoadThumbs(host);
+    // Samme innhold (f.eks. hentingen under bekreftet det som vises) → ingen ny tegning: bildene og rullingen
+    // står (BAKGRUNNSHENTING TAR ALDRI FRA DEG DET DU HAR GJORT, 14-12-2026).
+    if (host._renderSig !== h || !host.firstChild) {
+        var rsc = _listScroller(host), ry = rsc.scrollTop;
+        host.innerHTML = h;
+        host._renderSig = h;
+        _tbRcLoadThumbs(host);
+        if (rsc.scrollTop !== ry) rsc.scrollTop = ry;
+    }
     var key = range.start + '|' + range.end;
     if (currentUser && db && _tbRcs.loadedFor.indexOf('|' + key + '|') === -1) {
         _tbRcs.loadedFor += '|' + key + '|';
@@ -18763,6 +19007,11 @@ function _swRenderList() {
     var empty = document.getElementById('sw-empty');
     var clearBtn = document.getElementById('sw-clear-all-btn');
     if (!container) return;
+    // Skriver du et navn på en stoppeklokke, venter ny tegning (f.eks. listen fra Firebase ved innlogging) til
+    // du er ferdig — ellers ble feltet tegnet på nytt midt i skrivingen (14-12-2026). Navnet lagres ved
+    // onchange (swRename), som kommer før tegningen.
+    var a = document.activeElement;
+    if (a && container.contains(a) && a.tagName === 'INPUT') { _uiWhenIdle('sw', container, _swRenderList); return; }
     var list = _swLoad();
     if (clearBtn) clearBtn.hidden = list.length < 2;
     if (!list.length) {
@@ -19936,6 +20185,19 @@ async function syncBilHistory() {
 function renderBilHistory() {
     var listEl = document.getElementById('bil-history-list');
     var items = [];
+    // BAKGRUNNSHENTING TAR ALDRI FRA DEG DET DU HAR GJORT (14-12-2026): «Vis flere», valgte skjemaer (etter
+    // HVILKET skjema, ikke plassen — formIdx peker inn i loadedServiceForms, som byttes ut under) og rulling
+    // tas vare på når lista VISES; samme innhold = ingen ny tegning.
+    var keep = null;
+    if (listEl && listEl.offsetParent && listEl.firstElementChild) {
+        keep = { more: !!listEl.querySelector('.bil-history-hidden.bil-history-hidden-active'), scroller: _listScroller(listEl) };
+        keep.scroll = keep.scroller.scrollTop;
+        if (_selectMode && _selectTab === 'service') {
+            var oldKeys = listEl._renderedKeys || (window.loadedServiceForms || []).map(_formKey);
+            keep.sel = {};
+            _selectedSet.forEach(function (i) { if (oldKeys[i]) keep.sel[oldKeys[i]] = 1; });
+        }
+    }
 
     // Påfyllinger
     var pafyllinger = safeParseJSON(BIL_STORAGE_KEY, []);
@@ -19969,6 +20231,10 @@ function renderBilHistory() {
         combined.push(Object.assign({}, df, { _isSent: false }));
     }
     window.loadedServiceForms = combined;
+    if (keep && keep.sel) {   // valget følger skjemaet inn i den nye lista (før kortene bygges med .selected)
+        _selectedSet.clear();
+        combined.forEach(function (f, ix) { if (keep.sel[_formKey(f)]) _selectedSet.add(ix); });
+    }
     for (var i2 = 0; i2 < combined.length; i2++) {
         var form = combined[i2];
         var entries = form.entries || [];
@@ -19999,6 +20265,7 @@ function renderBilHistory() {
 
     if (items.length === 0) {
         listEl.innerHTML = '<div class="bil-empty-msg">' + t('bil_no_history') + '</div>';
+        listEl._renderSig = null;
         if (_selectMode && _selectTab === 'service') updateSelectionUI();
         return;
     }
@@ -20121,7 +20388,23 @@ function renderBilHistory() {
         html += '<button type="button" class="bil-history-toggle" id="bil-history-more" onclick="toggleBilHistory()">' + t('bil_show_more', remaining) + '</button>';
     }
 
+    var sig = html + '|' + (_selectMode ? 1 : 0);
+    listEl._renderedKeys = combined.map(_formKey);
+    if (keep && listEl._renderSig === sig) {   // samme innhold → ingenting tegnes på nytt
+        if (_selectMode && _selectTab === 'service') updateSelectionUI();
+        return;
+    }
     listEl.innerHTML = html;
+    listEl._renderSig = sig;
+    if (keep) {
+        if (keep.more) {
+            var hid = listEl.querySelectorAll('.bil-history-hidden');
+            for (var hi = 0; hi < hid.length; hi++) hid[hi].classList.add('bil-history-hidden-active');
+            var moreBtn = document.getElementById('bil-history-more');
+            if (moreBtn) moreBtn.textContent = t('bil_show_less');
+        }
+        if (keep.scroller.scrollTop !== keep.scroll) keep.scroller.scrollTop = keep.scroll;
+    }
     if (_selectMode && _selectTab === 'service') updateSelectionUI();
 }
 
@@ -25823,13 +26106,15 @@ function loadKappeTab() {
             if (a._isSent !== b._isSent) return a._isSent ? 1 : -1;
             return _cmpCreatedDesc(a, b);
         });
-    renderKappeFormsList(cachedForms);
+    // Søket i feltet gjelder også her (kalles på nytt når innloggingen er klar), og samme innhold = ingen ny tegning.
+    _listBgApply('kappe-list', cachedForms, function () { renderKappeFormsList(cachedForms); });
 
     // Refresh fra Firestore — sikrer at skjemaer lagret på en annen enhet vises.
     // Migreringssikker: hvis Firebase er tomt men lokal har data, push lokal i stedet
-    // for å overskrive lokal med tomt resultat.
-    if (currentUser && db) {
-        Promise.all([getKappeForms(), getKappeSentForms()]).then(function(results) {
+    // for å overskrive lokal med tomt resultat. Én henting om gangen (_bgFetchOnce).
+    if (currentUser && db) _bgFetchOnce('kappe', function () {
+        if (!currentUser || !db) return;
+        return Promise.all([getKappeForms(), getKappeSentForms()]).then(function(results) {
             if (Date.now() - _lastLocalSaveTs < 5000) return;
             var savedResult = results[0], sentResult = results[1];
             var fbSaved = savedResult.forms || [];
@@ -25865,10 +26150,10 @@ function loadKappeTab() {
                     return _cmpCreatedDesc(a, b);
                 });
             if (document.body.classList.contains('saved-modal-open')) {
-                renderKappeFormsList(allForms);
+                _listBgApply('kappe-list', allForms, function () { renderKappeFormsList(allForms); });
             }
-        }).catch(function(e) { console.error('Refresh kappe forms:', e); });
-    }
+        });
+    });
 }
 
 // Uke for et kappeskjema i lista (skiller flere skjema fra samme prosjekt).
@@ -25923,15 +26208,22 @@ function renderKappeFormsList(forms) {
     forms = syncFormsWithProjects(forms, 'identity');
     var listEl = document.getElementById('kappe-list');
     if (!listEl) return;
+    var keep = _listStateCapture(listEl);   // BAKGRUNNSHENTING: det du har gjort i lista settes tilbake
     if (!forms || forms.length === 0) {
         listEl.innerHTML = '<div class="no-saved">' + t('kappe_no_saved') + '</div>';
+        listEl._renderSig = null;
         window.loadedKappeForms = [];
         if (_selectMode) updateSelectionUI();
         return;
     }
     forms = _draftsFirst(forms);   // Lagret-gruppa øverst (LISTEGRUPPER)
+    var html = forms.map(function(item, i) { return _buildKappeItemHtml(item, i); }).join('');
+    var sig = html + '|' + (_selectMode ? 1 : 0) + '|' + (_listSearchActive('kappe-list') ? 1 : 0);
+    if (_listSameRender(listEl, sig, forms)) return;   // samme innhold → ingenting tegnes på nytt
     window.loadedKappeForms = forms;
-    listEl.innerHTML = forms.map(function(item, i) { return _buildKappeItemHtml(item, i); }).join('');
+    listEl.innerHTML = html;
+    listEl._renderSig = sig;
+    listEl._renderedKeys = forms.map(_formKey);
     listEl.querySelectorAll('.saved-item').forEach(function(el, i) { el._formData = window.loadedKappeForms[i]; });
     _listGroupStatus(listEl);
     // Re-applicer .selected-klasse hvis vi er i select-mode (f.eks. etter delete-refresh)
@@ -25942,6 +26234,7 @@ function renderKappeFormsList(forms) {
         });
         updateSelectionUI();
     }
+    _listStateRestore(listEl, keep);
 }
 
 function loadKappeFormDirect(formData) {
@@ -29987,9 +30280,11 @@ function _kvCombined(saved, sent) {
 }
 
 function loadKvitteringTab() {
-    renderKvitteringFormsList(_kvCombined(safeParseJSON(KVITTERING_STORAGE_KEY, []), safeParseJSON(KVITTERING_ARCHIVE_KEY, [])));
-    if (currentUser && db) {
-        Promise.all([getKvitteringForms(), getKvitteringSentForms()]).then(function(results) {
+    var cachedKv = _kvCombined(safeParseJSON(KVITTERING_STORAGE_KEY, []), safeParseJSON(KVITTERING_ARCHIVE_KEY, []));
+    _listBgApply('kvittering-list', cachedKv, function () { renderKvitteringFormsList(cachedKv); });
+    if (currentUser && db) _bgFetchOnce('kvittering', function () {
+        if (!currentUser || !db) return;
+        return Promise.all([getKvitteringForms(), getKvitteringSentForms()]).then(function(results) {
             if (Date.now() - _lastLocalSaveTs < 5000) return;
             var fbSaved = results[0].forms || [], fbSent = results[1].forms || [];
             var localSaved = safeParseJSON(KVITTERING_STORAGE_KEY, []), localSent = safeParseJSON(KVITTERING_ARCHIVE_KEY, []);
@@ -30006,11 +30301,12 @@ function loadKvitteringTab() {
             }
             if (document.body.classList.contains('saved-modal-open') &&
                 sessionStorage.getItem('firesafe_hent_tab') === 'kvittering') {
-                var searchEl = document.getElementById('kvittering-search');
-                if (!searchEl || !searchEl.value) renderKvitteringFormsList(_kvCombined(fbSaved, fbSent));
+                // Søk i feltet → søket gjelder de nye dataene (før: ble ikke oppdatert i det hele tatt under søk).
+                var fresh = _kvCombined(fbSaved, fbSent);
+                _listBgApply('kvittering-list', fresh, function () { renderKvitteringFormsList(fresh); });
             }
-        }).catch(function(e) { console.error('Kvittering refresh:', e); });
-    }
+        });
+    });
 }
 window.loadKvitteringTab = loadKvitteringTab;
 
@@ -30057,15 +30353,22 @@ function renderKvitteringFormsList(forms) {
     forms = syncFormsWithProjects(forms || [], 'identity');
     var listEl = document.getElementById('kvittering-list');
     if (!listEl) return;
+    var keep = _listStateCapture(listEl);   // BAKGRUNNSHENTING: det du har gjort i lista settes tilbake
     if (!forms.length) {
         listEl.innerHTML = '<div class="no-saved">' + t('kvittering_no_saved') + '</div>';
+        listEl._renderSig = null;
         window.loadedKvitteringForms = [];
         if (_selectMode) updateSelectionUI();
         return;
     }
     forms = _draftsFirst(forms);   // Lagret-gruppa øverst (LISTEGRUPPER)
+    var html = forms.map(function(item, i) { return _buildKvitteringItemHtml(item, i); }).join('');
+    var sig = html + '|' + (_selectMode ? 1 : 0) + '|' + (_listSearchActive('kvittering-list') ? 1 : 0);
+    if (_listSameRender(listEl, sig, forms)) return;   // samme innhold → ingenting tegnes på nytt
     window.loadedKvitteringForms = forms;
-    listEl.innerHTML = forms.map(function(item, i) { return _buildKvitteringItemHtml(item, i); }).join('');
+    listEl.innerHTML = html;
+    listEl._renderSig = sig;
+    listEl._renderedKeys = forms.map(_formKey);
     listEl.querySelectorAll('.saved-item').forEach(function(el, i) { el._formData = window.loadedKvitteringForms[i]; });
     _listGroupStatus(listEl);
     if (_selectMode && _selectTab === 'kvittering') {
@@ -30075,6 +30378,7 @@ function renderKvitteringFormsList(forms) {
         });
         updateSelectionUI();
     }
+    _listStateRestore(listEl, keep);
 }
 
 function _kvFilterList(term) {
@@ -31204,7 +31508,7 @@ function _admDrawUsers(host, res, fresh) {
             h += '<div class="set-foot set-foot-top">' + escapeHtml(t(attempts.length ? 'adm_attempts_hint' : 'adm_attempts_empty')) + '</div>';
             if (attempts.length) h += '<div class="set-card adm-list">' + attempts.map(row).join('') + '</div>';
         }
-        host.innerHTML = h;
+        _uiSetHtml(host, h);   // samme innhold → ingen ny tegning; ellers står rullingen
     }
 }
 // key = e-post (eksisterende) eller null (ny bruker). Samme skjema for ny og
@@ -31971,7 +32275,13 @@ function _sjShowShell() {
     // (data ligger i _sjForm.data, så ingenting går tapt) hvis ingen felt har fokus.
     _sjRefreshOptions().then(function () {
         var pane = document.getElementById('sj-pane-form');
-        if (_sjMode === 'form' && _sjForm && pane && !pane.contains(document.activeElement)) _sjRenderForm();
+        // Ikke midt i arbeid: felt i fokus ELLER et vindu åpent (velgerne skriver tilbake til skjemaet) → vent (14-12-2026).
+        if (_sjMode === 'form' && _sjForm && pane) _uiWhenIdle('sj-form', pane, function () {
+            if (!(_sjMode === 'form' && _sjForm && _sjViewOpen())) return;
+            var sc = _listScroller(pane), y = sc.scrollTop;
+            _sjRenderForm();
+            if (sc.scrollTop !== y) sc.scrollTop = y;
+        });
     });
 }
 // Vis det adressen sier. force = viewet ble nettopp åpnet (alt må tegnes).
@@ -32106,10 +32416,11 @@ function _sjRenderProjectList() {
         return !term || String(p.prosjektnavn || '').toLowerCase().indexOf(term) !== -1 || String(p.prosjektnr || '').toLowerCase().indexOf(term) !== -1;
     });
     if (!list.length) {
-        el.innerHTML = '<div class="sj-empty">' + escapeHtml(t(term ? 'sj_no_match' : 'sj_no_projects')) + '</div>';
+        _uiSetHtml(el, '<div class="sj-empty">' + escapeHtml(t(term ? 'sj_no_match' : 'sj_no_projects')) + '</div>');
         return;
     }
-    el.innerHTML = list.map(function (p) {
+    // Samme innhold → ingen ny tegning; ellers står rullingen (BAKGRUNNSHENTING, 14-12-2026).
+    _uiSetHtml(el, list.map(function (p) {
         var name = p.prosjektnavn || p.prosjektnr || t('no_name');
         var row2 = [p.prosjektnavn ? p.prosjektnr : '', t(p.count === 1 ? 'sj_count_one' : 'sj_count_many').replace('{0}', p.count), p.lastAt ? t('sj_last_at').replace('{0}', _sjFmtTime(p.lastAt)) : '']
             .filter(Boolean).map(escapeHtml).join(' • ');
@@ -32118,7 +32429,7 @@ function _sjRenderProjectList() {
             '<div class="saved-item-row2">' + row2 + '</div></div>' +
             '<span class="sj-item-chev" aria-hidden="true">&rsaquo;</span>' +
         '</div>';
-    }).join('');
+    }).join(''));
 }
 window._sjRenderProjectList = _sjRenderProjectList;
 window._sjGo = _sjGo;
@@ -32233,9 +32544,9 @@ function _sjRenderRegList() {
     if (!el) return;
     var items = _sjList.items;
     if (!items.length) {
-        el.innerHTML = '<div class="sj-empty">' + escapeHtml(t(_sjList.loading ? 'sj_loading' : 'sj_no_items')) + '</div>';
+        _uiSetHtml(el, '<div class="sj-empty">' + escapeHtml(t(_sjList.loading ? 'sj_loading' : 'sj_no_items')) + '</div>');
     } else {
-        el.innerHTML = items.map(function (d) {
+        _uiSetHtml(el, items.map(function (d) {
             var tt = _sjTettes(d), fuge = tt === 'fuge';
             var qty = !fuge && _sjStr(d.antall) && d.antall !== '1' ? d.antall + ' stk' : '';
             var row1 = [d.etasje, tt === 'sjakt' ? t('sj_shaft') : (fuge ? t('sj_joint') : ''), _SJ_SOUND_RE.test(d.brannkrav) ? '' : d.brannkrav, (d.lyd || _SJ_SOUND_RE.test(d.brannkrav)) ? t('sj_sound_short') : '', fuge ? _sjFugeText(d) : _sjDimText(d), qty].filter(Boolean).map(escapeHtml).join(' • ') || escapeHtml(t('sj_no_details'));
@@ -32249,7 +32560,7 @@ function _sjRenderRegList() {
                 '<div class="saved-item-row2 sj-item-meta">' + row3 + '</div></div>' +
                 (nImg ? '<span class="sj-item-img"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>' + nImg + '</span>' : '') +
             '</div>';
-        }).join('');
+        }).join(''));
     }
     if (more) {
         more.style.display = _sjList.hasMore ? '' : 'none';
@@ -33448,7 +33759,32 @@ function _sjRefreshActive() {
         return;
     }
     if (_sjMode === 'overview') _sjRefreshProjects();
-    else if (_sjMode === 'project' && !_sjList.loading) _sjLoadProject(true);
+    else if (_sjMode === 'project' && !_sjList.loading) _sjRefreshProjectKeep();
+}
+// Prosjektets sjekklister på nytt fra Firebase UTEN å nullstille lista (14-12-2026): før startet den fra
+// første side igjen (sidene du hadde lastet med «Last flere» og rullingen forsvant, og «Henter …» blinket).
+// Nå hentes første side og flettes inn i det som vises; sletting oppdages som før (innenfor sidens område).
+function _sjRefreshProjectKeep() {
+    var key = _sjProjectKeyCur, floor = _sjFloorFilter;
+    if (!_sjRemote() || _sjList.key !== key || _sjList.floor !== floor || !_sjList.lastDoc) { _sjLoadProject(true); return; }
+    var seq = _sjList.seq;
+    var q = _firmaRef().collection(_SJ_COLL).where('projectKey', '==', key);
+    if (floor) q = q.where('etasje', '==', floor);
+    q.limit(SJ_PAGE_SIZE).get().then(function (snap) {
+        if (seq !== _sjList.seq || _sjList.loading) return;
+        var got = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+        var full = snap.docs.length === SJ_PAGE_SIZE;
+        var maxId = got.length ? got[got.length - 1].id : null;
+        var gotIds = got.map(function (x) { return x.id; });
+        var gone = _sjList.items.filter(function (x) {
+            return gotIds.indexOf(x.id) === -1 && (!full || (maxId && x.id <= maxId));
+        }).map(function (x) { return x.id; });
+        _sjCacheRemove(gone);
+        _sjList.items = _sjMergeById(_sjList.items.filter(function (x) { return gone.indexOf(x.id) === -1; }), got);
+        _sjCacheUpsert(got);
+        _sjRenderRegList();
+        _sjRenderProjectHead();
+    }).catch(function (e) { console.error('Sjekklister:', e); });
 }
 
 // Felles prosjektfelt: oppdater teksten etter alt som fyller skjemaene på nytt (åpne lagret,
@@ -33687,7 +34023,7 @@ function _docsLoad() {
     _docsLoadedOnce = true;
     var c = safeParseJSON(DOCS_CACHE_KEY, null);
     if (c && c.firma === _firma() && Array.isArray(c.items) && (!currentUser || !c.uid || c.uid === currentUser.uid)) { _docs = c.items; _docsRender(); }
-    _docsLocalRefresh().then(_docsRender);
+    _docsLocalRefresh().then(_docsRenderBg);
     // Innloggingen er ikke klar ennå (oppdatering): vis cachen; refreshActiveView henter
     // lista når den er klar.
     if (!currentUser) return Promise.resolve();
@@ -33708,7 +34044,7 @@ function _docsLoad() {
             }
             if (first) _docsMigrate();
             _docsSaveCache();
-            _docsRender();
+            _docsRenderBg();
             _docsCheckUpSummary();
             if (first) { first = false; _docsAfterLoad(); resolve(); }
         }, function (e) { _docsUnsub = null; _docsLiveFirma = null; if (!_fsAuthGone(e)) console.error('Dokumenter:', e); resolve(); });
@@ -34325,7 +34661,13 @@ function _docsRender() {
     var ttl = document.getElementById('docs-title');
     if (ttl) ttl.textContent = (aiMode && !l.ai.docId) ? t('docs_ai_title') : t('docs_title');
     var fab = document.getElementById('docs-fab');
-    if (aiMode) { if (_docsSel) _docsSelExit(true); var sb = document.getElementById('docs-sel-head'); if (sb) sb.style.display = 'none'; if (fab) fab.style.display = 'none'; host.innerHTML = _docsAiHtml(); _docsAiAfterRender(); var ft = document.getElementById('docs-offline-foot'); if (ft) ft.innerHTML = ''; return; }
+    if (aiMode) {
+        if (_docsSel) _docsSelExit(true); var sb = document.getElementById('docs-sel-head'); if (sb) sb.style.display = 'none'; if (fab) fab.style.display = 'none';
+        // Samme innhold → ingen ny tegning (feltet du skriver i beholder fokus og tastatur, samtalen rullingen).
+        var aiHtml = _docsAiHtml();
+        if (host._renderSig !== aiHtml || !host.firstChild) { host.innerHTML = aiHtml; host._renderSig = aiHtml; }
+        _docsAiAfterRender(); var ft = document.getElementById('docs-offline-foot'); if (ft) ft.innerHTML = ''; return;
+    }
     // Står man i en mappe som ikke finnes lenger (slettet på en annen enhet) → roten.
     if (l.folderId && !_docsById(l.folderId) && _docsLoadedOnce && _docs.length) l.folderId = '';
     var libFiles = _docs.filter(function (d) { return !_docsIsFolder(d) && !d.projectId; }).length;
@@ -34374,7 +34716,9 @@ function _docsRender() {
         html += items.length ? (grid ? '<div class="docs-grid">' + items.map(_docsTileHtml).join('') + '</div>' : _docsCard(items.map(function (d) { return _docsRowHtml(d, false); }).join('')))
             : '<div class="set-foot set-foot-top docs-empty">' + escapeHtml(t(!_docsFetched ? 'docs_list_loading' : admin ? 'docs_empty_admin' : 'docs_empty')) + '</div>';
     }
-    host.innerHTML = html;
+    // Samme innhold → ingen ny tegning (BAKGRUNNSHENTING, 14-12-2026): den levende lista (onSnapshot) melder hver
+    // endring på serveren — også i filer du ikke ser — og tegnet før hele mappa på nytt hver gang.
+    var docsRedrawn = _uiSetHtml(host, html);
     // Lagret for bruk uten nett: antall + plass + «Fjern alle»
     var foot = document.getElementById('docs-offline-foot');
     if (foot) {
@@ -34386,7 +34730,15 @@ function _docsRender() {
     _docsRenderProgress();
     _docsSelHeader();
     if (_docsSel) _docsSelBar();
-    _docsMidFit(host);
+    if (docsRedrawn) _docsMidFit(host);
+}
+// Tegning som kommer fra en HENTING (levende liste, lokale filer, AI-samtaler fra Firebase) — ikke fra noe du
+// trykket på. Venter mens du skriver i AI-feltet eller har et vindu åpent (Flytt til, fil-menyen o.l.), så
+// tastaturet ikke lukkes og vinduet ikke mister det det viser (14-12-2026).
+function _docsRenderBg() {
+    var host = document.getElementById('docs-list');
+    if (!host || !document.body.classList.contains('docs-modal-open')) { _docsRender(); return; }
+    _uiWhenIdle('docs', host, _docsRender);
 }
 
 // ── Navn som ikke får plass: «…» i MIDTEN (som Dropbox/MEGA) ──────────────────────
@@ -35347,7 +35699,7 @@ async function _docsQWorker(job) {
     var done = _docsQDone, fail = _docsQFail, denied = _docsQDenied.slice();
     _docsQDone = 0; _docsQTotal = 0; _docsQFail = 0; _docsQDenied = [];
     _docsRenderProgress();
-    _docsLocalRefresh().then(_docsRender);
+    _docsLocalRefresh().then(_docsRenderBg);
     if (denied.length) showNotificationModal(t('docs_upload_denied').replace('{0}', denied.join(', ')));
     else if (fail) showNotificationModal(t('docs_upload_failed').replace('{0}', fail).replace('{1}', done));
     else if (!done) showNotificationModal(t('docs_upload_cancelled'), true);
@@ -35868,7 +36220,7 @@ function _aiChatsSync() {
         _aiChats = fresh;
         _aiChatsFetched = true;
         _aiChatsSaveLocal();
-        if (_docsLoc.ai && document.body.classList.contains('docs-modal-open')) _docsRender();
+        if (_docsLoc.ai && document.body.classList.contains('docs-modal-open')) _docsRenderBg();
     }).catch(function (e) { console.error('AI-samtaler:', e); });
 }
 window._aiChatsSync = _aiChatsSync;
