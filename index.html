@@ -51,7 +51,7 @@
     })();
     </script>
     <link rel="preload" href="fonts/roboto-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="styles.css?v=1459">
+    <link rel="stylesheet" href="styles.css?v=1470">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" defer></script>
     <!-- PDF.js: brukes til å vise («Vis») den ekte tekst-PDF-en i appen -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" defer></script>
@@ -1804,7 +1804,10 @@
                 <!-- Samme oppbygning og navn som Kappeskjema › Kappeliste (bruker 15-11-2026: «samme type
                      materiale picker for alt»). Festemidler har EGET vindu (raden Festemidler i
                      materialvelgeren), akkurat som kappeskjemaets egen Festemidler-seksjon. -->
-                <div class="iso-card-section-head" data-i18n="kappe_section_products">Kappeliste</div>
+                <!-- Ingen overskrift (16-12-2026, bruker: «rart at det står kappeliste … dette er for å beskrive og
+                     kalkulere hvor mye materiale jeg har brukt»): vinduet heter Plater. Raden bærer bare «Lukk alle»,
+                     og vises først ved 2+ grupper. -->
+                <div class="iso-card-section-head" id="iso-card-groups-head"></div>
                 <div id="iso-card-blocks"></div>
                 <button type="button" class="kappe-add-kapp-btn iso-add-group-btn" id="iso-card-add-group" onclick="_isoCardAddGroupTop()">+ <span data-i18n="iso_add_group">Gruppe</span></button>
                 <div class="iso-card-fast-section" hidden>
@@ -2963,9 +2966,9 @@
     </div>
     <script>(function () { try { var n = window._sugBadgeEarly; if (!n) return; var d = document.getElementById('menu-pending-dot'); d.textContent = n; d.hidden = false; } catch (e) {} })();</script>
 
-    <script src="lang.js?v=623"></script>
+    <script src="lang.js?v=628"></script>
     <script src="script.js?v=721"></script>
-    <script src="script-ui.js?v=1720"></script>
+    <script src="script-ui.js?v=1728"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('service-worker.js');

@@ -15080,6 +15080,77 @@ body.preview-active .bulk-action-bar { display: none !important; }
 /* UKJENT PLATE (16-12-2026, ordreseddel/servicebil): uten platemål kan hele plater ikke regnes om til m² →
    «+ Plate» skjules; kapp-radene gir m² av kassens mål. Klassen settes av _isoGroupUpdateProductBtn. */
 .iso-group-card--plate-unknown .iso-add-plate-btn { display: none; }
+/* ── GRUPPEKORTET (Plater / Kappeliste) — ROLIGERE (16-12-2026) ───────────────────────────────────────
+   Bruker: «for å være tom synest jeg dette ser veldig rotete ut». Det som er avgjort tones ned, feltene man
+   fyller bærer kortet. Gjelder ordreseddel, servicebil og kappeskjema (samme kort, _createIsoGroupCard).
+   1) Valgt produkt = tekstlinje (ingen boks) med «Endre ›»; uten produkt = vanlig knapp med ▾. */
+.iso-group-card .iso-group-product-btn .iso-product-change { display: none; }
+.iso-group-card .iso-group-product-btn:not(:has(.kappe-line-product-text-placeholder)) {
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    height: auto; min-height: 36px; padding: 0 12px;
+}
+.iso-group-card .iso-group-product-btn:not(:has(.kappe-line-product-text-placeholder)) .kappe-line-product-arrow { display: none; }
+.iso-group-card .iso-group-product-btn:not(:has(.kappe-line-product-text-placeholder)) .iso-product-change {
+    display: inline; flex: 0 0 auto; margin-left: 10px; color: #E8501A; font-size: 14px; font-weight: 500; white-space: nowrap;
+}
+.iso-group-card .iso-group-product-btn:not(:has(.kappe-line-product-text-placeholder)) .kappe-line-product-text {
+    font-weight: 500; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; text-align: left;
+}
+/* Navnet kuttes aldri (CLAUDE.md 8c): linja brytes — platemålet går til neste linje ved behov. */
+.iso-group-card .iso-group-product-btn:not(:has(.kappe-line-product-text-placeholder)) .kappe-line-product-info { flex-wrap: wrap; row-gap: 2px; column-gap: 8px; padding: 6px 0; }
+.iso-group-card .iso-group-product-btn:not(:has(.kappe-line-product-text-placeholder)):active { opacity: .6; }
+/* 2) Navn / merknad ved én gruppe: vanlig felt med overskrift NEDERST i kortet (som Bredde osv.) — tekst uten boks
+   ble prøvd og forkastet samme dag («ser ikke ut som et felt»). Flere grupper: feltet er korttittelen i hodet. */
+.iso-group-name-slot { margin-top: 4px; }
+/* Hodet ved 2+ grupper = oppsummering: navnet (ellers produktet) + grått produkt/plate under. Brytes, kuttes aldri. */
+.iso-group-htitle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
+.iso-group-htitle-main { font-size: 15px; font-weight: 500; color: var(--text, #1a1a1a); overflow-wrap: anywhere; }
+.iso-group-htitle-main.is-empty { color: #8e8e93; font-weight: 400; }
+.iso-group-htitle-sub { font-size: 12.5px; color: #8e8e93; overflow-wrap: anywhere; }
+.iso-group-htitle-sub:empty { display: none; }
+.iso-group-card:has(> .mobile-order-body-wrap.expanded) .iso-group-htitle-sub { display: none; }
+.iso-group-card .iso-group-header { cursor: pointer; }
+.iso-group-name-slot .iso-group-name { width: 100%; }
+/* Overskrift og felt = SAMME stil som kolonnene over (Bredde, Sider …): grå liten overskrift i vinduet, feltet
+   hvitt 40 px / hjørner 10 som radfeltene (den generelle .mobile-field textarea-regelen ga 16 px / 6 / ramme). */
+#iso-card-popup .iso-group-name-slot > label { color: #8e8e93; font-weight: 600; font-size: 11px; }
+.iso-group-card .iso-group-name-slot .iso-group-name {
+    font-size: 15px; line-height: 18px; padding: 11px 12px; min-height: 40px; border: none; border-radius: 10px; background-color: #fff;
+}
+#kappe-view .iso-group-card .iso-group-name-slot .iso-group-name { border: 1px solid #d8d8de; }
+/* Kolonneoverskriftene kan brytes («Bredde / (mm) *») — overskriftene står på bunnlinja, så feltene står likt.
+   Før: én linje → «Bredde (mm) *» gikk inn i «Sider» ved 320–354 px. */
+.iso-bredde-head .kappe-quad-row { align-items: flex-end; }
+.iso-bredde-head .kappe-quad-row .mobile-field label { white-space: normal; line-height: 1.25; }
+/* Stjernen henger fast i siste ord (aldri alene på en linje): «Bredde / (mm) *». */
+.iso-bredde-head .mobile-field.field-required > label::after { content: '\00a0*'; }
+/* 3) Én gruppe: ingen pil / søppelkasse / dra (ingenting å lukke, slette eller sortere) — hodet skjules. I vinduet
+   skjules også «Lukk alle»-raden. Navnefeltet står nederst i kortet både med én og flere grupper. */
+.iso-group-card--solo > .iso-group-header { display: none; }
+.iso-group-card--solo > .mobile-order-body-wrap.expanded { border-top: none; }
+#iso-card-popup .collapse-all-row { border-bottom: none; margin-bottom: 6px; padding-bottom: 0; }
+#iso-card-popup .collapse-all-row:has(.collapse-all-btn:disabled) { display: none; }
+/* 4) Eneste rad i gruppen (ingen hele plater): ingen rød × — det er ingenting å fjerne den fra. */
+/*    Plassen til × (og overskriftens tomme kolonne) fjernes også, så feltene går helt ut som navnefeltet under. */
+.iso-group-card:not(:has(.iso-group-plates .iso-card-row)) .iso-group-sections:not(:has(.iso-section ~ .iso-section)):not(:has(.iso-bredde-row ~ .iso-bredde-row)) :is(.iso-bredde-row .kappe-kapp-remove-btn, .iso-bredde-head-del) { display: none; }
+/* 4b) Hele plater: ÉN overskrift («Hele plater») over første rad, radene tett som kapp-radene. Gruppens knapperad
+   står under platene; seksjonsfoten er tom for siste seksjon (skjules). */
+.iso-group-plates .iso-card-row ~ .iso-card-row .mobile-field > label { display: none; }
+.iso-group-card:not(:has(.iso-section ~ .iso-section)) .iso-plates-head { display: none; }
+.iso-group-card:has(.iso-section ~ .iso-section) .iso-group-plates .iso-card-row .mobile-field > label { display: none; }
+.iso-group-plates .iso-card-row { margin-bottom: 0; min-height: 0; }   /* som kapp-radene (ingen 56 px minstehøyde) */
+.iso-group-card .iso-section-foot:empty { display: none; }
+.iso-group-card--no-product .iso-group-foot { display: none; }
+/* 5) «+ Rad / + Plate / + Seksjon» = små tekstknapper uten ramme (bevisst unntak fra .add-btn-rammen inni
+   gruppekortet, godkjent av bruker 16-12-2026) — bare «+ Gruppe» under kortet er en stor knapp. */
+.iso-group-card .iso-section-foot { justify-content: flex-start; gap: 18px; margin-top: 4px; }
+.iso-group-card .iso-section-foot .kappe-add-kapp-btn,
+.iso-group-card .iso-add-plate-btn {
+    flex: 0 0 auto; width: auto; height: 32px; padding: 0 2px; border: none; background: none; box-shadow: none;
+    font-size: 14px; font-weight: 500; color: #E8501A;
+}
+.iso-group-card .iso-section-foot .kappe-add-kapp-btn:active,
+.iso-group-card .iso-add-plate-btn:active { opacity: .6; background: none; }
 /* PLATE-RADEN I VELGEREN (16-12-2026): «Ukjent» + platene som knapper, under dem den felles LEGG TIL-RADEN
    (.add-row) — «Annen» er borte. Ny plate gløder kort (samme glød som variantvinduet); «bare denne linjen» grått under. */
 #product-dimension-picker-plate-section .kappe-plate-add { margin-top: 8px; }

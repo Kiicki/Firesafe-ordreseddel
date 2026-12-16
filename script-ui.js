@@ -22517,11 +22517,11 @@ function _createIsoBreddeRow(data) {
         '<div class="iso-card-row-main">' +
             '<div class="kappe-quad-row">' +
                 '<div class="mobile-field">' +
-                    '<input type="text" class="isc-bredde" inputmode="numeric" pattern="[0-9]*" placeholder="mm" value="' + escapeHtml(d.bredde || '') + '" oninput="_isoAfterChange(this)"></div>' +
+                    '<input type="text" class="isc-bredde" inputmode="numeric" pattern="[0-9]*" value="' + escapeHtml(d.bredde || '') + '" oninput="_isoAfterChange(this)"></div>' +
                 '<div class="mobile-field">' +
                     '<input type="text" class="isc-sider" inputmode="numeric" pattern="[0-9]*" value="' + escapeHtml(d.sider || '') + '" oninput="_isoAfterChange(this)"></div>' +
-                '<div class="mobile-field"><input type="text" class="isc-len-lm" inputmode="decimal" pattern="[0-9,.]*" placeholder="m" oninput="_isoSectionLenInput(this)" onpointerdown="_isoLenMirrorDown(event, this)" onclick="_isoLenMirrorTap(this)" onblur="_isoLenOvBlur(this)"></div>' +
-                '<div class="mobile-field"><input type="text" class="isc-len-antall" inputmode="numeric" pattern="[0-9]*" placeholder="1" oninput="_isoSectionLenInput(this)" onpointerdown="_isoLenMirrorDown(event, this)" onclick="_isoLenMirrorTap(this)" onblur="_isoLenOvBlur(this)"></div>' +
+                '<div class="mobile-field"><input type="text" class="isc-len-lm" inputmode="decimal" pattern="[0-9,.]*" oninput="_isoSectionLenInput(this)" onpointerdown="_isoLenMirrorDown(event, this)" onclick="_isoLenMirrorTap(this)" onblur="_isoLenOvBlur(this)"></div>' +
+                '<div class="mobile-field"><input type="text" class="isc-len-antall" inputmode="numeric" pattern="[0-9]*" oninput="_isoSectionLenInput(this)" onpointerdown="_isoLenMirrorDown(event, this)" onclick="_isoLenMirrorTap(this)" onblur="_isoLenOvBlur(this)"></div>' +
             '</div>' +
             '<button type="button" class="kappe-kapp-remove-btn" onpointerdown="event.preventDefault()" onclick="_isoRemoveBredde(this)" title="Fjern">' + '&times;' + '</button>' +
         '</div>' +
@@ -22558,7 +22558,9 @@ function _isoSectionLenInput(inp) {
 }
 window._isoSectionLenInput = _isoSectionLenInput;
 
-var _ISO_LEN_FIELDS = [['.isc-len-lm', 'lm', 'm'], ['.isc-len-antall', 'antall', '1']];
+// Tredje verdi = plassholder når raden ikke arver noe. Tom (16-12-2026, bruker: «mm prefylt, sider er tom, LM har
+// "m" og antall har 1 … ser amatørmessig ut»): alle fire feltene er like tomme bokser; enheten står i overskriften.
+var _ISO_LEN_FIELDS = [['.isc-len-lm', 'lm', ''], ['.isc-len-antall', 'antall', '']];
 
 // Seksjonens felles lengde (rad 1) som {lm, antall}.
 function _isoSectionBaseLen(section) {
@@ -22765,7 +22767,7 @@ function _createIsoSection(data) {
         '<div class="iso-section-bredder">' +
             '<div class="iso-bredde-head">' +
                 '<div class="kappe-quad-row">' +
-                    '<div class="mobile-field field-required"><label data-i18n="iso_bredde">Bredde</label></div>' +
+                    '<div class="mobile-field field-required"><label data-i18n="iso_bredde_mm">' + t('iso_bredde_mm') + '</label></div>' +
                     '<div class="mobile-field field-required"><label data-i18n="iso_sider">Sider</label></div>' +
                     // LM + Antall gjelder hele seksjonen (redigeres i rad 1). LM
                     // (påkrevd) før Antall (valgfritt; tomt = 1 → placeholder «1»).
@@ -22777,8 +22779,9 @@ function _createIsoSection(data) {
         '</div>' +
         // Hele plater ligger IKKE i seksjonen, men i gruppens plate-del (_isoGroupFillBody).
         '<div class="kappe-add-row-buttons iso-section-foot">' +
-            '<button type="button" class="kappe-add-kapp-btn" onpointerdown="event.preventDefault()" onclick="_isoCardAddStk(this)">+ <span data-i18n="iso_btn_add">' + t('iso_btn_add') + '</span></button>' +
+            '<button type="button" class="kappe-add-kapp-btn iso-add-stk-btn" onpointerdown="event.preventDefault()" onclick="_isoCardAddStk(this)">+ <span data-i18n="iso_btn_add">' + t('iso_btn_add') + '</span></button>' +
         '</div>';
+    section.querySelector('.iso-add-stk-btn')._isoSection = section;   // knappen kan flyttes ut av seksjonen (gruppens knapperad)
     var bredderEl = section.querySelector('.iso-section-bredder');
     // Én tom rad klar i en ny seksjon; breddes: [] = gruppe med bare plater (ingen tom kapp-rad).
     var breddes = data.breddes ? data.breddes : [{}];
@@ -22814,9 +22817,10 @@ function _createIsoGroupCard(opts) {
     if (!opts.hasProduct) card.classList.add('iso-group-card--no-product');
     card.innerHTML =
         '<div class="mobile-order-header iso-group-header" onclick="_toggleGroupCard(this)">' +
-            // Textarea (ikke input): lange navn brytes, og Enter gir ny linje —
-            // headeren vokser med innholdet. Ferdig = tapp utenfor (site-wide).
-            '<textarea class="iso-group-name" rows="1" placeholder="" autocapitalize="sentences" onclick="event.stopPropagation()" oninput="_isoGroupTitleInput(this)">' + escapeHtml(_kappeNoteText(opts.title)) + '</textarea>' +
+            // Hodet = OPPSUMMERING (tekst, ikke felt — 16-12-2026): navnet, ellers produktet; produktet grått under når
+            // gruppen har navn. Lukkede kort viser hva de er (bruker: «navn / merknad synlig når vi kollapser … da kan vi
+            // lett finne riktig gruppe»). Navnefeltet står nederst i kortet (.iso-group-name-slot). _isoGroupHeadSync.
+            '<div class="iso-group-htitle"><span class="iso-group-htitle-main"></span><span class="iso-group-htitle-sub"></span></div>' +
             // Felles sammenlegg-pil til høyre (før søppelkassa), med stor trykkflate (CSS).
             '<span class="mobile-order-arrow chev-tap" onclick="void 0">' + _CHEV_SVG + '</span>' +
             '<button type="button" class="mobile-order-header-delete" onpointerdown="event.preventDefault()" onclick="event.stopPropagation(); ' + (opts.removeCall || '') + '" title="Fjern gruppe">' + deleteIcon + '</button>' +
@@ -22837,13 +22841,43 @@ function _createIsoGroupCard(opts) {
             // bruker: «mindre oversiktlig fordi du må navigere mellom tabsene for å se hva som er registrert»).
             // Hele plater står under kappene bare når gruppen har plater (strek over); «+ Plate» flyttes inn i knapperaden (_updateIsoSectionRemoveStates).
             '<div class="iso-pane iso-pane-plate">' +
+                // Ved 2+ seksjoner: «Hele plater» med SAMME overskrift som «Seksjon N» — platene hører til gruppen
+                // (produktet), ikke til seksjonen over (bruker 16-12-2026: så ut som Seksjon 2 hadde fått kopiert
+                // radene). Én seksjon: ingen seksjonsoverskrifter, bare feltets «Hele plater» (CSS).
+                '<div class="iso-section-head iso-plates-head"><span class="iso-section-title" data-i18n="iso_whole_plates">' + t('iso_whole_plates') + '</span></div>' +
                 '<div class="iso-group-plates"></div>' +
             '</div>' +
             '<button type="button" class="kappe-add-kapp-btn iso-add-plate-btn" onpointerdown="event.preventDefault()" onclick="_isoCardAddPlateRow(this)">+ <span data-i18n="iso_btn_plates">' + t('iso_btn_plates') + '</span></button>' +
+            // GRUPPENS KNAPPERAD (16-12-2026): [+ Rad][+ Plate][+ Seksjon] står UNDER kapp-radene OG hele plater
+            // (bruker: knappene endte «mellom "rad" og "antall plater"»). _updateIsoSectionRemoveStates fyller den.
+            '<div class="kappe-add-row-buttons iso-section-foot iso-group-foot"></div>' +
+            // Navn / merknad: ALLTID her, nederst i kortet, som et vanlig felt med overskrift (én eller flere grupper).
+            // Textarea: lange navn brytes, Enter gir ny linje (gruppenavnet er merknaden i kappe-eksporten).
+            '<div class="mobile-field iso-group-name-slot"><label data-i18n="iso_group_name_hint">' + t('iso_group_name_hint') + '</label>' +
+                '<textarea class="iso-group-name" rows="1" placeholder="" autocapitalize="sentences" oninput="_isoGroupTitleInput(this)">' + escapeHtml(_kappeNoteText(opts.title)) + '</textarea>' +
+            '</div>' +
         '</div>' +
         '</div>';
     _isoGroupNameObserve(card.querySelector('.iso-group-name'));
+    _isoGroupHeadSync(card);
     return card;
+}
+// Kortets hode (vises ved 2+ grupper): FAST tittel = navnet (første linje), ellers grått «Gruppe N». Under, grått:
+// produktet — bare når kortet er lukket (åpent står produktet rett under, CSS). Før var produktet tittelen for
+// grupper uten navn → det sto to ganger i et åpent kort (bruker 16-12-2026: «samme navn som valgt isolasjon så det
+// står 2 ganger»).
+function _isoGroupHeadSync(card) {
+    if (!card) return;
+    var main = card.querySelector('.iso-group-htitle-main'), sub = card.querySelector('.iso-group-htitle-sub');
+    if (!main || !sub) return;
+    var name = _kappeNoteText((card.querySelector('.iso-group-name') || {}).value).split('\n')[0].trim();
+    var pt = card.querySelector('.iso-group-product-btn .kappe-line-product-text');
+    var prod = (pt && !pt.classList.contains('kappe-line-product-text-placeholder')) ? pt.textContent.trim() : '';
+    var sibs = Array.prototype.filter.call(card.parentNode ? card.parentNode.children : [], function (c) { return c.classList.contains('iso-group-card'); });
+    var nr = sibs.indexOf(card) + 1;   // 0 = ikke satt inn ennå → _isoRefreshGroupTitles nummererer etterpå
+    main.textContent = name || (nr ? t('iso_group_n', nr) : '');
+    main.classList.toggle('is-empty', !name);
+    sub.textContent = prod;
 }
 
 // Fyll gruppen (delt av ordreseddel-popupen og kappeskjemaet): seksjonene (kapp) øverst, ALLE seksjonenes
@@ -22914,6 +22948,8 @@ function _isoGroupProductBtnHtml(onclick, name, dim, plate) {
             '<span class="kappe-line-product-text' + phClass + '">' + escapeHtml(label) + '</span>' +
             plateHint +
         '</span>' +
+        // Valgt produkt = rolig tekstlinje med «Endre ›» (CSS); uten produkt = knapp med ▾.
+        '<span class="iso-product-change">' + escapeHtml(t('iso_product_change')) + ' ›</span>' +
         '<span class="kappe-line-product-arrow">▾</span>' +
     '</button>';
 }
@@ -22933,6 +22969,7 @@ function _isoGroupSetProductBtn(btn, name, dim, plate) {
         if (!hint && info) { hint = document.createElement('span'); hint.className = 'kappe-line-product-plate-hint'; info.appendChild(hint); }
         if (hint) hint.textContent = isKappePlateKnown(plate) ? (plate.length + '×' + plate.width) : t('kappe_plate_unknown_lc');
     } else if (hint) { hint.remove(); }
+    _isoGroupHeadSync(btn.closest('.iso-group-card'));
 }
 
 function _createIsoCardBlock(data, expanded) {
@@ -22988,12 +23025,26 @@ function _updateIsoSectionRemoveStates(el) {
         var rm = sec.querySelector('.iso-section-remove');
         if (rm) rm.disabled = single;
     });
-    // «+ Plate» og «+ Seksjon» står i SISTE seksjons knapperad: [+ Rad][+ Plate][+ Seksjon] — én rad
-    // (bruker 05-12-2026: egen linje for plater «tar bare ekstra vertikal plass»; Plate i midten og
-    // Seksjon til høyre «virker mer naturlig»). Rekkefølgen settes hver gang (appendChild flytter).
+    // Knapperaden [+ Rad][+ Plate][+ Seksjon] — én rad (bruker 05-12-2026: Plate i midten og Seksjon til høyre
+    // «virker mer naturlig»). Står i GRUPPENS knapperad under hele plater (16-12-2026; før i siste seksjon, så den
+    // havnet mellom kappene og platene). «+ Rad» er siste seksjons; de andre seksjonene har sin «+ Rad» i egen fot.
+    // Rekkefølgen settes hver gang (appendChild flytter).
     var card = sectionsEl.closest('.iso-group-card');
     var last = sections[sections.length - 1];
-    var foot = last ? last.querySelector('.iso-section-foot') : null;
+    var gfoot = card ? card.querySelector('.iso-group-foot') : null;
+    var foot = gfoot || (last ? last.querySelector('.iso-section-foot') : null);
+    if (gfoot) {
+        var secList = Array.prototype.slice.call(sections);
+        // «+ Rad» fra en seksjon som er borte, eller som ikke lenger er sist → ut av gruppens rad.
+        Array.prototype.forEach.call(gfoot.querySelectorAll('.iso-add-stk-btn'), function(b) {
+            var sec = b._isoSection;
+            if (sec === last) return;
+            if (sec && secList.indexOf(sec) !== -1) { var f = sec.querySelector('.iso-section-foot'); if (f) f.appendChild(b); }
+            else b.remove();
+        });
+        var stk = last ? (last.querySelector('.iso-section-foot .iso-add-stk-btn') || gfoot.querySelector('.iso-add-stk-btn')) : null;
+        if (stk) gfoot.appendChild(stk);
+    }
     ['.iso-add-plate-btn', '.iso-add-section-btn'].forEach(function(sel) {
         var b = card ? card.querySelector(sel) : null;
         if (b && foot) foot.appendChild(b);
@@ -23150,18 +23201,22 @@ window._isoAfterChange = _isoAfterChange;
 // Feltet er BÅDE gruppens navn (oversikt) og merknaden i eksporten — plassholderen sier begge
 // deler (05-12-2026, bruker: «gruppefeltet har 2 funksjoner»). Før: «Gruppe N» (sa ikke at det er
 // merknaden); «Gruppe N · navn / merknad» brøt til to linjer i vinduet på 354 px.
-function _isoGroupAutoTitle(card, idx) {
-    return t('iso_group_name_hint');
-}
 
 // Oppdater placeholder (nummerert navne-hint) på alle gruppe-titler i en kort-liste.
 // Skjuler også dra-håndtaket når det bare er én gruppe (ingenting å sortere) —
 // kalles etter enhver endring i begge kontekster, så state holdes i sync ett sted.
+// ÉN GRUPPE = ROLIG KORT (16-12-2026, bruker: «for å være tom synest jeg dette ser veldig rotete ut …
+// fireprotect 25mm feltet dominerer selv om vi vet at vi valgte det»). Med bare én gruppe er det ingenting å
+// lukke, slette eller sortere: hodet (pil, søppelkasse, dra) skjules, produktet står øverst som tekstlinje
+// («Endre ›»), og navnet flyttes under produktet med «(valgfritt)». Flere grupper → navnet tilbake i hodet
+// (tittelen på det sammenleggbare kortet). Gjelder ordreseddel, servicebil og kappeskjema (samme kort).
 function _isoRefreshGroupTitles(cards) {
     var n = (cards || []).length;
     Array.prototype.forEach.call(cards || [], function(card, idx) {
-        var inp = card.querySelector('.iso-group-name');
-        if (inp) inp.placeholder = _isoGroupAutoTitle(card, idx);
+        var solo = n === 1;
+        card.classList.toggle('iso-group-card--solo', solo);
+        if (solo) { var w = card.querySelector('.mobile-order-body-wrap'); if (w) w.classList.add('expanded'); }
+        _isoGroupHeadSync(card);
         var handle = card.querySelector('.iso-group-header .iso-group-drag');
         if (handle) handle.hidden = n <= 1;
     });
@@ -23388,6 +23443,7 @@ function _isoGroupDragEnd(e) {
 // oninput på tittel-feltet: tilpass høyde + lagre i riktig kontekst (kappe vs popup).
 function _isoGroupTitleInput(inp) {
     _isoGroupNameResize(inp);
+    _isoGroupHeadSync(inp.closest('.iso-group-card'));
     _isoAfterChange(inp);
 }
 window._isoGroupTitleInput = _isoGroupTitleInput;
@@ -23468,7 +23524,7 @@ window._isoAddSection = _isoAddSection;
 
 // «+ Legg til stk»: legg en bredde-rad (Bredde · Sider) til SEKSJONEN.
 function _isoCardAddStk(btn) {
-    var section = btn.closest('.iso-section');
+    var section = btn._isoSection || btn.closest('.iso-section');
     var c = section ? section.querySelector('.iso-section-bredder') : null;
     if (!c) return;
     var row = _createIsoBreddeRow({});
@@ -23569,6 +23625,7 @@ function _isoRemoveSection(btn) {
     // _updateIsoSectionRemoveStates).
     var other = section.previousElementSibling || section.nextElementSibling;
     var otherFoot = other ? other.querySelector('.iso-section-foot') : null;
+    // (Eldre plassering — i dag står knappene i gruppens knapperad; dette er bare en sikring.)
     section.querySelectorAll('.iso-add-section-btn, .iso-add-plate-btn').forEach(function(b) { if (otherFoot) otherFoot.appendChild(b); });
     _isoRemoveEl(section);
     if (container) _updateIsoSectionRemoveStates(container);
@@ -23652,7 +23709,8 @@ function _createIsoCardPlateRow(data) {
     row.innerHTML =
         '<div class="iso-card-row-main">' +
             '<div class="kappe-quad-row">' +
-                '<div class="mobile-field field-required"><label data-i18n="iso_plate_count">Antall plater</label>' +
+                // «Hele plater» står bare over FØRSTE rad (CSS) — samme som kapp-radenes ene overskrift.
+                '<div class="mobile-field field-required"><label data-i18n="iso_whole_plates">' + t('iso_whole_plates') + '</label>' +
                     '<input type="text" class="isc-plate-antall" inputmode="decimal" pattern="[0-9,.]*" value="' + escapeHtml(d.antall || '') + '" oninput="_isoAfterChange(this)"></div>' +
             '</div>' +
             '<button type="button" class="kappe-kapp-remove-btn" onclick="_isoCardRemovePlateRow(this)" title="Fjern rad">' + '&times;' + '</button>' +
@@ -24502,10 +24560,9 @@ function _updateIsoCardPlateLines() {
             if (!pVal) { out.textContent = ''; return; }
             if (!plate) { out.textContent = t('iso_plates_no_dims_short'); return; }   // hele plater krever platemål
             var pc = calcKappePlateCount({ specMode: 'plate', antall: pVal });
-            if (pc > 0) {
-                out.textContent = '≈ ' + fmt(pc) + ' plater';
-                total += pc; anyRow = true;
-            } else { out.textContent = ''; }
+            // Ingen «≈ N plater» under raden — det gjentok bare tallet i feltet (bruker 16-12-2026). Summen viser totalen.
+            out.textContent = '';
+            if (pc > 0) { total += pc; anyRow = true; }
         });
     });
     var sumEl = document.getElementById('iso-card-sum');
@@ -26016,7 +26073,9 @@ function renumberKappeLines() {
     if (_kappeGroupNameRequired) {
         cards.forEach(function(card) {
             var inp = card.querySelector('.iso-group-name');
-            if (inp) inp.placeholder += ' *';
+            // Påkrevd (Admin): stjerne i feltets overskrift.
+            var slot = card.querySelector('.iso-group-name-slot');
+            if (slot) slot.classList.add('field-required');
         });
     }
 }
@@ -26312,6 +26371,8 @@ function validateKappeRequiredFields() {
             var mEl = lineCards[lc].querySelector('.iso-group-name');
             if (!mEl || !(mEl.value || '').trim()) {
                 showNotificationModal(t('validation_required_field') + ' ' + t('kappe_group_name') + ' (' + (lc + 1) + ')');
+                var mWrap = lineCards[lc].querySelector('.mobile-order-body-wrap');
+                if (mWrap) mWrap.classList.add('expanded');   // feltet står inni kortet — åpne det først
                 if (mEl) mEl.focus();
                 return false;
             }
@@ -29455,7 +29516,7 @@ var _COLLAPSE_ALL_LISTS = [
       } },
     { container: 'service-entries', title: '.mobile-section-title[data-i18n="service_entries_title"]', card: '.service-entry-card' },
     { container: 'kappe-lines',     title: '.mobile-section-title[data-i18n="kappe_section_products"]', card: '.kappe-line-card' },
-    { container: 'iso-card-blocks', title: '.iso-card-section-head[data-i18n="kappe_section_products"]',    card: '.iso-card-block',
+    { container: 'iso-card-blocks', title: '#iso-card-groups-head',    card: '.iso-card-block',
       done: function() { if (typeof window.applyKeyboardLayout === 'function') window.applyKeyboardLayout(); } }
 ];
 
