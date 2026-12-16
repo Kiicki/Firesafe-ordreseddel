@@ -15077,6 +15077,18 @@ body.preview-active .bulk-action-bar { display: none !important; }
     flex: 1; min-width: 0; width: 100%; height: var(--control-h); margin: 0; padding: 0 2px; font-size: 14px; white-space: nowrap;
     border-radius: var(--control-radius); border-color: var(--control-border);
 }
+/* UKJENT PLATE (16-12-2026, ordreseddel/servicebil): uten platemål kan hele plater ikke regnes om til m² →
+   «+ Plate» skjules; kapp-radene gir m² av kassens mål. Klassen settes av _isoGroupUpdateProductBtn. */
+.iso-group-card--plate-unknown .iso-add-plate-btn { display: none; }
+/* PLATE-RADEN I VELGEREN (16-12-2026): «Ukjent» + platene som knapper, under dem den felles LEGG TIL-RADEN
+   (.add-row) — «Annen» er borte. Ny plate gløder kort (samme glød som variantvinduet); «bare denne linjen» grått under. */
+#product-dimension-picker-plate-section .kappe-plate-add { margin-top: 8px; }
+/* Knappene BRYTES over flere linjer (aldri kuttet/skjult til siden, CLAUDE.md 8c) — før én linje som rullet
+   sidelengs, da «Annen» kunne hoppe; nå er det ingen knapp som endrer bredde. Luft til gløden. */
+#product-dimension-picker-plate-section .kappe-plate-chips { flex-wrap: wrap !important; overflow: visible !important; padding: 3px; margin: 3px -3px 0; }
+.kappe-plate-add-hint { margin-top: 4px; font-size: 12.5px; color: var(--text-2, #8e8e93); }
+.kappe-plate-add-hint[hidden] { display: none; }
+.kappe-plate-chip.is-new { animation: variantNew 1.4s ease-out; }
 
 
 /* ════ TOMT VALG-FELT (06-12-2026) ════

@@ -1573,14 +1573,44 @@ function getKappeSvinnFactor() { return 1 + getKappeSvinnPct() / 100; }
 
 // Materialforbruk i m² for kappe-isolasjon: antall plater × plate-areal × svinn-påslag.
 // Gjelder begge moduser (kapp/bredde og hele plater) siden begge sender plateCount hit.
-// Plate-mål hentes fra produktets egen plate (material.plate), ellers standard 1200×1000.
+// Krever KJENT plate (material.plate) — ingen stille 1200×1000-reserve lenger (16-12-2026, «ingen skjulte
+// regler»): uten platemål gir den 0, og kalleren bruker calcIsoRowM2 (netto flate) i stedet.
 function calcKappeAreaM2(material, plateCount) {
     if (!plateCount || plateCount <= 0) return 0;
-    var pL = material && material.plate ? parseFloat(String(material.plate.length || '').replace(',', '.')) : 0;
-    var pW = material && material.plate ? parseFloat(String(material.plate.width || '').replace(',', '.')) : 0;
-    if (!pL || pL <= 0) pL = KAPPE_DEFAULT_PLATE.lengde;
-    if (!pW || pW <= 0) pW = KAPPE_DEFAULT_PLATE.bredde;
+    if (!isKappePlateKnown(material && material.plate)) return 0;
+    var pL = parseFloat(String(material.plate.length).replace(',', '.'));
+    var pW = parseFloat(String(material.plate.width).replace(',', '.'));
     return plateCount * (pL * pW) / 1000000 * getKappeSvinnFactor();
+}
+
+// ── UKJENT PLATE (ordreseddel + servicebil, 16-12-2026) ───────────────────────────────
+// Bruker: «jeg vet heller ikke målene på platen … men skriver jeg målene på kassen vi har laget så kan vi det».
+// Platen er KJENT når både lengde og bredde er tall > 0. Ellers er den ukjent («Ukjent» i plate-valget):
+//   • kapp-rader (Bredde × Sider × LM × Antall) → NETTO flate i m² + svinn (Admin › Avrunding og svinn),
+//     uten kappesvinn — det finnes ingen plate å kappe av;
+//   • hele plater kan ikke regnes ut → «+ Plate» skjules i gruppen (iso-kortet).
+// Kappeskjemaet (produksjon) krever alltid platemål og tilbyr ikke «Ukjent».
+function isKappePlateKnown(plate) {
+    if (!plate) return false;
+    var L = parseFloat(String(plate.length == null ? '' : plate.length).replace(',', '.'));
+    var W = parseFloat(String(plate.width == null ? '' : plate.width).replace(',', '.'));
+    return L > 0 && W > 0;
+}
+// Netto flate (m², uten svinn) for en kapp-rad: bredde (mm) × totale løpemeter (antall = LM × Sider × Antall).
+function calcKappeNetM2(material) {
+    if (!material || material.specMode !== 'bredde') return 0;
+    var b = parseFloat(String(material.bredde || '').replace(/mm$/i, '').replace(',', '.'));
+    var lm = parseFloat(String(material.antall || '').replace(',', '.'));
+    if (!(b > 0) || !(lm > 0)) return 0;
+    return b / 1000 * lm;
+}
+// m² for ÉN material-rad slik ordrekortet, servicebil og eksporten viser den (inkl. svinn). 0 = kan ikke
+// regnes ut (vis antall + enhet). Kjent plate → plater × plate-areal; ukjent → netto flate.
+function calcIsoRowM2(material) {
+    if (!material) return 0;
+    if (!isKappePlateKnown(material.plate)) return calcKappeNetM2(material) * getKappeSvinnFactor();
+    var pc = calcKappePlateCount(material);
+    return pc > 0 ? calcKappeAreaM2(material, pc) : 0;
 }
 
 // Formaterer m²-verdi: én desimal, norsk komma. "16,2".
@@ -4070,11 +4100,10 @@ function createMaterialSummaryRow(m, groupBaseName) {
     const detailParts = [];
     if (m.source === 'kappe-products') {
         // Kappe-isolasjon i ordreseddel-faktura: vis materialforbruk i m² (= lik eksporten).
-        // m² = antall plater × plate-areal; plate-antallet beholdes på kappeskjemaet der montøren kapper.
+        // m² = antall plater × plate-areal (kjent plate) eller netto flate (ukjent plate) — calcIsoRowM2.
         // Pre-aggregert rad (samme produkt+tykkelse slått sammen): bruk summen.
-        var kappePlateCount = (m.__plateSum != null) ? m.__plateSum : calcKappePlateCount(m);
-        if (kappePlateCount > 0) {
-            var kappeM2 = (typeof calcKappeAreaM2 === 'function') ? calcKappeAreaM2(m, kappePlateCount) : 0;
+        var kappeM2 = (m.__m2Sum != null) ? m.__m2Sum : calcIsoRowM2(m);
+        if (kappeM2 > 0) {
             detailParts.push(((typeof formatKappeArea === 'function') ? formatKappeArea(kappeM2) : String(kappeM2)) + ' m²');
         } else if (m.antall) {
             // Fallback hvis bredde/plate-info mangler: fall tilbake til antall + enhet
@@ -4142,12 +4171,13 @@ function renderMaterialSummary(matContainer, materials) {
                 group.items.forEach(function(gm) {
                     if (gm.source !== 'kappe-products') { nonIso.push(gm); return; }
                     var key = (gm.name || '').toLowerCase() + '|' + (gm.enhet || '').toLowerCase();
-                    var pc = (typeof calcKappePlateCount === 'function') ? calcKappePlateCount(gm) : 0;
+                    // m² summeres pr. rad (kjent plate = plater × plate-areal, ukjent = netto flate) — da
+                    // kan rader med ulik/ukjent plate i samme produkt+tykkelse slås sammen riktig.
+                    var rm2 = calcIsoRowM2(gm);
                     if (isoMap[key]) {
-                        isoMap[key].__plateSum += pc;
+                        isoMap[key].__m2Sum += rm2;
                     } else {
-                        // plate bæres med så m²-beregningen får riktig plate-areal (samme produkt+tykkelse → samme plate).
-                        isoMap[key] = { name: gm.name, enhet: gm.enhet, source: gm.source, plate: gm.plate, __plateSum: pc };
+                        isoMap[key] = { name: gm.name, enhet: gm.enhet, source: gm.source, plate: gm.plate, __m2Sum: rm2 };
                         isoAgg.push(isoMap[key]);
                     }
                 });
@@ -5231,11 +5261,10 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                             _pillHtml = '<span class="picker-mat-unit-pill">' + escapeHtml(t('kappe_unit_' + _curUnit)) + '</span>';
                         } else {
                             // Isolasjon (eneste unntak): navn + kapp-bredde/plate-merke; m² KUN VISNING
-                            // (= antall plater × plate-areal, inkl. svinn) — redigeres i popupen.
+                            // (calcIsoRowM2, inkl. svinn) — redigeres i popupen.
                             _lbl = formatKappeIsolationName(e.name, e.enhet);
                             _pill = (e.specMode === 'plate') ? 'plate' : (e.bredde ? (String(e.bredde).replace(/mm$/i, '') + 'mm') : '');
-                            var _pc = (typeof calcKappePlateCount === 'function') ? calcKappePlateCount(e) : 0;
-                            var _m2 = (_pc > 0 && typeof calcKappeAreaM2 === 'function') ? calcKappeAreaM2(e, _pc) : 0;
+                            var _m2 = calcIsoRowM2(e);
                             _val = _m2 > 0 ? ((typeof formatKappeArea === 'function' ? formatKappeArea(_m2) : _m2) + ' m²') : '';
                             _pillHtml = _pill ? '<span class="picker-mat-unit-pill">' + escapeHtml(_pill) + '</span>' : '';
                         }
@@ -9901,11 +9930,10 @@ function buildDesktopWorkLines() {
                 // «(N stk)»-suffikset borte: stykktallet står i antall-kolonnen.
                 // «(N lag)» ligger allerede i capName og beholdes.
                 if (m.source === 'kappe-products') {
-                    // Kappe-isolasjon på ordreseddel: vis materialforbruk i m² (antall plater × plate-areal).
-                    // Plater beholdes på kappeskjemaet der det er montørens praktiske enhet.
-                    var plateCount = (typeof calcKappePlateCount === 'function') ? calcKappePlateCount(m) : 0;
-                    if (plateCount > 0) {
-                        var areaM2 = (typeof calcKappeAreaM2 === 'function') ? calcKappeAreaM2(m, plateCount) : 0;
+                    // Kappe-isolasjon på ordreseddel: vis materialforbruk i m² (calcIsoRowM2: plater × plate-areal,
+                    // eller netto flate når platen er ukjent). Plater beholdes på kappeskjemaet.
+                    var areaM2 = calcIsoRowM2(m);
+                    if (areaM2 > 0) {
                         var areaLabel = (typeof formatKappeArea === 'function') ? formatKappeArea(areaM2) : String(areaM2);
                         addRow(capName, areaLabel, 'm²', { alignRight: true });
                     } else if (m.antall) {
@@ -9932,7 +9960,7 @@ function buildDesktopWorkLines() {
                 var festG = exportGroups[festIdx];
                 var mergedGroup = {
                     baseName: isoG.baseName,
-                    displayName: 'Isolering',
+                    displayName: t('picker_section_kappe'),   // «Plater og festemidler» (16-12-2026; før «Isolering»)
                     items: isoG.items.concat(festG.items),
                     isSpecGroup: false,
                     isIsolationGroup: true,
@@ -9965,8 +9993,6 @@ function buildDesktopWorkLines() {
                     // har tre konsumenter (denne, computeWorkRows og ordrekortet) og
                     // ville ellers drevet fra hverandre.
                     var groupMeter = specGroupMeterTotal(group.items);
-                    var groupTotalPlater = 0;
-                    var groupHasPlater = false;
                     // For Isolering: pre-aggreger isolasjons-rader med samme produkt+tykkelse,
                     // summer plate-antall. Festemiddel-items beholdes som separate rader.
                     var renderItems = group.items;
@@ -9982,12 +10008,11 @@ function buildDesktopWorkLines() {
                                 return;
                             }
                             var key = (gm.name || '').toLowerCase() + '|' + (gm.enhet || '').toLowerCase();
-                            var gmPC = (typeof calcKappePlateCount === 'function') ? calcKappePlateCount(gm) : 0;
+                            var gmM2 = calcIsoRowM2(gm);   // m² pr. rad (kjent plate eller netto flate)
                             if (isoMap[key]) {
-                                isoMap[key].__plateSum += gmPC;
+                                isoMap[key].__m2Sum += gmM2;
                             } else {
-                                // plate bæres med så m²-beregningen får riktig plate-areal (samme produkt+tykkelse → samme plate).
-                                isoMap[key] = { name: gm.name, enhet: gm.enhet, source: gm.source, plate: gm.plate, __plateSum: gmPC };
+                                isoMap[key] = { name: gm.name, enhet: gm.enhet, source: gm.source, plate: gm.plate, __m2Sum: gmM2 };
                                 isoAgg.push(isoMap[key]);
                             }
                         });
@@ -10004,24 +10029,13 @@ function buildDesktopWorkLines() {
                         }
                         subName = subName.charAt(0).toUpperCase() + subName.slice(1);
                         subName = formatKabelhylseSpec(subName.replace(/ø(?=\d)/g, 'Ø')).replace(/^(.+?)r(\d+)$/, '$1 ($2 lag)').replace(/^(.+?) (\d+) lag$/, '$1 ($2 lag)');
-                        if (gm.__plateSum != null) {
-                            // Pre-aggregert isolasjon-rad: vis materialforbruk i m² (summert plater × plate-areal).
-                            var aggM2 = (typeof calcKappeAreaM2 === 'function') ? calcKappeAreaM2(gm, gm.__plateSum) : 0;
-                            var aggLabel = (typeof formatKappeArea === 'function') ? formatKappeArea(aggM2) : String(aggM2);
+                        if (gm.__m2Sum != null) {
+                            // Pre-aggregert isolasjon-rad: vis materialforbruk i m² (summen av radene).
+                            var aggLabel = (typeof formatKappeArea === 'function') ? formatKappeArea(gm.__m2Sum) : String(gm.__m2Sum);
                             addRow('    ' + subName, aggLabel, 'm²', { alignRight: true });
-                            groupTotalPlater += gm.__plateSum;
-                            groupHasPlater = true;
                             return;
                         }
                         addExportMatRow(gm, '    ' + subName);
-                        // Kun plate-akkumulering her; meter kommer fra specGroupMeterTotal.
-                        if (gm.source === 'kappe-products') {
-                            var gmPlateCount = (typeof calcKappePlateCount === 'function') ? calcKappePlateCount(gm) : 0;
-                            if (gmPlateCount > 0) {
-                                groupTotalPlater += gmPlateCount;
-                                groupHasPlater = true;
-                            }
-                        }
                     });
                     // Totalt-rad: kun for spec-grupper (FSC/FSW/Kabelhylse) der alle rader representerer
                     // samme produkt med ulike spec/runder — der gir summen mening.
@@ -10145,9 +10159,8 @@ function computeWorkRows(orders, minRows, weeks) {
                 // Dimensjonsrader viser STK — se kommentar i buildDesktopWorkLines.
                 // Meter-omregningen brukes kun til gruppe-totalen.
                 if (m.source === 'kappe-products') {
-                    var plateCount = (typeof calcKappePlateCount === 'function') ? calcKappePlateCount(m) : 0;
-                    if (plateCount > 0) {
-                        var areaM2 = (typeof calcKappeAreaM2 === 'function') ? calcKappeAreaM2(m, plateCount) : 0;
+                    var areaM2 = calcIsoRowM2(m);
+                    if (areaM2 > 0) {
                         var areaLabel = (typeof formatKappeArea === 'function') ? formatKappeArea(areaM2) : String(areaM2);
                         addRow(capName, areaLabel, 'm²', { alignRight: true });
                     } else if (m.antall) {
@@ -10167,7 +10180,7 @@ function computeWorkRows(orders, minRows, weeks) {
                 var festIdx = exportGroups.findIndex(function(g) { return g.isStiftGroup; });
                 if (isoIdx === -1 || festIdx === -1) return;
                 var isoG = exportGroups[isoIdx], festG = exportGroups[festIdx];
-                var mergedGroup = { baseName: isoG.baseName, displayName: 'Isolering', items: isoG.items.concat(festG.items), isSpecGroup: false, isIsolationGroup: true, isStiftGroup: true };
+                var mergedGroup = { baseName: isoG.baseName, displayName: t('picker_section_kappe'), items: isoG.items.concat(festG.items), isSpecGroup: false, isIsolationGroup: true, isStiftGroup: true };
                 if (festIdx > isoIdx) { exportGroups.splice(festIdx, 1); exportGroups[isoIdx] = mergedGroup; }
                 else { exportGroups.splice(isoIdx, 1); exportGroups[festIdx] = mergedGroup; }
             })();
@@ -10186,9 +10199,9 @@ function computeWorkRows(orders, minRows, weeks) {
                         group.items.forEach(function(gm) {
                             if (gm.source !== 'kappe-products') { nonIsoItems.push(gm); return; }
                             var key = (gm.name || '').toLowerCase() + '|' + (gm.enhet || '').toLowerCase();
-                            var gmPC = (typeof calcKappePlateCount === 'function') ? calcKappePlateCount(gm) : 0;
-                            if (isoMap[key]) { isoMap[key].__plateSum += gmPC; }
-                            else { isoMap[key] = { name: gm.name, enhet: gm.enhet, source: gm.source, plate: gm.plate, __plateSum: gmPC }; isoAgg.push(isoMap[key]); }
+                            var gmM2 = calcIsoRowM2(gm);   // m² pr. rad (kjent plate eller netto flate)
+                            if (isoMap[key]) { isoMap[key].__m2Sum += gmM2; }
+                            else { isoMap[key] = { name: gm.name, enhet: gm.enhet, source: gm.source, plate: gm.plate, __m2Sum: gmM2 }; isoAgg.push(isoMap[key]); }
                         });
                         renderItems = isoAgg.concat(nonIsoItems);
                     }
@@ -10198,9 +10211,8 @@ function computeWorkRows(orders, minRows, weeks) {
                         else subName = getGroupedDisplayName(gm, group.baseName);
                         subName = subName.charAt(0).toUpperCase() + subName.slice(1);
                         subName = formatKabelhylseSpec(subName.replace(/ø(?=\d)/g, 'Ø')).replace(/^(.+?)r(\d+)$/, '$1 ($2 lag)').replace(/^(.+?) (\d+) lag$/, '$1 ($2 lag)');
-                        if (gm.__plateSum != null) {
-                            var aggM2 = (typeof calcKappeAreaM2 === 'function') ? calcKappeAreaM2(gm, gm.__plateSum) : 0;
-                            var aggLabel = (typeof formatKappeArea === 'function') ? formatKappeArea(aggM2) : String(aggM2);
+                        if (gm.__m2Sum != null) {
+                            var aggLabel = (typeof formatKappeArea === 'function') ? formatKappeArea(gm.__m2Sum) : String(gm.__m2Sum);
                             addRow('    ' + subName, aggLabel, 'm²', { alignRight: true });
                             return;
                         }

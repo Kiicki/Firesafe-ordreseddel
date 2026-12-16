@@ -12617,10 +12617,9 @@ function buildServiceExportTable(cols) {
                 var lineText = escapeHtml(productLabel);
                 // Plate-antall som primær metrikk (begge moduser). Fall tilbake til
                 // antall+enhet hvis kalkuleringen mangler nødvendig data.
-                var pc = (typeof calcKappePlateCount === 'function') ? calcKappePlateCount(m) : 0;
-                if (pc > 0) {
-                    // m² (= lik ordreseddelen): antall plater × plate-areal. Plater beholdes kun på kappeskjemaet.
-                    var svcM2 = (typeof calcKappeAreaM2 === 'function') ? calcKappeAreaM2(m, pc) : 0;
+                // m² (= lik ordreseddelen, calcIsoRowM2): plater × plate-areal, eller netto flate når platen er ukjent.
+                var svcM2 = (typeof calcIsoRowM2 === 'function') ? calcIsoRowM2(m) : 0;
+                if (svcM2 > 0) {
                     lineText += ' ' + ((typeof formatKappeArea === 'function') ? formatKappeArea(svcM2) : String(svcM2)) + ' m²';
                 } else if (m.antall) {
                     var unit = getMaterialRowUnit(m);
@@ -20989,11 +20988,18 @@ function _kappeSavePlateForProduct(name) {
     var w = document.getElementById('kappe-picker-plate-width');
     if (l && w) _kappePickerPlateByProduct[name] = { length: l.value, width: w.value };
 }
+// Platen et produkt starter med i velgeren: produktets standard (første plate), ellers UKJENT — aldri en plate
+// appen har funnet på (før: registerets første / 1200×1000 i det stille). Gjelder ordreseddel, servicebil og
+// kappeskjema (16-12-2026).
+function _kappePickerDefaultPlate(name) {
+    var own = (typeof getKappePlatesForProduct === 'function') ? getKappePlatesForProduct(name) : [];
+    return own.length ? { length: String(own[0].length), width: String(own[0].width) } : { length: '', width: '' };
+}
 function _kappeLoadPlateForProduct(name) {
     var l = document.getElementById('kappe-picker-plate-length');
     var w = document.getElementById('kappe-picker-plate-width');
     if (!l || !w) return;
-    var p = _kappePickerPlateByProduct[name] || (typeof getKappePlateForProduct === 'function' ? getKappePlateForProduct(name) : null);
+    var p = _kappePickerPlateByProduct[name] || _kappePickerDefaultPlate(name);
     if (p) { l.value = p.length; w.value = p.width; }
     _kappePlateOther = false;   // knappen som matcher verdien blir valgt; ukjent verdi → «Annen»
     _kappeRenderPlateChips();
@@ -21029,28 +21035,116 @@ function _kappeRememberPlate(name, plate) {
     _matRefreshOptions();
     _matSubmit(mine);   // oppdaterer forslaget (samme id) så admin ser platene
 }
-// Plate: produktets registrerte plater som knapper + «Annen» (bruker 15-11-2026). Standard
-// (første) er valgt fra start. Feltene (lengde × bredde) vises bare ved «Annen», eller når
-// verdien ikke er en av produktets plater — da gjelder den bare denne linjen (lagres ikke).
+// ── PLATE-RADEN I VELGEREN (16-12-2026) ───────────────────────────────────────────────────────────────
+// Knapper: «Ukjent» + produktets plater (standard først) + plater lagt til i denne åpningen som gjelder bare
+// linjen. Under: den felles LEGG TIL-RADEN (felt + «Legg til», alltid synlig). «Legg til» velger den nye platen,
+// gir den en kort oransje glød og lar vinduet stå (flere kan legges til; Velg bekrefter hele valget).
+// Erstattet «Annen» (felt fylt med valgt plate, ingen knapp, tatt i bruk først ved Velg som lukket vinduet).
+// Knappen sier hva som skjer (som dimensjoner, _kappeDimSaveTarget): «Legg til» = lagres på produktet etter
+// _kappeRememberPlate-regelen; «Bruk» + «bare denne linjen» = montør på et felles produkt.
+// Valgt plate = de skjulte feltene kappe-picker-plate-length/-width; tomme = «Ukjent».
+// Den eldre spec-plateraden (showBredde-modus) har fortsatt knapper + «Annen».
 var _kappePlateOther = false;
-function _kappeRenderPlateChips() {
-    var plates = (typeof getKappePlatesForProduct === 'function' && _kappePickerSelectedBrand) ? getKappePlatesForProduct(_kappePickerSelectedBrand) : [];
-    [['kappe-picker-plate-chips', 'kappe-picker-plate-length', 'kappe-picker-plate-width', 'ppl-plate-row'],
-     ['kappe-picker-spec-plate-chips', 'kappe-picker-spec-plate-length', 'kappe-picker-spec-plate-width', 'kappe-picker-spec-plate-row']].forEach(function (x) {
-        var host = document.getElementById(x[0]), l = document.getElementById(x[1]), w = document.getElementById(x[2]), row = document.getElementById(x[3]);
-        if (!host || !l || !w) return;
-        var hit = -1;
-        plates.forEach(function (p, i) { if (String(l.value) === String(p.length) && String(w.value) === String(p.width)) hit = i; });
-        var other = !plates.length || _kappePlateOther || hit === -1;
-        host.hidden = !plates.length;
-        host.innerHTML = plates.map(function (p, i) {
-            return '<button type="button" class="kappe-plate-chip' + (!other && i === hit ? ' active' : '') + '" onclick="_kappePickPlateChip(\'' + x[1] + '\',\'' + x[2] + '\',' + p.length + ',' + p.width + ')">' +
-                escapeHtml(p.length + '×' + p.width) + '</button>';   // uten mellomrom: alle knappene får plass på én linje
-        }).join('') + (plates.length ? '<button type="button" class="kappe-plate-chip' + (other ? ' active' : '') + '" onclick="_kappePickPlateOther(\'' + x[1] + '\')">' + escapeHtml(t('kappe_plate_other')) + '</button>' : '');
-        if (row) row.classList.toggle('kappe-plate-row-hidden', !other);
-        if (!l._chipBound) { l._chipBound = w._chipBound = true; [l, w].forEach(function (el) { el.addEventListener('input', function () { _kappePlateOther = true; _kappeRenderPlateChips(); }); }); }
-    });
+var _kappePickerPlateExtra = {};   // produkt → plater lagt til «bare denne linjen» mens vinduet er åpent
+var _kappePlateGlow = null;         // 'LxW'-nøkler som skal gløde én gang (nettopp lagt til / fantes allerede)
+function _kappePlateKey(p) { return parseFloat(String(p.length).replace(',', '.')) + 'x' + parseFloat(String(p.width).replace(',', '.')); }
+function _kappePlateSaveTarget(name) {
+    var prod = getKappeCatalogProduct(name);
+    if (!prod || prod.type === 'festemiddel') return 'line';
+    var shared = (_kappeSharedCatalogRaw() || {}).products || [];
+    var inShared = shared.some(function (x) { return String(x.name).toLowerCase() === String(name).toLowerCase(); });
+    if (isAdmin && (inShared || !_kappeSharedCatalogRaw())) return 'product';
+    if (inShared) return 'line';
+    var mine = _matMine().filter(function (m) { return _matLc(m.name) === _matLc(name) && m.type === 'isolasjon' && m.forslag !== 'approved' && m.forslag !== 'merged'; })[0];
+    return mine ? 'product' : 'line';
 }
+function _kappeRenderPlateChips() {
+    var brand = _kappePickerSelectedBrand;
+    var plates = (typeof getKappePlatesForProduct === 'function' && brand) ? getKappePlatesForProduct(brand) : [];
+    // Øverste plate-rad: Ukjent + produktets plater + linjens egne + valgt verdi om den ikke er blant dem.
+    var host = document.getElementById('kappe-picker-plate-chips');
+    var l = document.getElementById('kappe-picker-plate-length'), w = document.getElementById('kappe-picker-plate-width');
+    if (host && l && w) {
+        var list = [], seen = {};
+        function addP(p) { var k = _kappePlateKey(p); if (seen[k] || !isKappePlateKnown(p)) return; seen[k] = 1; list.push({ length: String(p.length), width: String(p.width), k: k }); }
+        plates.forEach(addP);
+        (_kappePickerPlateExtra[brand] || []).forEach(addP);
+        var cur = { length: l.value, width: w.value };
+        var curKnown = isKappePlateKnown(cur);
+        if (curKnown) addP(cur);
+        var curKey = curKnown ? _kappePlateKey(cur) : '';
+        var glow = _kappePlateGlow || [];
+        _kappePlateGlow = null;
+        host.innerHTML = '<button type="button" class="kappe-plate-chip' + (!curKnown ? ' active' : '') + '" onclick="_kappePickPlateUnknown()">' + escapeHtml(t('kappe_plate_unknown')) + '</button>' +
+            list.map(function (p) {
+                return '<button type="button" class="kappe-plate-chip' + (p.k === curKey ? ' active' : '') + (glow.indexOf(p.k) !== -1 ? ' is-new' : '') +
+                    '" onclick="_kappePickPlateChip(\'kappe-picker-plate-length\',\'kappe-picker-plate-width\',' + p.length + ',' + p.width + ')">' +
+                    escapeHtml(p.length + '×' + p.width) + '</button>';   // uten mellomrom: flere får plass på én linje
+            }).join('');
+        _kappePlateAddSync();
+    }
+    // Eldre spec-plate-rad (showBredde): knapper + «Annen» som før.
+    var sh = document.getElementById('kappe-picker-spec-plate-chips'), sl = document.getElementById('kappe-picker-spec-plate-length'),
+        sw = document.getElementById('kappe-picker-spec-plate-width'), srow = document.getElementById('kappe-picker-spec-plate-row');
+    if (sh && sl && sw) {
+        var hit = -1;
+        plates.forEach(function (p, i) { if (String(sl.value) === String(p.length) && String(sw.value) === String(p.width)) hit = i; });
+        var other = !plates.length || _kappePlateOther || hit === -1;
+        sh.hidden = !plates.length;
+        sh.innerHTML = plates.map(function (p, i) {
+            return '<button type="button" class="kappe-plate-chip' + (!other && i === hit ? ' active' : '') + '" onclick="_kappePickPlateChip(\'kappe-picker-spec-plate-length\',\'kappe-picker-spec-plate-width\',' + p.length + ',' + p.width + ')">' +
+                escapeHtml(p.length + '×' + p.width) + '</button>';
+        }).join('') + (plates.length ? '<button type="button" class="kappe-plate-chip' + (other ? ' active' : '') + '" onclick="_kappePickPlateOther(\'kappe-picker-spec-plate-length\')">' + escapeHtml(t('kappe_plate_other')) + '</button>' : '');
+        if (srow) srow.classList.toggle('kappe-plate-row-hidden', !other);
+        if (!sl._chipBound) { sl._chipBound = sw._chipBound = true; [sl, sw].forEach(function (el) { el.addEventListener('input', function () { _kappePlateOther = true; _kappeRenderPlateChips(); }); }); }
+    }
+}
+// Tekst → plater: «1000x600», «1000×600», flere på en gang («1200x1000 1000x600»), eller to tall «1000 600».
+function _kappePlateParse(text) {
+    var out = (typeof _splitKappePlates === 'function') ? _splitKappePlates(text) : [];
+    if (!out.length) {
+        var nums = String(text || '').trim().split(/[\s,;]+/).map(function (x) { return parseFloat(x.replace(',', '.')); });
+        if (nums.length === 2 && nums[0] > 0 && nums[1] > 0) out.push({ length: nums[0], width: nums[1] });
+    }
+    return out;
+}
+// Knappen sier hva som skjer: «Legg til» (lagres på produktet) eller «Bruk» + «bare denne linjen».
+function _kappePlateAddSync() {
+    var btn = document.getElementById('kappe-picker-plate-add-btn'), hint = document.getElementById('ppl-plate-add-hint');
+    if (!btn) return;
+    var line = !!_kappePickerSelectedBrand && _kappePlateSaveTarget(_kappePickerSelectedBrand) === 'line';
+    btn.textContent = line ? t('kappe_plate_use') : t('btn_add');
+    if (hint) { hint.textContent = t('kappe_q_line_only'); hint.hidden = !line; }
+}
+window._kappePlateAddSync = _kappePlateAddSync;
+function _kappePlateAdd() {
+    var inp = document.getElementById('kappe-picker-plate-new');
+    var brand = _kappePickerSelectedBrand;
+    if (!inp || !brand) return;
+    var txt = String(inp.value || '').trim();
+    if (!txt) { inp.focus({ preventScroll: true }); return; }
+    var add = _kappePlateParse(txt);
+    if (!add.length) { showNotificationModal(t('kappe_plate_new_invalid')); return; }
+    var toProduct = _kappePlateSaveTarget(brand) === 'product';
+    var extra = _kappePickerPlateExtra[brand] = _kappePickerPlateExtra[brand] || [];
+    add.forEach(function (q) {
+        var p = { length: String(q.length), width: String(q.width) };
+        var have = getKappePlatesForProduct(brand).concat(extra).some(function (x) { return _kappePlateKey(x) === _kappePlateKey(p); });
+        if (have) return;
+        if (toProduct) _kappeRememberPlate(brand, p);
+        // Lagret på produktet → vises fra produktets liste; ellers (eller om lagringen ikke tok) bare denne linjen.
+        if (!getKappePlatesForProduct(brand).some(function (x) { return _kappePlateKey(x) === _kappePlateKey(p); })) extra.push(p);
+    });
+    var last = add[add.length - 1];
+    var l = document.getElementById('kappe-picker-plate-length'), w = document.getElementById('kappe-picker-plate-width');
+    if (l && w) { l.value = String(last.length); w.value = String(last.width); }
+    _kappePlateOther = false;
+    _kappePlateGlow = add.map(_kappePlateKey);
+    inp.value = '';
+    _kappeRenderPlateChips();
+    inp.focus({ preventScroll: true });   // markøren blir i feltet (Enter legger til neste)
+}
+window._kappePlateAdd = _kappePlateAdd;
 function _kappePickPlateChip(lId, wId, L, W) {
     var l = document.getElementById(lId), w = document.getElementById(wId);
     if (!l || !w) return;
@@ -21058,6 +21152,13 @@ function _kappePickPlateChip(lId, wId, L, W) {
     l.value = L; w.value = W;
     _kappeRenderPlateChips();
 }
+// «Ukjent» plate: feltene tømmes → m² regnes av kassens mål (netto flate), hele plater kan ikke føres.
+function _kappePickPlateUnknown() {
+    ['kappe-picker-plate-length', 'kappe-picker-plate-width'].forEach(function (id) { var el = document.getElementById(id); if (el) el.value = ''; });
+    _kappePlateOther = false;
+    _kappeRenderPlateChips();
+}
+window._kappePickPlateUnknown = _kappePickPlateUnknown;
 function _kappePickPlateOther(lId) {
     _kappePlateOther = true;
     _kappeRenderPlateChips();
@@ -21141,6 +21242,8 @@ function openProductDimensionPicker(options) {
         ? options.getDimensionsForProduct
         : null;
     _productDimensionPickerShowPlate = !!options.showPlate;
+    _kappePickerPlateExtra = {};
+    var _pn = document.getElementById('kappe-picker-plate-new'); if (_pn) _pn.value = '';
     _productDimensionPickerShowBredde = !!options.showBredde;
     _productDimensionPickerRequireDimension = !!options.requireDimension;
     _productDimensionPickerMultiDim = !!options.multiDimension;
@@ -21178,10 +21281,11 @@ function openProductDimensionPicker(options) {
 
     var plateLenInput = document.getElementById('kappe-picker-plate-length');
     var plateWidInput = document.getElementById('kappe-picker-plate-width');
+    // plateExplicit (kappeskjema-linje med produkt): linjens plate, også tom = «Ukjent». Ellers settes produktets
+    // standard (eller Ukjent) når produktet er kjent, lenger ned.
     if (_productDimensionPickerShowPlate && plateLenInput && plateWidInput) {
-        var def = _getDefaultPlate();
-        plateLenInput.value = (options.plate && options.plate.length) || def.lengde;
-        plateWidInput.value = (options.plate && options.plate.width) || def.bredde;
+        plateLenInput.value = (options.plateExplicit && options.plate) ? String(options.plate.length || '') : '';
+        plateWidInput.value = (options.plateExplicit && options.plate) ? String(options.plate.width || '') : '';
     }
 
     // Spec-toggle: isolasjon → 'bredde'/'plate', festemiddel → 'stk'/'eske'.
@@ -21255,6 +21359,9 @@ function openProductDimensionPicker(options) {
     // _selectKappePickerBrand-tailen, så vi laster den eksplisitt her.
     if (_productDimensionPickerShowPlate && _productDimensionPickerMultiDim) {
         _kappeLoadPlateForProduct(_kappePickerSelectedBrand);
+    } else if (_productDimensionPickerShowPlate && !options.plateExplicit && plateLenInput && plateWidInput) {
+        var _dp = _kappePickerDefaultPlate(_kappePickerSelectedBrand);
+        plateLenInput.value = _dp.length; plateWidInput.value = _dp.width;
     }
 
     _kappeRenderPlateChips();
@@ -21293,12 +21400,13 @@ function _updateKappePickerBreddeVisibility() {
         } else {
             plateSection.style.display = '';
             var pLabel = document.getElementById('ppl-plate-label');
-            var pRow = document.getElementById('ppl-plate-row');
             var pPlaceholder = document.getElementById('ppl-plate-placeholder');
-            // visibility (ikke display) → label+row beholder layout-plass, så
+            // visibility (ikke display) → label+knapper+legg til-raden beholder layout-plass, så
             // seksjonshøyden er identisk for isolasjon og festemiddel.
             if (pLabel) pLabel.style.visibility = isFastener ? 'hidden' : '';
-            if (pRow) pRow.style.visibility = isFastener ? 'hidden' : '';
+            ['kappe-picker-plate-chips', 'ppl-plate-add', 'ppl-plate-add-hint'].forEach(function (id) {
+                var el = document.getElementById(id); if (el) el.style.visibility = isFastener ? 'hidden' : '';
+            });
             if (pPlaceholder) pPlaceholder.style.display = isFastener ? 'flex' : 'none';
         }
     }
@@ -21403,6 +21511,7 @@ function openKappeProductPicker(btn) {
         initialBrand: parsed.brand,
         initialDim: parsed.dim,
         plate: plate,
+        plateExplicit: !!currentValue,   // linje med produkt: dens plate (tom = Ukjent); ny linje: produktets standard
         // "Fjern produkt" kun når noe er valgt (nullstiller linjen så et
         // festemiddel-bare-skjema er mulig).
         onClear: currentValue ? function() { _clearKappeLineProduct(btn); } : null,
@@ -21481,8 +21590,9 @@ function _renderKappePickerTabs(products) {
             : ((!_productDimensionPickerMultiDim && isCur && !isActive && _kappePickerSelectedDim) ? _formatDimMm(_kappePickerSelectedDim) : '');
         // Isolasjon: platen hører med til valget («22mm · 1200×1000»).
         if (sub && _productDimensionPickerShowPlate) {
-            var _pp = _kappePickerPlateByProduct[p.name] || (typeof getKappePlateForProduct === 'function' ? getKappePlateForProduct(p.name) : null);
+            var _pp = _kappePickerPlateByProduct[p.name] || _kappePickerDefaultPlate(p.name);
             if (_pp && _pp.length && _pp.width) sub += ' · ' + _pp.length + '×' + _pp.width;
+            else sub += ' · ' + t('kappe_plate_unknown_lc');
         }
         // VALGT ≠ ÅPEN (04-12-2026, bruker: «Nå viser conlit og fireprotect rød header … litt forvirrende»):
         // VALGT = rund oransje hake til høyre (som i valglistene, _pickRowHtml) + lys oransje rad; ÅPEN = grå
@@ -21525,7 +21635,11 @@ function _renderKappePickerTabs(products) {
     var after = shown.slice(ai + 1).map(renderRow).join('');
     if (q && !exact) after += mixed ? addRow('isolasjon') + addRow('festemiddel') : addRow(festemiddel.length ? 'festemiddel' : 'isolasjon');
     _kappePickerSetRows(brandsEl, before, after, ai !== -1);
-    // Åpent produkt som IKKE er valgt: ingenting oransje i blokken (standardplaten vises grå til du velger).
+    _kappePickerChosenSync();
+}
+// Åpent produkt som IKKE er valgt: ingenting oransje i blokken (standardplaten vises grå til du velger).
+// Kalles også når en tykkelse velges (før bare ved produktlista → i kappeskjemaet ble platen stående grå).
+function _kappePickerChosenSync() {
     var _actChosen = _productDimensionPickerMultiDim
         ? _kappePickerSelectedPairs.some(function (pr) { return pr.name === _kappePickerSelectedBrand; })
         : !!_kappePickerSelectedDim;
@@ -21729,7 +21843,7 @@ function _selectKappePickerBrand(brand) {
         var topLenEl = document.getElementById('kappe-picker-plate-length');
         var topWidEl = document.getElementById('kappe-picker-plate-width');
         if (topLenEl && topWidEl) {
-            var assignedTop = getKappePlateForProduct(brand);
+            var assignedTop = _kappePickerDefaultPlate(brand);   // standard, ellers Ukjent
             topLenEl.value = assignedTop.length;
             topWidEl.value = assignedTop.width;
         }
@@ -21799,6 +21913,7 @@ function _renderKappePickerDimensions(products) {
     products = products || _productDimensionPickerProducts;
     var listEl = document.getElementById('kappe-product-picker-list');
     if (!listEl) return;
+    _kappePickerChosenSync();
 
     if (!products.length) {
         listEl.innerHTML = '<div class="kappe-product-picker-empty">' + t('kappe_settings_no_products') + '</div>';
@@ -22018,7 +22133,7 @@ function confirmKappeProductPicker() {
                 source: mProduct && mProduct.source ? mProduct.source : '',
                 unit: pair.unit === 'eske' ? 'eske' : 'stk',
                 antall: pair.antall != null ? String(pair.antall) : '',
-                plate: plateMap[pair.name] || (typeof getKappePlateForProduct === 'function' ? getKappePlateForProduct(pair.name) : null)
+                plate: plateMap[pair.name] || _kappePickerDefaultPlate(pair.name)
             };
         });
         if (_productDimensionPickerShowPlate) enriched.forEach(function (e) { if (e.plate) _kappeRememberPlate(e.name, e.plate); });
@@ -22298,6 +22413,7 @@ function closeKappeProductPicker() {
     _productDimensionPickerDimensions = [];
     _productDimensionPickerGetDimensionsForProduct = null;
     _productDimensionPickerShowPlate = true;
+    _kappePickerPlateExtra = {};
     _productDimensionPickerShowBredde = false;
     _productDimensionPickerRequireDimension = false;
     _productDimensionPickerMultiDim = false;
@@ -22346,17 +22462,16 @@ function selectKappeProduct(value, selection) {
     if (card) {
         var pickerLen = document.getElementById('kappe-picker-plate-length');
         var pickerWid = document.getElementById('kappe-picker-plate-width');
-        var def = _getDefaultPlate();
-        newLen = (pickerLen && pickerLen.value && pickerLen.value.trim()) || def.lengde;
-        newWid = (pickerWid && pickerWid.value && pickerWid.value.trim()) || def.bredde;
+        // Tom = «Ukjent» (16-12-2026) — kappeskjemaet går til lager, som vet hvilken plate; ingen stille standard.
+        newLen = (pickerLen && pickerLen.value && pickerLen.value.trim()) || '';
+        newWid = (pickerWid && pickerWid.value && pickerWid.value.trim()) || '';
         var plateLenEl = card.querySelector('.kappe-line-plate-length');
         var plateWidEl = card.querySelector('.kappe-line-plate-width');
         if (plateLenEl) plateLenEl.value = newLen;
         if (plateWidEl) plateWidEl.value = newWid;
     }
     // Oppdater knapp-tekst + plate-hint via den DELTE setteren (samme som ordreseddel).
-    _isoGroupSetProductBtn(_currentKappeProductBtn, value, '',
-        (newLen || newWid) ? { length: newLen, width: newWid } : null);
+    _isoGroupSetProductBtn(_currentKappeProductBtn, value, '', { length: newLen, width: newWid });
     // Produkt valgt → skjul "velg produkt"-hinten, vis kapp/plate-seksjonene.
     // Samme klasse-mekanisme som ordreseddel (.iso-group-card--no-product).
     if (card) {
@@ -22791,8 +22906,8 @@ function _kappeNoteText(v) {
 function _isoGroupProductBtnHtml(onclick, name, dim, plate) {
     var label = name ? (dim ? (name + ' ' + _formatDimMm(dim)) : name) : t('kappe_product_placeholder');
     var phClass = name ? '' : ' kappe-line-product-text-placeholder';
-    var plateHint = (name && plate && (plate.length || plate.width))
-        ? '<span class="kappe-line-product-plate-hint">' + escapeHtml((plate.length || '') + '×' + (plate.width || '')) + '</span>'
+    var plateHint = name
+        ? '<span class="kappe-line-product-plate-hint">' + escapeHtml(isKappePlateKnown(plate) ? (plate.length + '×' + plate.width) : t('kappe_plate_unknown_lc')) + '</span>'
         : '';
     return '<button type="button" class="kappe-line-product-btn iso-group-product-btn" onclick="' + onclick + '">' +
         '<span class="kappe-line-product-info">' +
@@ -22813,9 +22928,10 @@ function _isoGroupSetProductBtn(btn, name, dim, plate) {
     textEl.textContent = label;
     textEl.classList.toggle('kappe-line-product-text-placeholder', !name);
     var hint = btn.querySelector('.kappe-line-product-plate-hint');
-    if (name && plate && (plate.length || plate.width)) {
+    // Produkt valgt: platemålet, eller «ukjent plate» (16-12-2026 — tom plate = Ukjent, aldri en stille standard).
+    if (name) {
         if (!hint && info) { hint = document.createElement('span'); hint.className = 'kappe-line-product-plate-hint'; info.appendChild(hint); }
-        if (hint) hint.textContent = (plate.length || '') + '×' + (plate.width || '');
+        if (hint) hint.textContent = isKappePlateKnown(plate) ? (plate.length + '×' + plate.width) : t('kappe_plate_unknown_lc');
     } else if (hint) { hint.remove(); }
 }
 
@@ -22890,7 +23006,11 @@ function _isoGroupUpdateProductBtn(block) {
     var btn = block.querySelector('.iso-group-product-btn');
     if (!btn) return;
     var s = block._sel || {};
-    _isoGroupSetProductBtn(btn, s.name || '', s.enhet || '', s.plate || null);
+    _isoGroupSetProductBtn(btn, s.name || '', s.enhet || '', s.plate || null);   // «ukjent plate» når platen er ukjent
+    // Ukjent plate (ordreseddel/servicebil = faktura i m²): «+ Plate» (hele plater) skjules (CSS) — antall plater kan
+    // ikke bli m² uten platemål. Kapp-radene gir m² av kassens mål (UKJENT PLATE, script.js). Kappeskjemaet (lager)
+    // har ikke denne klassen: der kan hele plater føres uten mål.
+    block.classList.toggle('iso-group-card--plate-unknown', !!s.name && !isKappePlateKnown(s.plate));
     // Skjul seksjonene (Bredde/LM/Antall/Sider + knapper) til et produkt er valgt.
     block.classList.toggle('iso-group-card--no-product', !s.name);
 }
@@ -22920,13 +23040,15 @@ function _isoGroupOpenProductPicker(btn, focusName) {
         initialPairs: initialPairs,
         // Linjens plate vises valgt når velgeren åpnes igjen (før: alltid produktets standard → Velg
         // satte linjen tilbake til 1200×1000; bruker 29-11-2026: «den lagrer ikke dimensjonen»).
-        initialPlateByProduct: (s.name && s.plate && s.plate.length && s.plate.width) ? (function () { var o = {}; o[s.name] = { length: String(s.plate.length), width: String(s.plate.width) }; return o; })() : undefined,
+        // Ukjent plate åpnes som «Ukjent» (tomme felt).
+        initialPlateByProduct: s.name ? (function () { var o = {}; o[s.name] = isKappePlateKnown(s.plate) ? { length: String(s.plate.length), width: String(s.plate.width) } : { length: '', width: '' }; return o; })() : undefined,
         initialBrand: focusName || undefined,
         onConfirmMulti: function(pairs) {
             var p = pairs && pairs[0];
             block._sel = p ? {
                 name: p.name, enhet: p.enhet || p.dim || '', dim: p.dim || '',
-                plate: p.plate || null, source: 'kappe-products', isFastener: false
+                plate: isKappePlateKnown(p.plate) ? p.plate : null,   // null = ukjent plate
+                source: 'kappe-products', isFastener: false
             } : null;
             _isoGroupUpdateProductBtn(block);
             _isoRefreshGroupTitles(document.querySelectorAll('#iso-card-blocks .iso-card-block'));
@@ -24297,11 +24419,11 @@ function _updateIsoCardPlateLines() {
     var fmt = (typeof formatKappePlateCount === 'function')
         ? formatKappePlateCount
         : function(v) { return (Math.round(v * 10) / 10).toString().replace('.', ','); };
-    var total = 0, anyRow = false;
+    var total = 0, anyRow = false, netM2 = 0;
     var blocks = document.querySelectorAll('#iso-card-blocks .iso-card-block');
     blocks.forEach(function(block) {
         var sel = block._sel || {};
-        var plate = sel.plate || null;
+        var plate = isKappePlateKnown(sel.plate) ? sel.plate : null;   // null = ukjent plate
         block.querySelectorAll('.iso-group-sections .iso-section').forEach(function(section) {
             // Plate-tall PER BREDDE-RAD = radens effektive (LM × Antall) × Sider —
             // seksjonens felles lengde eller radens egen (_isoRowLen). Hver rad er
@@ -24318,7 +24440,16 @@ function _updateIsoCardPlateLines() {
                 var bVal = String((row.querySelector('.isc-bredde') || {}).value || '').trim();
                 var sNum = parseLocaleNum((row.querySelector('.isc-sider') || {}).value || '');
                 if (!sNum || sNum <= 0 || isNaN(sNum)) sNum = 1;
-                if (!sel.name || !plate || !bVal || !lengths.length) { out.innerHTML = ''; return; }
+                if (!sel.name || !bVal || !lengths.length) { out.innerHTML = ''; return; }
+                // Ukjent plate: netto flate av kassens mål (bredde × LM × Antall × Sider), uten svinn — svinnet
+                // står i summen under, så ingenting er skjult (UKJENT PLATE, script.js).
+                if (!plate) {
+                    var bMm = parseLocaleNum(bVal);
+                    var rowM2 = (bMm > 0) ? bMm / 1000 * lengths[0] * sNum : 0;
+                    out.innerHTML = '';
+                    if (rowM2 > 0) { out.textContent = '≈ ' + formatKappeArea(rowM2) + ' m²'; netM2 += rowM2; }
+                    return;
+                }
                 var sumL = 0, sumW = 0, slmL = null, slmW = null;
                 lengths.forEach(function(lmAntall) {
                     var lineLm = Math.round(lmAntall * sNum * 100) / 100;
@@ -24369,6 +24500,7 @@ function _updateIsoCardPlateLines() {
             if (!out) return;
             var pVal = String((row.querySelector('.isc-plate-antall') || {}).value || '').trim();
             if (!pVal) { out.textContent = ''; return; }
+            if (!plate) { out.textContent = t('iso_plates_no_dims_short'); return; }   // hele plater krever platemål
             var pc = calcKappePlateCount({ specMode: 'plate', antall: pVal });
             if (pc > 0) {
                 out.textContent = '≈ ' + fmt(pc) + ' plater';
@@ -24378,8 +24510,17 @@ function _updateIsoCardPlateLines() {
     });
     var sumEl = document.getElementById('iso-card-sum');
     if (sumEl) {
-        if (anyRow) {
-            sumEl.textContent = 'Sum: ' + fmt(total) + ' plater';
+        var sumParts = [];
+        if (anyRow) sumParts.push(fmt(total) + ' plater');
+        if (netM2 > 0) {
+            // Svinn (Admin › Avrunding og svinn) vises i summen — samme m² som ordreseddelen og eksporten viser.
+            var pct = getKappeSvinnPct();
+            sumParts.push(pct > 0
+                ? t('iso_sum_m2_svinn', formatKappeArea(netM2), formatQty(pct), formatKappeArea(netM2 * getKappeSvinnFactor()))
+                : formatKappeArea(netM2) + ' m²');
+        }
+        if (sumParts.length) {
+            sumEl.textContent = 'Sum: ' + sumParts.join(' · ');
             sumEl.style.display = '';
         } else {
             sumEl.textContent = '';
@@ -24418,7 +24559,7 @@ function _isoCardOpenIsolationPicker() {
         var s = bl._sel;
         if (s && s.name) {
             initialPairs.push({ name: s.name, dim: _isoNormDim(s.dim || s.enhet || '', dims) });
-            if (s.plate && s.plate.length && s.plate.width) initialPlateByProduct[s.name] = { length: String(s.plate.length), width: String(s.plate.width) };
+            initialPlateByProduct[s.name] = isKappePlateKnown(s.plate) ? { length: String(s.plate.length), width: String(s.plate.width) } : { length: '', width: '' };
         }
     });
     _hideIsoCardForPicker();
@@ -24476,14 +24617,15 @@ function _isoCardRebuildBlocks(pairs) {
         var key = (p.name || '').toLowerCase() + '|' + String(dim).toLowerCase();
         var bl = existing[key];
         if (bl) {
-            if (p.plate) bl._sel.plate = p.plate;
+            bl._sel.plate = isKappePlateKnown(p.plate) ? p.plate : null;   // null = «Ukjent» valgt
             _isoCardUpdateBlockHeader(bl);
+            _isoGroupUpdateProductBtn(bl);
             delete existing[key];
             frag.appendChild(bl);   // flytt inn i ny rekkefølge (beholder radene)
         } else {
             // Ingen default-rad (on-demand, som kappeskjema) — brukeren velger selv
             // «+ Legg til stk» eller «+ Legg til plate». Slipper å slette stk for plate.
-            var nb = _createIsoCardBlock({ name: p.name, enhet: p.enhet || dim, dim: dim, plate: p.plate || null });
+            var nb = _createIsoCardBlock({ sel: { name: p.name, enhet: p.enhet || dim, dim: dim, plate: isKappePlateKnown(p.plate) ? p.plate : null } });
             newBlocks.push(nb);
             frag.appendChild(nb);
         }
@@ -24523,7 +24665,7 @@ function _updateIsoCardProductBtn() {
         var s = bl._sel || {};
         if (!s.name) return;
         var lab = s.enhet ? (s.name + ' ' + _formatDimMm(s.enhet)) : s.name;
-        if (s.plate && (s.plate.length || s.plate.width)) lab += ' · ' + (s.plate.length || '') + '×' + (s.plate.width || '');
+        lab += ' · ' + (isKappePlateKnown(s.plate) ? (s.plate.length + '×' + s.plate.width) : t('kappe_plate_unknown_lc'));
         named.push(lab);
     });
     var label = named.length ? named.join(', ') : (hasBlocks ? t('iso_edit_products') : t('fastener_choose_product'));
@@ -24599,6 +24741,8 @@ function confirmIsoCardPopup() {
             var pVal = pEl ? String(pEl.value || '').trim() : '';
             if (!pVal) continue;
             if (parseLocaleNum(pVal) <= 0) { showNotificationModal('Fyll inn antall plater, eller fjern tomme.'); return; }
+            // Hele plater uten platemål kan ikke bli m² — spør heller enn å gjette en plate (UKJENT PLATE, script.js).
+            if (hasProduct && !isKappePlateKnown(sel.plate)) { showNotificationModal(t('iso_plates_need_dims')); return; }
             blockSel.push({
                 name: sel.name, enhet: sel.enhet || '', source: 'kappe-products',
                 plate: sel.plate || null, quantityUnit: 'stk', specMode: 'plate',
@@ -25750,7 +25894,8 @@ function createKappeLineCard(lineData, expanded) {
     // Plate-dimensjoner: fra lagrede data hvis tilgjengelig, ellers global default.
     // Skjulte inputs holder verdiene; bruker editerer via produkt-popup.
     var def = _getDefaultPlate();
-    var initialPlate = {
+    // plateUkjent (16-12-2026): linjen er ført med «Ukjent» plate → tomme felt (ikke standard).
+    var initialPlate = data.plateUkjent ? { lengde: '', bredde: '' } : {
         lengde: data.plateLengde || def.lengde,
         bredde: data.plateBredde || def.bredde
     };
@@ -25814,6 +25959,8 @@ function addKappeLine() {
         if (lastProduct && lastProduct.value) inheritData.produkt = lastProduct.value;
         if (lastPlateLen && lastPlateLen.value) inheritData.plateLengde = lastPlateLen.value;
         if (lastPlateWid && lastPlateWid.value) inheritData.plateBredde = lastPlateWid.value;
+        // Forrige linje med «Ukjent» plate → den nye arver Ukjent (ikke en stille standard).
+        if (inheritData.produkt && !(lastPlateLen && lastPlateLen.value) && !(lastPlateWid && lastPlateWid.value)) inheritData.plateUkjent = true;
     }
     existingCards.forEach(function(card) {
         var wrap = card.querySelector('.mobile-order-body-wrap');
@@ -25921,13 +26068,19 @@ function getKappeFormData() {
         // Festemiddel-linje: lagre fastUnit + fast-rader. Isolasjon-linje:
         // BÅDE kapp- og plate-seksjon (tomme rader filtreres ved eksport).
         // specMode beholdes for bakoverkompat med eldre eksport-/lese-kode.
+        var _prod = (card.querySelector('.kappe-line-product') || {}).value || '';
+        var _pl = (card.querySelector('.kappe-line-plate-length') || {}).value || '';
+        var _pw = (card.querySelector('.kappe-line-plate-width') || {}).value || '';
+        // Produkt valgt + tomme platemål = «Ukjent» plate (lager vet hvilken plate). Uten produkt: standard som før.
+        var _unk = !!_prod && !isKappePlateKnown({ length: _pl, width: _pw });
         var base = {
-            produkt: (card.querySelector('.kappe-line-product') || {}).value || '',
-            plateLengde: (card.querySelector('.kappe-line-plate-length') || {}).value || '1200',
-            plateBredde: (card.querySelector('.kappe-line-plate-width') || {}).value || '1000',
+            produkt: _prod,
+            plateLengde: _unk ? '' : (_pl || '1200'),
+            plateBredde: _unk ? '' : (_pw || '1000'),
             specMode: 'bredde',
             tittel: _kappeNoteText((card.querySelector('.iso-group-name') || {}).value)
         };
+        if (_unk) base.plateUkjent = true;
         base.plateRader = _getKappeLinePlateData(card);
         base.kapp = _getKappeLineKappData(card);
         lines.push(base);
@@ -26655,8 +26808,10 @@ function buildKappeExportTable() {
         var l = lines[i] || {};
         // Sekvensielt nummer i visnings-rekkefølge (#1, #2, ... ovenfra).
         var _origNr = i + 1;
-        var pL = l.plateLengde || '1200';
-        var pB = l.plateBredde || '1000';
+        // «Ukjent» plate (16-12-2026): ingen WN630 (lageret kapper av sin egen plate); kapp-m² = bredde × løpemeter.
+        var _unkPlate = !!l.plateUkjent;
+        var pL = _unkPlate ? '' : (l.plateLengde || '1200');
+        var pB = _unkPlate ? '' : (l.plateBredde || '1000');
         var _pinfo = _plateInfo(l);
         var _pKey = _pinfo.key, _pLabel = _pinfo.label;
 
@@ -26737,8 +26892,8 @@ function buildKappeExportTable() {
             var grp = widthGroups[widthOrder[gi]];
             // Send kombinert totalLm som lopemeter, sider=1 og antall=1 så
             // _calcKappeWN630 bruker totalLm direkte uten å multiplisere.
-            var wn630 = _calcKappeWN630(grp.bredde, grp.totalLm, '1', pL, pB, kerf, '1', '1');
-            var best = wn630.langs.length ? wn630.langs[0] : null;
+            var wn630 = _unkPlate ? null : _calcKappeWN630(grp.bredde, grp.totalLm, '1', pL, pB, kerf, '1', '1');
+            var best = (wn630 && wn630.langs.length) ? wn630.langs[0] : null;
             flatRows.push({
                 lineIdx: i,
                 plateKey: _pKey, plateLabel: _pLabel,
@@ -26753,6 +26908,7 @@ function buildKappeExportTable() {
                 antallSider: '1',
                 merknad: (si === 0) ? _kappeLineNote(l) : '',
                 wn630: wn630,
+                unkPlate: _unkPlate,
                 totaltM2: best ? (best.antallStk * best.stripLengde * ((parseLocaleNum(grp.bredde) || 0) / 1000)) : '',
                 lineFirst: si === 0,
                 lineSpan: subTotal
@@ -26811,6 +26967,7 @@ function buildKappeExportTable() {
     // (= totalt materiale for plata med den kapperetningen + hele plater
     // som uansett trengs). Kun hele plater → egen "SUM hele plater"-rad.
     var _lineSums = {};
+    var _netM2 = 0;   // kapp med ukjent plate: netto flate (bredde × løpemeter)
     var _plateWholeM2 = 0;
     var _plateWholeVeil = 0;
     var _curPlateKey = null;
@@ -26828,6 +26985,13 @@ function buildKappeExportTable() {
                         '<td class="ke-sum-value">' + fmtNum((s.veil + _plateWholeVeil).toFixed(2)) + '</td>' +
                     '</tr>';
             });
+        } else if (_netM2 > 0) {
+            productRows +=
+                '<tr class="ke-sum-row">' +
+                    '<td colspan="5" class="ke-sum-label">SUM (plate ukjent)</td>' +
+                    '<td class="ke-sum-value">' + fmtNum(_netM2.toFixed(2)) + '</td>' +
+                    '<td class="ke-sum-value">' + fmtNum((_netM2 * getKappeSvinnFactor()).toFixed(2)) + '</td>' +
+                '</tr>';
         } else if (_plateWholeM2 > 0) {
             productRows +=
                 '<tr class="ke-sum-row">' +
@@ -26837,6 +27001,7 @@ function buildKappeExportTable() {
                 '</tr>';
         }
         _lineSums = {};
+        _netM2 = 0;
         _plateWholeM2 = 0;
         _plateWholeVeil = 0;
     }
@@ -26905,7 +27070,17 @@ function buildKappeExportTable() {
         var wn630Html = '';
         var totaltHtml = '';
         var veilHtml = '';
-        if (r.wn630 && r.wn630.langs.length) {
+        if (r.unkPlate) {
+            // Ukjent plate: lageret velger plate og kapper — ingen WN630; m² = bredde × løpemeter (+ svinn).
+            var _nb = (parseLocaleNum(r.bredde) || 0) / 1000, _nl = parseLocaleNum(r.lopemeter) || 0;
+            var _nm2 = _nb * _nl;
+            wn630Html = '<div class="ke-wn630-row">' + escapeHtml(t('kappe_export_plate_unknown')) + '</div>';
+            if (_nm2 > 0) {
+                totaltHtml = '<div class="ke-wn630-row">' + fmtNum(_nm2.toFixed(2)) + '</div>';
+                veilHtml = '<div class="ke-wn630-row">' + fmtNum((_nm2 * getKappeSvinnFactor()).toFixed(2)) + '</div>';
+                _netM2 += _nm2;
+            }
+        } else if (r.wn630 && r.wn630.langs.length) {
             var breddeM = (parseLocaleNum(r.bredde) || 0) / 1000;
             for (var oi = 0; oi < r.wn630.langs.length; oi++) {
                 var o = r.wn630.langs[oi];
