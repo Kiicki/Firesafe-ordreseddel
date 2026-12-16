@@ -15099,34 +15099,44 @@ body.preview-active .bulk-action-bar { display: none !important; }
 /* Navnet kuttes aldri (CLAUDE.md 8c): linja brytes — platemålet går til neste linje ved behov. */
 .iso-group-card .iso-group-product-btn:not(:has(.kappe-line-product-text-placeholder)) .kappe-line-product-info { flex-wrap: wrap; row-gap: 2px; column-gap: 8px; padding: 6px 0; }
 .iso-group-card .iso-group-product-btn:not(:has(.kappe-line-product-text-placeholder)):active { opacity: .6; }
-/* 2) Navn / merknad ved én gruppe: vanlig felt med overskrift NEDERST i kortet (som Bredde osv.) — tekst uten boks
-   ble prøvd og forkastet samme dag («ser ikke ut som et felt»). Flere grupper: feltet er korttittelen i hodet. */
-.iso-group-name-slot { margin-top: 4px; }
-/* Hodet ved 2+ grupper = oppsummering: navnet (ellers produktet) + grått produkt/plate under. Brytes, kuttes aldri. */
 .iso-group-htitle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
 .iso-group-htitle-main { font-size: 15px; font-weight: 500; color: var(--text, #1a1a1a); overflow-wrap: anywhere; }
 .iso-group-htitle-main.is-empty { color: #8e8e93; font-weight: 400; }
 .iso-group-htitle-sub { font-size: 12.5px; color: #8e8e93; overflow-wrap: anywhere; }
 .iso-group-htitle-sub:empty { display: none; }
-.iso-group-card:has(> .mobile-order-body-wrap.expanded) .iso-group-htitle-sub { display: none; }
 .iso-group-card .iso-group-header { cursor: pointer; }
-.iso-group-name-slot .iso-group-name { width: 100%; }
-/* Overskrift og felt = SAMME stil som kolonnene over (Bredde, Sider …): grå liten overskrift i vinduet, feltet
-   hvitt 40 px / hjørner 10 som radfeltene (den generelle .mobile-field textarea-regelen ga 16 px / 6 / ramme). */
-#iso-card-popup .iso-group-name-slot > label { color: #8e8e93; font-weight: 600; font-size: 11px; }
-.iso-group-card .iso-group-name-slot .iso-group-name {
-    font-size: 15px; line-height: 18px; padding: 11px 12px; min-height: 40px; border: none; border-radius: 10px; background-color: #fff;
+/* 2) GRUPPENAVNET = TITTELEN (16-12-2026). Åpent kort: hodet viser navneFELTET (hvit boks, blyant, plassholder
+   «Gruppe N»); lukket kort: oppsummeringen over (navn + produkt grått). Ingen eget «Navn / merknad»-felt nederst. */
+.iso-group-card:has(> .mobile-order-body-wrap.expanded) > .iso-group-header .iso-group-htitle { display: none; }
+.iso-group-card:not(:has(> .mobile-order-body-wrap.expanded)) > .iso-group-header .iso-group-name-box { display: none; }
+.iso-group-name-box {
+    flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 4px;
+    background: #fff; border-radius: 10px; min-height: 40px; padding-right: 10px; cursor: text;
+    transition: box-shadow 0.15s ease-out;
 }
-#kappe-view .iso-group-card .iso-group-name-slot .iso-group-name { border: 1px solid #d8d8de; }
+#kappe-view .iso-group-card .iso-group-name-box { border: 1px solid #d8d8de; }
+.iso-group-card .iso-group-name-box .iso-group-name,
+#kappe-view .iso-group-card .iso-group-name-box .iso-group-name {
+    flex: 1; min-width: 0; background: transparent; border: none; box-shadow: none; border-radius: 10px;
+    font-size: 15px; font-weight: 500; line-height: 18px; padding: 11px 0 11px 12px; min-height: 40px;
+}
+.iso-group-name-box .iso-group-name::placeholder { color: #8e8e93; font-weight: 400; }
+.iso-group-name-box:focus-within { box-shadow: 0 0 0 2px rgba(232, 80, 26, 0.35); }
+#kappe-view .iso-group-card .iso-group-name-box:focus-within { border-color: transparent; }
+.iso-group-name-pen { flex: 0 0 auto; display: flex; margin-top: 12px; color: #a0a0a8; }
+.iso-group-name-box:focus-within .iso-group-name-pen { visibility: hidden; }
+.iso-group-name-req { display: none; flex: 0 0 auto; margin-top: 10px; color: #e53935; font-weight: 600; }
+.iso-group-name-box.field-required .iso-group-name-req { display: block; }
 /* Kolonneoverskriftene kan brytes («Bredde / (mm) *») — overskriftene står på bunnlinja, så feltene står likt.
    Før: én linje → «Bredde (mm) *» gikk inn i «Sider» ved 320–354 px. */
 .iso-bredde-head .kappe-quad-row { align-items: flex-end; }
 .iso-bredde-head .kappe-quad-row .mobile-field label { white-space: normal; line-height: 1.25; }
 /* Stjernen henger fast i siste ord (aldri alene på en linje): «Bredde / (mm) *». */
 .iso-bredde-head .mobile-field.field-required > label::after { content: '\00a0*'; }
-/* 3) Én gruppe: ingen pil / søppelkasse / dra (ingenting å lukke, slette eller sortere) — hodet skjules. I vinduet
-   skjules også «Lukk alle»-raden. Navnefeltet står nederst i kortet både med én og flere grupper. */
-.iso-group-card--solo > .iso-group-header { display: none; }
+/* 3) Én gruppe: ingen pil / søppelkasse / dra (ingenting å lukke, slette eller sortere) — hodet er bare navnefeltet,
+   uten strek under. I vinduet skjules også «Lukk alle»-raden. */
+.iso-group-card--solo > .iso-group-header { cursor: default; padding-bottom: 0; }
+.iso-group-card--solo > .iso-group-header :is(.mobile-order-arrow, .mobile-order-header-delete, .iso-group-drag) { display: none !important; }
 .iso-group-card--solo > .mobile-order-body-wrap.expanded { border-top: none; }
 #iso-card-popup .collapse-all-row { border-bottom: none; margin-bottom: 6px; padding-bottom: 0; }
 #iso-card-popup .collapse-all-row:has(.collapse-all-btn:disabled) { display: none; }

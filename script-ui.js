@@ -22112,6 +22112,13 @@ function confirmKappeProductPicker() {
             showNotificationModal(t('kappe_settings_no_dimensions'));
             return;
         }
+        // Dimensjon påkrevd (isolasjon/plater) og ingenting valgt: «Velg» skal aldri virke som «Avbryt» (bruker
+        // 16-12-2026: valgte produkt uten dimensjon → Velg lukket bare vinduet). Melding, vinduet blir stående.
+        // Festemidler (requireDimension:false) kan fortsatt tømmes med Velg — det fjerner dem.
+        if (_productDimensionPickerRequireDimension && !_kappePickerSelectedPairs.length) {
+            showNotificationModal(t('kappe_pick_dim_first'), false);
+            return;
+        }
         // Fang produkter FØR close (close nullstiller state).
         var mProducts = _productDimensionPickerProducts.slice();
         var order = mProducts.map(function(p) { return p && p.name; });
@@ -22145,7 +22152,7 @@ function confirmKappeProductPicker() {
         return;
     }
     if (_productDimensionPickerRequireDimension && !_kappePickerSelectedDim) {
-        showNotificationModal(t('kappe_settings_no_dimensions'));
+        showNotificationModal(t('kappe_pick_dim_first'), false);
         return;
     }
     // Validering: bredde-modus krever utfylt bredde (eller bytt til Plate-modus).
@@ -22817,10 +22824,19 @@ function _createIsoGroupCard(opts) {
     if (!opts.hasProduct) card.classList.add('iso-group-card--no-product');
     card.innerHTML =
         '<div class="mobile-order-header iso-group-header" onclick="_toggleGroupCard(this)">' +
-            // Hodet = OPPSUMMERING (tekst, ikke felt — 16-12-2026): navnet, ellers produktet; produktet grått under når
-            // gruppen har navn. Lukkede kort viser hva de er (bruker: «navn / merknad synlig når vi kollapser … da kan vi
-            // lett finne riktig gruppe»). Navnefeltet står nederst i kortet (.iso-group-name-slot). _isoGroupHeadSync.
+            // GRUPPENAVNET SKRIVES I TITTELEN (16-12-2026, bruker: «jeg ønsker å skrive i gruppenavnet» — før et eget
+            // «Navn / merknad»-felt nederst som byttet tittelen, ~70 px ekstra pr. gruppe).
+            //  • ÅPENT kort (og én gruppe): tittelen ER feltet — hvit boks + blyant, plassholder «Gruppe N» (én gruppe:
+            //    «Navn / merknad»). Trykk i feltet = skrive; trykk ellers på hodet = åpne/lukke (feltet stopper klikket).
+            //  • LUKKET kort: tekst — navnet (ellers grått «Gruppe N») + produktet grått under (bruker: «navn / merknad
+            //    synlig når vi kollapser»). _isoGroupHeadSync.
             '<div class="iso-group-htitle"><span class="iso-group-htitle-main"></span><span class="iso-group-htitle-sub"></span></div>' +
+            '<div class="iso-group-name-box" onclick="_isoGroupNameBoxTap(event, this)">' +
+                // Textarea: lange navn brytes og feltet vokser, Enter gir ny linje (gruppenavnet er merknaden i kappe-eksporten).
+                '<textarea class="iso-group-name" rows="1" placeholder="" autocapitalize="sentences" oninput="_isoGroupTitleInput(this)">' + escapeHtml(_kappeNoteText(opts.title)) + '</textarea>' +
+                '<span class="iso-group-name-req" aria-hidden="true">*</span>' +
+                '<span class="iso-group-name-pen" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>' +
+            '</div>' +
             // Felles sammenlegg-pil til høyre (før søppelkassa), med stor trykkflate (CSS).
             '<span class="mobile-order-arrow chev-tap" onclick="void 0">' + _CHEV_SVG + '</span>' +
             '<button type="button" class="mobile-order-header-delete" onpointerdown="event.preventDefault()" onclick="event.stopPropagation(); ' + (opts.removeCall || '') + '" title="Fjern gruppe">' + deleteIcon + '</button>' +
@@ -22851,11 +22867,6 @@ function _createIsoGroupCard(opts) {
             // GRUPPENS KNAPPERAD (16-12-2026): [+ Rad][+ Plate][+ Seksjon] står UNDER kapp-radene OG hele plater
             // (bruker: knappene endte «mellom "rad" og "antall plater"»). _updateIsoSectionRemoveStates fyller den.
             '<div class="kappe-add-row-buttons iso-section-foot iso-group-foot"></div>' +
-            // Navn / merknad: ALLTID her, nederst i kortet, som et vanlig felt med overskrift (én eller flere grupper).
-            // Textarea: lange navn brytes, Enter gir ny linje (gruppenavnet er merknaden i kappe-eksporten).
-            '<div class="mobile-field iso-group-name-slot"><label data-i18n="iso_group_name_hint">' + t('iso_group_name_hint') + '</label>' +
-                '<textarea class="iso-group-name" rows="1" placeholder="" autocapitalize="sentences" oninput="_isoGroupTitleInput(this)">' + escapeHtml(_kappeNoteText(opts.title)) + '</textarea>' +
-            '</div>' +
         '</div>' +
         '</div>';
     _isoGroupNameObserve(card.querySelector('.iso-group-name'));
@@ -22878,7 +22889,19 @@ function _isoGroupHeadSync(card) {
     main.textContent = name || (nr ? t('iso_group_n', nr) : '');
     main.classList.toggle('is-empty', !name);
     sub.textContent = prod;
+    // Feltets plassholder: «Gruppe N» når det finnes flere grupper, «Navn / merknad» når den står alene.
+    var inp = card.querySelector('.iso-group-name');
+    if (inp) inp.placeholder = (sibs.length > 1 && nr) ? t('iso_group_n', nr) : t('iso_group_name_hint');
 }
+// Trykk i navneboksen (også på blyanten/luften rundt teksten) = skriv i navnet — aldri åpne/lukke kortet.
+function _isoGroupNameBoxTap(ev, box) {
+    ev.stopPropagation();
+    var inp = box.querySelector('.iso-group-name');
+    if (!inp || ev.target === inp) return;
+    inp.focus({ preventScroll: true });
+    var n = inp.value.length; try { inp.setSelectionRange(n, n); } catch (e) {}
+}
+window._isoGroupNameBoxTap = _isoGroupNameBoxTap;
 
 // Fyll gruppen (delt av ordreseddel-popupen og kappeskjemaet): seksjonene (kapp) øverst, ALLE seksjonenes
 // hele plater samlet under (platene hører til gruppen/produktet, ikke til en seksjon). Gruppe med bare
@@ -23452,9 +23475,10 @@ window._isoGroupTitleInput = _isoGroupTitleInput;
 // Tittel-input og slett-knapp stopper propagering, så bare «resten» av headeren
 // (pil/luft) toggler — man kan redigere tittelen uten å kollapse kortet.
 function _toggleGroupCard(headerEl) {
-    if (document.activeElement) document.activeElement.blur();
     var card = headerEl.parentElement;
     if (!card) return;
+    if (card.classList.contains('iso-group-card--solo')) return;   // én gruppe: alltid åpen (hodet = bare navnefeltet)
+    if (document.activeElement) document.activeElement.blur();
     var wrap = card.querySelector('.mobile-order-body-wrap');
     if (!wrap) return;
     var open = !wrap.classList.contains('expanded');
@@ -26073,9 +26097,9 @@ function renumberKappeLines() {
     if (_kappeGroupNameRequired) {
         cards.forEach(function(card) {
             var inp = card.querySelector('.iso-group-name');
-            // Påkrevd (Admin): stjerne i feltets overskrift.
-            var slot = card.querySelector('.iso-group-name-slot');
-            if (slot) slot.classList.add('field-required');
+            // Påkrevd (Admin): rød stjerne i navneboksen (tittelen).
+            var box = card.querySelector('.iso-group-name-box');
+            if (box) box.classList.add('field-required');
         });
     }
 }
