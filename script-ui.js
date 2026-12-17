@@ -13725,6 +13725,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // (tittel + scrollende liste (flex:1) + knapper (flex-shrink:0)) holder
     // da knappene låst synlig nederst.
     var _popupKbdActive = false;
+    var _popupKbdSeenFocus = -1;   // _kbdFocusAt for fokuset der en måling sist så tastaturet (reserven i _popupKbdSync)
     var _popupKbdVVHandler = null;
     var _popupKbdRO = null, _popupKbdInput = null;
 
@@ -13862,12 +13863,30 @@ document.addEventListener('DOMContentLoaded', function() {
         // _popupKbdActivate sørger for).
         // Tastaturets høyde uten forskyvningen (se _vvKbdGap): telefonen forskyver det synlige området for å vise feltet,
         // og det skal aldri gjøre at tastaturet regnes som nede (da ble arket liggende bak tastaturet, 09-12-2026).
-        var kbdGap = Math.max(_kbdVvShrink(), _kbdVkRect());
+        // ALLE signalene (som _kbdHeight): også innerHeight-krymp (WebView der hele siden krymper).
+        var _lrGap = (keyboardBaselineInnerHeight || 0) - innerH;
+        var kbdGap = Math.max(_kbdVvShrink(), _kbdVkRect(), _lrGap > KEYBOARD_THRESHOLD ? Math.round(_lrGap) : 0);
         // Et skjermtastatur kan ikke være åpent uten et fokusert tekstfelt. Uten
         // dette kravet ble en tastatur-LUKKE-animasjon (feltet har mistet fokus,
         // vv er fortsatt kort) lest som «åpent» idet en popup åpnes.
-        var kbdOpen = kbdGap > 100 && isKeyboardOpeningElement(document.activeElement);
-        if (kbdOpen) _kbdRemember(kbdGap);
+        var _aeTxt = isKeyboardOpeningElement(document.activeElement);
+        if (_aeTxt && kbdGap > 100) _popupKbdSeenFocus = _kbdFocusAt;
+        // RESERVE FOR ARK: TASTATURET SOM IKKE MELDES (17-12-2026, bruker: «+ Plate» i Plater-vinduet — tastaturet
+        // åpnet, men arket ble stående på bunnen bak det; bare Navn og produktet synlig). Sidene har lenge hatt en
+        // reserve når telefonen ikke melder tastaturet (_getKeyboardTop); vinduene hadde ingen. Har et tekstfelt i et
+        // åpent ARK hatt fokus i 350 ms uten at NOEN måling har sett tastaturet siden fokuset kom, brukes høyden
+        // telefonen selv har målt før (_kbdKnownH — aldri et anslag: uten husket høyde står arket, som i DevTools/PC).
+        // Ser en måling tastaturet senere, retter den plasseringen. Er tastaturet målt for DETTE fokuset og så
+        // borte (tilbake-sveip), brukes ikke reserven — da er det faktisk lukket.
+        var _fbH = 0;
+        if (_aeTxt && kbdGap <= 100 && IS_TOUCH_DEVICE && _IS_PHONE_SCREEN && _popupKbdSeenFocus !== _kbdFocusAt
+            && Date.now() - _kbdFocusAt >= 350) {
+            var _aeBd = document.activeElement.closest(POPUP_BACKDROP_SELECTOR);
+            if (_aeBd && _aeBd.classList.contains('active') && _isPopupSheet(_aeBd)) _fbH = _kbdKnownH();
+        }
+        if (_fbH) kbdGap = _fbH;
+        var kbdOpen = kbdGap > 100 && _aeTxt;
+        if (kbdOpen && !_fbH) _kbdRemember(kbdGap);
         document.querySelectorAll(POPUP_BACKDROP_SELECTOR).forEach(function(bd) {
             var content = bd.querySelector(POPUP_CONTENT_SELECTOR);
             if (!content) return;
@@ -13908,6 +13927,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     // når telefonen melder det slik (tastaturet over siden, det synlige området krymper ikke).
                     var _kbBottom = Math.max(0, Math.round(innerH - vv.offsetTop - vv.height), _kbdVkRect());
                     if (_kbdVkRect() > innerH - vv.offsetTop - vv.height) avail = Math.min(avail, innerH - _kbdVkRect() - mTop);
+                    // Reserven (over): tastaturet er ikke meldt — plasser etter den huskede høyden.
+                    if (_fbH && _kbBottom < _fbH) { _kbBottom = _fbH; avail = Math.min(avail, innerH - _fbH - mTop); }
                     if (content._kbdTopOff == null) {
                         // Første tastatur-sync: start på bunnen (der arket står), så det glir opp med tastaturet.
                         content.style.setProperty('transition', 'none', 'important');
@@ -14661,6 +14682,8 @@ document.addEventListener('DOMContentLoaded', function() {
             // Er tastaturet allerede oppe (felt → felt), flyttes siden nå; ellers når tastaturet kommer.
             scheduleKeyboardTargetVisibilityCheck(e.target, true);
             scheduleApply();
+            // Ark-reserven (_popupKbdSync): meldes ikke tastaturet, kommer ingen hendelse — sjekk selv etter 350 ms.
+            if (_popupKbdActive) setTimeout(function () { if (_popupKbdActive) _popupKbdSync(); }, 380);
         }
         // Multilinje-felt: følg høyde-endringer mens fokusert (ny linje lagt til/slettet).
         if (_isMultilineField(e.target)) _attachMultilineWatcher(e.target);

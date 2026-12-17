@@ -15067,6 +15067,12 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .iso-group-card .iso-pane-plate { display: none; border-top: 1px solid var(--divider); margin-top: 10px; padding-top: 8px; }
 .iso-group-card.iso-group-card--has-plates .iso-pane-plate { display: block; }
 .iso-group-card .iso-pane-kapp { margin-top: 10px; }
+/* Ingen kapp-rader (bare hele plater, «+ Plate» fjerner den tomme raden): den tomme kapp-delen skjules, og hele plater
+   står like nær produktet som kapp-radene ellers gjør — ingen strek over (det er ingenting å skille fra). Før: tomt felt
+   + strek ≈ 49 px mellom produktet og «Hele plater» (bruker 17-12-2026: «hvorfor er det så mye gap …»). Gjelder også
+   Kappeskjema (samme kort). */
+.iso-group-card .iso-pane-kapp:not(:has(.iso-bredde-row)) { display: none; }
+.iso-group-card .iso-pane-kapp:not(:has(.iso-bredde-row)) + .iso-pane-plate { border-top: none; padding-top: 0; }
 .iso-group-card .iso-section { border: none; border-radius: 0; padding: 0; }
 .iso-group-card .iso-section + .iso-section { border-top: 1px solid var(--divider); padding-top: 8px; }
 .iso-group-card .iso-section:only-child .iso-section-head { display: none; }
