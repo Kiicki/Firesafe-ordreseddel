@@ -1570,6 +1570,18 @@ function formatKappePlateCount(value) {
 // Ligger i samme firmadokument som avrundingen (settings/rounding, nøkkel svinnIso = prosent).
 function getKappeSvinnPct() { var v = getQtyRounding().svinnIso; return (typeof v === 'number' && v >= 0) ? v : 10; }
 function getKappeSvinnFactor() { return 1 + getKappeSvinnPct() / 100; }
+// SVINN PR. GRUPPE (18-12-2026, bruker: «jeg ønsker å se den standard satte svinn % i materiale picker hvor vi også
+// kan justere den»): Plater-vinduet viser Admin-standarden i hver gruppe og lar montøren endre den. En endret verdi
+// lagres på linjene (material.svinnPct, prosent som tekst); uten den gjelder Admin-standarden (som før). ALLE
+// m²-utregninger for en linje går via disse (calcIsoRowM2 / calcKappeAreaM2). Kappeskjemaet bruker fortsatt
+// Admin-standarden (lager, ikke faktura).
+function _isoSvinnPctOf(material) {
+    var raw = material && material.svinnPct;
+    if (raw == null || String(raw).trim() === '') return getKappeSvinnPct();
+    var v = parseFloat(String(raw).replace(',', '.'));
+    return (isFinite(v) && v >= 0) ? v : getKappeSvinnPct();
+}
+function _isoSvinnFactor(material) { return 1 + _isoSvinnPctOf(material) / 100; }
 
 // Materialforbruk i m² for kappe-isolasjon: antall plater × plate-areal × svinn-påslag.
 // Gjelder begge moduser (kapp/bredde og hele plater) siden begge sender plateCount hit.
@@ -1580,7 +1592,7 @@ function calcKappeAreaM2(material, plateCount) {
     if (!isKappePlateKnown(material && material.plate)) return 0;
     var pL = parseFloat(String(material.plate.length).replace(',', '.'));
     var pW = parseFloat(String(material.plate.width).replace(',', '.'));
-    return plateCount * (pL * pW) / 1000000 * getKappeSvinnFactor();
+    return plateCount * (pL * pW) / 1000000 * _isoSvinnFactor(material);
 }
 
 // ── UKJENT PLATE (ordreseddel + servicebil, 16-12-2026) ───────────────────────────────
@@ -1608,7 +1620,13 @@ function calcKappeNetM2(material) {
 // regnes ut (vis antall + enhet). Kjent plate → plater × plate-areal; ukjent → netto flate.
 function calcIsoRowM2(material) {
     if (!material) return 0;
-    if (!isKappePlateKnown(material.plate)) return calcKappeNetM2(material) * getKappeSvinnFactor();
+    // FØRT m² (18-12-2026, bruker: «kvadratmeter er hva som faktisk teller for ordreseddel»): montøren skriver flaten
+    // rett inn (specMode 'm2', antall = m²); svinn legges på som for kapp-radene (bruker valgte det 18-12-2026).
+    if (material.specMode === 'm2') {
+        var m2 = parseFloat(String(material.antall || '').replace(',', '.'));
+        return (m2 > 0) ? m2 * _isoSvinnFactor(material) : 0;
+    }
+    if (!isKappePlateKnown(material.plate)) return calcKappeNetM2(material) * _isoSvinnFactor(material);
     var pc = calcKappePlateCount(material);
     return pc > 0 ? calcKappeAreaM2(material, pc) : 0;
 }
@@ -1943,6 +1961,7 @@ function aggregateExportMaterials(materials) {
             if (m.kappeOrient) kc.kappeOrient = m.kappeOrient;
             if (m.kappeIsoGroup) kc.kappeIsoGroup = m.kappeIsoGroup;
             if (m.kappeIsoGroupName) kc.kappeIsoGroupName = m.kappeIsoGroupName;
+            if (m.svinnPct != null && m.svinnPct !== '') kc.svinnPct = m.svinnPct;
             ordered.push(kc);
             return;
         }
@@ -4062,6 +4081,7 @@ function createMaterialSummaryRow(m, groupBaseName) {
     if (m.kappeOrient) div.setAttribute('data-mat-kappe-orient', m.kappeOrient);
     if (m.kappeIsoGroup) div.setAttribute('data-mat-iso-group', m.kappeIsoGroup);
     if (m.kappeIsoGroupName) div.setAttribute('data-mat-iso-group-name', m.kappeIsoGroupName);
+    if (m.svinnPct != null && m.svinnPct !== '') div.setAttribute('data-mat-svinn', String(m.svinnPct));
     var nameFormatted;
     if (groupBaseName) {
         // Grouped sub-row: show just the spec/variant part
@@ -4264,6 +4284,7 @@ function getMaterialsFromContainer(matContainer) {
         const kappeOrient = row.getAttribute('data-mat-kappe-orient') || '';
         const kappeIsoGroup = row.getAttribute('data-mat-iso-group') || '';
         const kappeIsoGroupName = row.getAttribute('data-mat-iso-group-name') || '';
+        const svinnPct = row.getAttribute('data-mat-svinn') || '';
         if (name || antall || enhet) {
             var mat = { name, antall, enhet };
             if (source) mat.source = source;
@@ -4278,6 +4299,7 @@ function getMaterialsFromContainer(matContainer) {
             if (kappeOrient) mat.kappeOrient = kappeOrient;
             if (kappeIsoGroup) mat.kappeIsoGroup = kappeIsoGroup;
             if (kappeIsoGroupName) mat.kappeIsoGroupName = kappeIsoGroupName;
+            if (svinnPct) mat.svinnPct = svinnPct;
             materials.push(mat);
         }
     });
@@ -4520,6 +4542,7 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
             if (m.kappeOrient) materialState.kappeOrient = m.kappeOrient;
             if (m.kappeIsoGroup) materialState.kappeIsoGroup = m.kappeIsoGroup;
             if (m.kappeIsoGroupName) materialState.kappeIsoGroupName = m.kappeIsoGroupName;
+            if (m.svinnPct != null && m.svinnPct !== '') materialState.svinnPct = m.svinnPct;
             if (pickerState[storageKey]) {
                 if (!dupCounters[storageKey]) dupCounters[storageKey] = 1;
                 dupCounters[storageKey]++;
@@ -4679,8 +4702,8 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
             while (pickerState[productName + '__' + n]) n++;
             addedKey = productName + '__' + n;
         }
-        // Modus dikterer enheten: 'bredde' → meter, 'plate' → stk.
-        var unit = specMode === 'plate' ? 'stk' : 'meter';
+        // Modus dikterer enheten: 'bredde' → meter, 'plate' → stk, 'm2' → m² (ført flate).
+        var unit = specMode === 'plate' ? 'stk' : (specMode === 'm2' ? 'm2' : 'meter');
         pickerState[addedKey] = {
             checked: true,
             antall: '',
@@ -4688,8 +4711,8 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
             source: 'kappe-products',
             quantityUnit: unit
         };
-        if (specMode === 'plate') {
-            pickerState[addedKey].specMode = 'plate';
+        if (specMode === 'plate' || specMode === 'm2') {
+            pickerState[addedKey].specMode = specMode;
         } else if (bredde) {
             pickerState[addedKey].bredde = String(bredde).replace(/mm$/i, '');
             pickerState[addedKey].specMode = 'bredde';
@@ -4710,6 +4733,7 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
             if (usage.kappeOrient) pickerState[addedKey].kappeOrient = usage.kappeOrient;
             if (usage.kappeIsoGroup) pickerState[addedKey].kappeIsoGroup = usage.kappeIsoGroup;
             if (usage.kappeIsoGroupName) pickerState[addedKey].kappeIsoGroupName = usage.kappeIsoGroupName;
+            if (usage.svinnPct) pickerState[addedKey].svinnPct = usage.svinnPct;
         }
         return addedKey;
     }
@@ -4748,7 +4772,8 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                 computedTotalLm: selection.computedTotalLm || '',
                 kappeOrient: selection.kappeOrient || '',
                 kappeIsoGroup: selection.kappeIsoGroup || '',
-                kappeIsoGroupName: selection.kappeIsoGroupName || ''
+                kappeIsoGroupName: selection.kappeIsoGroupName || '',
+                svinnPct: selection.svinnPct || ''
             });
         // Festemiddel: antall fylles nå i popupen (selection.antall) — analogt med
         // computedTotalLm for isolasjon. Vinner over bevart rad-verdi.
@@ -4797,7 +4822,7 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                     name: _getKappeProductName(name) || _stripPickerSuffix(name) || name,
                     enhet: st.enhet || '',
                     plate: st.plate || null,
-                    specMode: st.specMode === 'plate' ? 'plate' : 'bredde',
+                    specMode: (st.specMode === 'plate' || st.specMode === 'm2') ? st.specMode : 'bredde',
                     antall: st.antall || '',
                     bredde: st.bredde || '',
                     lmPerSide: st.lmPerSide || '',
@@ -4805,7 +4830,8 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                     sider: st.sider || '',
                     kappeOrient: st.kappeOrient || '',
                     kappeIsoGroup: st.kappeIsoGroup || '',
-                    kappeIsoGroupName: st.kappeIsoGroupName || ''
+                    kappeIsoGroupName: st.kappeIsoGroupName || '',
+                    svinnPct: st.svinnPct || ''
                 });
             }
         });
@@ -5263,7 +5289,7 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                             // Isolasjon (eneste unntak): navn + kapp-bredde/plate-merke; m² KUN VISNING
                             // (calcIsoRowM2, inkl. svinn) — redigeres i popupen.
                             _lbl = formatKappeIsolationName(e.name, e.enhet);
-                            _pill = (e.specMode === 'plate') ? 'plate' : (e.bredde ? (String(e.bredde).replace(/mm$/i, '') + 'mm') : '');
+                            _pill = (e.specMode === 'plate') ? 'plate' : (e.specMode === 'm2') ? 'm²' : (e.bredde ? (String(e.bredde).replace(/mm$/i, '') + 'mm') : '');
                             var _m2 = calcIsoRowM2(e);
                             _val = _m2 > 0 ? ((typeof formatKappeArea === 'function' ? formatKappeArea(_m2) : _m2) + ' m²') : '';
                             _pillHtml = _pill ? '<span class="picker-mat-unit-pill">' + escapeHtml(_pill) + '</span>' : '';
@@ -5468,16 +5494,13 @@ function openMaterialPicker(btn, onConfirm, _didFetch) {
                         renderPickerList();
                         _scrollPickerTargetIntoView(newKey, { focusAntall: true });
                     }, {
-                        name: oldName,
-                        enhet: oldState.enhet || '',
-                        source: 'kappe-products',
-                        bredde: oldState.bredde || '',
-                        specMode: oldState.specMode || '',
-                        plate: oldState.plate || null,
-                        antall: oldState.antall || '',
-                        lmPerSide: oldState.lmPerSide || '',
-                        antallObjekter: oldState.antallObjekter || '',
-                        sider: oldState.sider || ''
+                        // Hele linjen (også svinn, ført m², gruppe og retning) — samme vei som gjenåpning av alle
+                        // linjene (_isoCardBuildFromEntries), så ingenting faller bort ved redigering av én linje.
+                        entries: [Object.assign({}, oldState, {
+                            name: _getKappeProductName(oldName) || _stripPickerSuffix(oldName) || oldName,
+                            source: 'kappe-products',
+                            specMode: (oldState.specMode === 'plate' || oldState.specMode === 'm2') ? oldState.specMode : 'bredde'
+                        })]
                     });
                     return;
                 }
@@ -6237,8 +6260,8 @@ function pickerOverlayConfirm() {
             if (state.quantityUnit) material.quantityUnit = state.quantityUnit;
             // Isolasjon: bredde + specMode + plate (plate-dim trengs til kalkulering).
             if (source === 'kappe-products') {
-                if (state.specMode === 'plate') {
-                    material.specMode = 'plate';
+                if (state.specMode === 'plate' || state.specMode === 'm2') {
+                    material.specMode = state.specMode;
                 } else if (state.bredde) {
                     material.bredde = state.bredde;
                     material.specMode = 'bredde';
@@ -6252,6 +6275,11 @@ function pickerOverlayConfirm() {
                 if (state.antallObjekter) material.antallObjekter = state.antallObjekter;
                 if (state.sider) material.sider = state.sider;
                 if (state.kappeOrient) material.kappeOrient = state.kappeOrient;
+                // Gruppe, gruppenavn og svinn MÅ følge med til ordrekortet (manglet her: «Ok» i materialvelgeren
+                // mistet gruppene og navnet, så linjene ble slått sammen pr. produkt ved neste åpning).
+                if (state.kappeIsoGroup) material.kappeIsoGroup = state.kappeIsoGroup;
+                if (state.kappeIsoGroupName) material.kappeIsoGroupName = state.kappeIsoGroupName;
+                if (state.svinnPct != null && state.svinnPct !== '') material.svinnPct = state.svinnPct;
             }
             materials.push(material);
         }

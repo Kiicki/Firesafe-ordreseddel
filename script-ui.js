@@ -22940,7 +22940,7 @@ function _isoGroupFillBody(card, sections) {
     });
     // Seksjoner med bare plater blir ikke tomme kapp-seksjoner.
     var withKapp = sections.filter(function(s) { return (s.breddes || []).length || (s.lengths || []).length; });
-    if (!withKapp.length) withKapp = [plates.length ? { breddes: [] } : {}];
+    if (!withKapp.length) withKapp = [(plates.length || card.querySelector('.iso-group-m2rows .iso-card-row')) ? { breddes: [] } : {}];
     withKapp.forEach(function(s) { sectionsEl.appendChild(_createIsoSection(s)); });
     plates.forEach(function(p) { platesEl.appendChild(_createIsoCardPlateRow({ antall: p })); });
     _updateIsoSectionRemoveStates(sectionsEl);
@@ -22951,6 +22951,7 @@ function _isoGroupFillBody(card, sections) {
 function _isoGroupPlatesSync(card) {
     if (!card) return;
     card.classList.toggle('iso-group-card--has-plates', !!card.querySelector('.iso-group-plates .iso-card-row'));
+    card.classList.toggle('iso-group-card--has-m2', !!card.querySelector('.iso-group-m2rows .iso-card-row'));
 }
 
 // ── Gruppenavn: auto-voksende én-avsnitts-tekst ───────────────────────────────
@@ -23045,10 +23046,89 @@ function _createIsoCardBlock(data, expanded) {
         dim: sel.dim || sel.enhet || '',
         plate: sel.plate || null, source: 'kappe-products', isFastener: false
     } : null;
+    _isoBlockAddM2AndSvinn(block, data);
     _isoGroupFillBody(block, data.sections);
     _isoGroupUpdateProductBtn(block);
+    _isoGroupPlatesSync(block);
     return block;
 }
+
+// ── FØRT m² + SVINN PR. GRUPPE (Plater-vinduet: ordreseddel + servicebil, 18-12-2026) ─────────────────────
+// Bruker: «jeg ønsker å se den standard satte svinn % i materiale picker hvor vi også kan justere den» og «Vi burde
+// også ha mulighet til å føre kvadratmeter og ikke bare rad og hele plater. Siden kvadratmeter er hva som faktisk
+// teller for ordreseddel». Bare i vinduet — Kappeskjemaet (lager, plater) bruker samme kort uten disse (bevisst
+// unntak: der er platene det som teller, og svinnet er Admin-standarden i «Veil. m²»).
+//  • «+ m²» i knapperaden → m²-delen (som «Hele plater»): ført flate, svinn legges på (specMode 'm2').
+//  • Nederst i gruppen: «Svinn [10] %» (Admin › Avrunding og svinn som utgangspunkt) og gruppens m² til høyre —
+//    regnet av de SAMME linjene som «Velg» lager (_isoBlockSelections → calcIsoRowM2), så tallet er det ordrekortet
+//    og eksporten viser. Endret svinn lagres på linjene (svinnPct); lik standarden = ingenting lagres.
+function _isoBlockAddM2AndSvinn(block, data) {
+    var body = block.querySelector('.iso-group-body');
+    var foot = body ? body.querySelector('.iso-group-foot') : null;
+    if (!body || !foot) return;
+    var pane = document.createElement('div');
+    pane.className = 'iso-pane iso-pane-m2';
+    pane.innerHTML = '<div class="iso-group-m2rows"></div>';
+    body.insertBefore(pane, foot);
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'kappe-add-kapp-btn iso-add-m2-btn';
+    btn.setAttribute('onpointerdown', 'event.preventDefault()');
+    btn.setAttribute('onclick', '_isoCardAddM2Row(this)');
+    btn.innerHTML = '+ <span data-i18n="iso_btn_m2">' + t('iso_btn_m2') + '</span>';
+    body.insertBefore(btn, foot);
+    var def = (typeof getKappeSvinnPct === 'function') ? getKappeSvinnPct() : 10;
+    var cur = (data && data.svinnPct != null && String(data.svinnPct).trim() !== '') ? String(data.svinnPct).replace('.', ',') : formatQty(def);
+    var line = document.createElement('div');
+    line.className = 'iso-group-svinn';
+    line.innerHTML =
+        '<span class="iso-svinn-lbl" data-i18n="iso_svinn">' + t('iso_svinn') + '</span>' +
+        '<label class="isc-unit-field iso-svinn-field">' +
+            '<input type="text" class="isc-svinn" inputmode="decimal" pattern="[0-9,.]*" aria-label="' + escapeHtml(t('iso_svinn')) + '" value="' + escapeHtml(cur) + '" oninput="_isoAfterChange(this)">' +
+            '<span class="isc-unit">%</span></label>' +
+        '<span class="iso-group-m2sum"></span>';
+    body.appendChild(line);
+    var rows = pane.querySelector('.iso-group-m2rows');
+    ((data && data.m2) || []).forEach(function (v) { rows.appendChild(_createIsoCardM2Row({ antall: v })); });
+}
+// Gruppens svinn slik det skal LAGRES: tom eller lik Admin-standarden = '' (standarden gjelder).
+function _isoBlockSvinnPct(block) {
+    var inp = block ? block.querySelector('.isc-svinn') : null;
+    var raw = inp ? String(inp.value || '').trim() : '';
+    if (!raw) return '';
+    var v = parseLocaleNum(raw);
+    if (!isFinite(v) || v < 0) return '';
+    var def = (typeof getKappeSvinnPct === 'function') ? getKappeSvinnPct() : 10;
+    return Math.abs(v - def) < 1e-9 ? '' : String(v);
+}
+function _createIsoCardM2Row(data) {
+    var d = data || {};
+    var row = document.createElement('div');
+    row.className = 'iso-card-row iso-card-row--calc iso-card-row--m2';
+    row.innerHTML =
+        '<div class="iso-card-row-main">' +
+            '<div class="kappe-quad-row">' +
+                '<div class="mobile-field field-required"><label data-i18n="iso_m2_label">' + t('iso_m2_label') + '</label>' +
+                    '<input type="text" class="isc-m2" inputmode="decimal" pattern="[0-9,.]*" value="' + escapeHtml(d.antall || '') + '" oninput="_isoAfterChange(this)"></div>' +
+            '</div>' +
+            '<button type="button" class="kappe-kapp-remove-btn" onclick="_isoCardRemovePlateRow(this)" title="Fjern rad">' + '&times;' + '</button>' +
+        '</div>';
+    return row;
+}
+function _isoCardAddM2Row(btn) {
+    // Som «+ Plate»: en urørt standard-kapprad fjernes, så gruppen kan bestå av bare m².
+    var card = btn.closest('.iso-group-card');
+    var c = card ? card.querySelector('.iso-group-m2rows') : null;
+    if (!c) return;
+    var secs = card.querySelectorAll('.iso-group-sections .iso-section');
+    var untouched = secs.length === 1 ? _isoSectionUntouchedStk(secs[0]) : null;
+    if (untouched) untouched.remove();
+    var newRow = _createIsoCardM2Row({});
+    c.appendChild(newRow);
+    _isoGroupPlatesSync(card);
+    _isoAfterAddRow(newRow, '.isc-m2');
+}
+window._isoCardAddM2Row = _isoCardAddM2Row;
 
 // Skjul seksjon-slett når gruppen bare har én seksjon (slett gruppen i stedet).
 function _updateIsoSectionRemoveStates(el) {
@@ -23091,7 +23171,7 @@ function _updateIsoSectionRemoveStates(el) {
         var stk = last ? (last.querySelector('.iso-section-foot .iso-add-stk-btn') || gfoot.querySelector('.iso-add-stk-btn')) : null;
         if (stk) gfoot.appendChild(stk);
     }
-    ['.iso-add-plate-btn', '.iso-add-section-btn'].forEach(function(sel) {
+    ['.iso-add-plate-btn', '.iso-add-m2-btn', '.iso-add-section-btn'].forEach(function(sel) {
         var b = card ? card.querySelector(sel) : null;
         if (b && foot) foot.appendChild(b);
     });
@@ -23921,6 +24001,9 @@ function _isoCardBuildFromEntries(entries) {
         // Egendefinert gruppetittel bæres på hver entry (kappeIsoGroupName) — første
         // ikke-tomme vinner for gruppen.
         if (!g.title && e.kappeIsoGroupName) g.title = e.kappeIsoGroupName;
+        if (g.svinnPct == null && e.svinnPct != null && e.svinnPct !== '') g.svinnPct = e.svinnPct;
+        // Ført m² hører til gruppen (som hele plater), ikke til en seksjon.
+        if (e.specMode === 'm2') { (g.m2 = g.m2 || []).push(e.antall || ''); return; }
         var sec = g.smap[sectionKey];
         if (!sec) {
             sec = g.smap[sectionKey] = { breddes: [], bk: {}, lengths: [], lk: {}, plates: [], rows: [] };
@@ -23965,7 +24048,9 @@ function _isoCardBuildFromEntries(entries) {
                     plates: sec.plates
                 };
             }));
-            blocksC.appendChild(_createIsoCardBlock({ sel: g.sel, sections: sections, title: g.title || '' }, groups.length === 1));
+            // Gruppe med bare ført m²: ingen tom kapp-rad.
+            if (g.m2 && g.m2.length && !g.sections.length) sections = [{ breddes: [], plates: [] }];
+            blocksC.appendChild(_createIsoCardBlock({ sel: g.sel, sections: sections, title: g.title || '', m2: g.m2 || [], svinnPct: g.svinnPct }, groups.length === 1));
         });
         // Ingen isolasjons-grupper (f.eks. kun festemidler) → vis én tom gruppe.
         if (!blocksC.querySelector('.iso-card-block')) blocksC.appendChild(_createIsoCardBlock({}));
@@ -24612,19 +24697,21 @@ function _updateIsoCardPlateLines() {
             if (pc > 0) { total += pc; anyRow = true; }
         });
     });
+    // m² — det som faktisk faktureres (bruker 18-12-2026: «jeg ønsker også å se kvadrat meter når jeg fyller i
+    // materiale picker»). Før viste summen bare plater med kjent plate. Pr. gruppe: nederst i gruppen ved svinnet;
+    // vinduets «Sum» = alle gruppene (bare ved 2+ grupper — med én gruppe står tallet allerede i gruppen).
+    var totalM2 = 0, groupsWithM2 = 0;
+    blocks.forEach(function(block, bi) {
+        var gm2 = 0;
+        _isoBlockSelections(block, bi).sels.forEach(function (o) { gm2 += calcIsoRowM2(o) || 0; });
+        var out = block.querySelector('.iso-group-m2sum');
+        if (out) out.textContent = gm2 > 0 ? formatKappeArea(gm2) + ' m²' : '';
+        if (gm2 > 0) { totalM2 += gm2; groupsWithM2++; }
+    });
     var sumEl = document.getElementById('iso-card-sum');
     if (sumEl) {
-        var sumParts = [];
-        if (anyRow) sumParts.push(fmt(total) + ' plater');
-        if (netM2 > 0) {
-            // Svinn (Admin › Avrunding og svinn) vises i summen — samme m² som ordreseddelen og eksporten viser.
-            var pct = getKappeSvinnPct();
-            sumParts.push(pct > 0
-                ? t('iso_sum_m2_svinn', formatKappeArea(netM2), formatQty(pct), formatKappeArea(netM2 * getKappeSvinnFactor()))
-                : formatKappeArea(netM2) + ' m²');
-        }
-        if (sumParts.length) {
-            sumEl.textContent = 'Sum: ' + sumParts.join(' · ');
+        if (blocks.length > 1 && totalM2 > 0) {
+            sumEl.textContent = 'Sum: ' + formatKappeArea(totalM2) + ' m²';
             sumEl.style.display = '';
         } else {
             sumEl.textContent = '';
@@ -24782,85 +24869,108 @@ function _updateIsoCardProductBtn() {
     }
 }
 
-function confirmIsoCardPopup() {
-    var selections = [];
-    // Hver produkt-blokk: samle BÅDE kapp- og plate-rader (som kappeskjema).
-    var blocks = Array.prototype.slice.call(document.querySelectorAll('#iso-card-blocks .iso-card-block'));
-    for (var bi = 0; bi < blocks.length; bi++) {
-        var block = blocks[bi];
-        var sel = block._sel || {};
-        var hasProduct = !!sel.name;
-        var blockSel = [];
-        // Egendefinert gruppetittel (tom = auto) lagres på hver entry i gruppen.
-        var titleEl = block.querySelector('.iso-group-name');
-        var blockTitle = titleEl ? String(titleEl.value || '').trim() : '';
-        // En blokk = én gruppe (produkt) med én eller flere SEKSJONER. Hver seksjon
-        // har FELLES LM/Antall (section._isoLengths) som radene arver, med ev.
-        // egen LM/antall pr. rad (_isoRowLen). Hver bredde-rad blir ett entry,
-        // tagget med id «gruppe-seksjon» (f.eks. «0-1») så grupper og seksjoner
-        // gjenskapes ved gjenåpning (+ «-rad» når seksjonen har overstyringer).
-        var sectionEls = Array.prototype.slice.call(block.querySelectorAll('.iso-group-sections .iso-section'));
-        for (var si = 0; si < sectionEls.length; si++) {
-            var section = sectionEls[si];
-            var groupId = bi + '-' + si;
-            // Rader med egen LM/antall: tagg rad-indeks («gruppe-seksjon-rad») så
-            // de gjenskapes som overstyrte rader i SAMME seksjon. Uten overstyring
-            // er id-en uendret («gruppe-seksjon»).
-            var tagRows = _isoSectionHasOv(section);
-            var bRows = Array.prototype.slice.call(section.querySelectorAll('.iso-section-bredder .iso-bredde-row'));
-            for (var bri = 0; bri < bRows.length; bri++) {
-                var brEl = bRows[bri];
-                var bVal = String((brEl.querySelector('.isc-bredde') || {}).value || '').trim();
-                var sVal = String((brEl.querySelector('.isc-sider') || {}).value || '').trim();
-                if (!bVal) continue;  // tom rad
-                var rowLen = _isoRowLen(section, brEl);
-                if (!rowLen.lm && !rowLen.antall) { showNotificationModal('Fyll inn LM for seksjonen.'); return; }
-                var orient = brEl.dataset.iscOrient || '';
-                var secLengths = [rowLen];
-                for (var lx = 0; lx < secLengths.length; lx++) {
-                    var L = secLengths[lx];
-                    var lNum = parseLocaleNum(L.lm);
-                    var aNum = parseLocaleNum(L.antall);
-                    var sNum = parseLocaleNum(sVal);
-                    if (!aNum || aNum <= 0 || isNaN(aNum)) aNum = 1;
-                    if (!sNum || sNum <= 0 || isNaN(sNum)) sNum = 1;
-                    var ctl = (lNum && lNum > 0 && !isNaN(lNum))
-                        ? String(Math.round(lNum * aNum * sNum * 100) / 100).replace('.', ',') : '';
-                    blockSel.push({
-                        name: sel.name, enhet: sel.enhet || '', source: 'kappe-products',
-                        plate: sel.plate || null, quantityUnit: 'meter', specMode: 'bredde',
-                        bredde: bVal, lmPerSide: L.lm, antallObjekter: L.antall, sider: sVal,
-                        computedTotalLm: ctl,
-                        kappeOrient: orient,
-                        kappeIsoGroup: tagRows ? groupId + '-' + bri : groupId,
-                        kappeIsoGroupName: blockTitle
-                    });
-                }
-            }
-        }
-        // Hele plater (gruppens plate-del) — id «gruppe-0», så de hører til gruppen ved gjenåpning.
-        var plateRows = Array.prototype.slice.call(block.querySelectorAll('.iso-group-plates .iso-card-row'));
-        for (var pi = 0; pi < plateRows.length; pi++) {
-            var pEl = plateRows[pi].querySelector('.isc-plate-antall');
-            var pVal = pEl ? String(pEl.value || '').trim() : '';
-            if (!pVal) continue;
-            if (parseLocaleNum(pVal) <= 0) { showNotificationModal('Fyll inn antall plater, eller fjern tomme.'); return; }
-            // Hele plater uten platemål kan ikke bli m² — spør heller enn å gjette en plate (UKJENT PLATE, script.js).
-            if (hasProduct && !isKappePlateKnown(sel.plate)) { showNotificationModal(t('iso_plates_need_dims')); return; }
-            blockSel.push({
+// Én gruppe (blokk) → linjene «Velg» lagrer. Brukes også av summen i vinduet (gruppens m²), så tallet i vinduet
+// er nøyaktig det ordrekortet og eksporten viser (calcIsoRowM2 på de samme linjene). { sels, err }: err = melding
+// når noe må rettes før Velg (summen bruker linjene uansett).
+function _isoBlockSelections(block, bi) {
+    var sel = block._sel || {};
+    var hasProduct = !!sel.name;
+    var blockSel = [], err = '';
+    // Egendefinert gruppetittel (tom = auto) lagres på hver entry i gruppen.
+    var titleEl = block.querySelector('.iso-group-name');
+    var blockTitle = titleEl ? String(titleEl.value || '').trim() : '';
+    var svinnPct = _isoBlockSvinnPct(block);
+    function push(o) {
+        o.kappeIsoGroupName = blockTitle;
+        if (svinnPct) o.svinnPct = svinnPct;
+        blockSel.push(o);
+    }
+    // En blokk = én gruppe (produkt) med én eller flere SEKSJONER. Hver seksjon
+    // har FELLES LM/Antall (section._isoLengths) som radene arver, med ev.
+    // egen LM/antall pr. rad (_isoRowLen). Hver bredde-rad blir ett entry,
+    // tagget med id «gruppe-seksjon» (f.eks. «0-1») så grupper og seksjoner
+    // gjenskapes ved gjenåpning (+ «-rad» når seksjonen har overstyringer).
+    var sectionEls = Array.prototype.slice.call(block.querySelectorAll('.iso-group-sections .iso-section'));
+    for (var si = 0; si < sectionEls.length; si++) {
+        var section = sectionEls[si];
+        var groupId = bi + '-' + si;
+        // Rader med egen LM/antall: tagg rad-indeks («gruppe-seksjon-rad») så
+        // de gjenskapes som overstyrte rader i SAMME seksjon. Uten overstyring
+        // er id-en uendret («gruppe-seksjon»).
+        var tagRows = _isoSectionHasOv(section);
+        var bRows = Array.prototype.slice.call(section.querySelectorAll('.iso-section-bredder .iso-bredde-row'));
+        for (var bri = 0; bri < bRows.length; bri++) {
+            var brEl = bRows[bri];
+            var bVal = String((brEl.querySelector('.isc-bredde') || {}).value || '').trim();
+            var sVal = String((brEl.querySelector('.isc-sider') || {}).value || '').trim();
+            if (!bVal) continue;  // tom rad
+            var L = _isoRowLen(section, brEl);
+            if (!L.lm && !L.antall) { err = err || 'Fyll inn LM for seksjonen.'; continue; }
+            var lNum = parseLocaleNum(L.lm);
+            var aNum = parseLocaleNum(L.antall);
+            var sNum = parseLocaleNum(sVal);
+            if (!aNum || aNum <= 0 || isNaN(aNum)) aNum = 1;
+            if (!sNum || sNum <= 0 || isNaN(sNum)) sNum = 1;
+            var ctl = (lNum && lNum > 0 && !isNaN(lNum))
+                ? String(Math.round(lNum * aNum * sNum * 100) / 100).replace('.', ',') : '';
+            push({
                 name: sel.name, enhet: sel.enhet || '', source: 'kappe-products',
-                plate: sel.plate || null, quantityUnit: 'stk', specMode: 'plate',
-                computedTotalLm: pVal.replace('.', ','),
-                kappeIsoGroup: bi + '-0',
-                kappeIsoGroupName: blockTitle
+                plate: sel.plate || null, quantityUnit: 'meter', specMode: 'bredde',
+                bredde: bVal, lmPerSide: L.lm, antallObjekter: L.antall, sider: sVal,
+                computedTotalLm: ctl,
+                // calcIsoRowM2 leser antall (= totale løpemeter); addKappeMaterialSelection gjør det samme.
+                antall: ctl,
+                kappeOrient: brEl.dataset.iscOrient || '',
+                kappeIsoGroup: tagRows ? groupId + '-' + bri : groupId
             });
         }
-        // Kapp/plate krever valgt produkt for nettopp denne blokken.
-        if (blockSel.length && !hasProduct) {
-            showNotificationModal(t('kappe_settings_no_products'));
-            return;
-        }
-        selections = selections.concat(blockSel);
+    }
+    // Hele plater (gruppens plate-del) — id «gruppe-0», så de hører til gruppen ved gjenåpning.
+    var plateRows = Array.prototype.slice.call(block.querySelectorAll('.iso-group-plates .iso-card-row'));
+    for (var pi = 0; pi < plateRows.length; pi++) {
+        var pEl = plateRows[pi].querySelector('.isc-plate-antall');
+        var pVal = pEl ? String(pEl.value || '').trim() : '';
+        if (!pVal) continue;
+        if (!(parseLocaleNum(pVal) > 0)) { err = err || 'Fyll inn antall plater, eller fjern tomme.'; continue; }
+        // Hele plater uten platemål kan ikke bli m² — spør heller enn å gjette en plate (UKJENT PLATE, script.js).
+        if (hasProduct && !isKappePlateKnown(sel.plate)) { err = err || t('iso_plates_need_dims'); continue; }
+        push({
+            name: sel.name, enhet: sel.enhet || '', source: 'kappe-products',
+            plate: sel.plate || null, quantityUnit: 'stk', specMode: 'plate',
+            computedTotalLm: pVal.replace('.', ','), antall: pVal.replace('.', ','),
+            kappeIsoGroup: bi + '-0'
+        });
+    }
+    // Ført m² (gruppens m²-del) — id «gruppe-0» som hele plater.
+    var m2Rows = Array.prototype.slice.call(block.querySelectorAll('.iso-group-m2rows .iso-card-row'));
+    for (var mi = 0; mi < m2Rows.length; mi++) {
+        var mEl = m2Rows[mi].querySelector('.isc-m2');
+        var mVal = mEl ? String(mEl.value || '').trim() : '';
+        if (!mVal) continue;
+        if (!(parseLocaleNum(mVal) > 0)) { err = err || t('iso_m2_invalid'); continue; }
+        push({
+            name: sel.name, enhet: sel.enhet || '', source: 'kappe-products',
+            plate: sel.plate || null, quantityUnit: 'm2', specMode: 'm2',
+            computedTotalLm: mVal.replace('.', ','), antall: mVal.replace('.', ','),
+            kappeIsoGroup: bi + '-0'
+        });
+    }
+    // Kapp/plate/m² krever valgt produkt for nettopp denne blokken.
+    if (blockSel.length && !hasProduct) err = err || t('kappe_settings_no_products');
+    return { sels: blockSel, err: err };
+}
+
+function confirmIsoCardPopup() {
+    var selections = [];
+    // Hver produkt-blokk: samle kapp-rader, hele plater og ført m² (_isoBlockSelections).
+    var blocks = Array.prototype.slice.call(document.querySelectorAll('#iso-card-blocks .iso-card-block'));
+    for (var bi = 0; bi < blocks.length; bi++) {
+        var r = _isoBlockSelections(blocks[bi], bi);
+        if (r.err) { showNotificationModal(r.err); return; }
+        selections = selections.concat(r.sels.map(function (o) {
+            // antall bare for utregningen i vinduet — linjen får antall fra computedTotalLm (som før).
+            var c = Object.assign({}, o); delete c.antall; return c;
+        }));
     }
     // Festemiddel-rader: delt lese-logikk (samme som den frittstående popupen).
     var fastRes = _fastenerRowsToSelections(document.getElementById('iso-card-fastener-rows'));

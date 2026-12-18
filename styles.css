@@ -15064,9 +15064,11 @@ body.preview-active .bulk-action-bar { display: none !important; }
    «+ Plate» i knapperaden [+ Rad][+ Plate][+ Seksjon] (05-12-2026). Seksjonene er ikke egne bokser (aldri kort i kort): én seksjon = ingen overskrift;
    2+ = «Seksjon N · Fjern seksjon» med skillestrek over. Gruppenavn-feltet (navn + merknad) står. */
 .iso-group-card--no-product .iso-pane { display: none; }
-.iso-group-card .iso-pane-plate { display: none; border-top: 1px solid var(--divider); margin-top: 10px; padding-top: 8px; }
+/* Luft (18-12-2026, bruker: «kan vi redusere gapet litt …»): kortets eget mellomrom (gap 10 px) er nok — ingen ekstra
+   marg over kapp-radene (var 20 px fra produktet), og like mye luft over og under streken før «Hele plater» (var 10+10 / 8). */
+.iso-group-card .iso-pane-plate { display: none; border-top: 1px solid var(--divider); margin-top: 0; padding-top: 10px; }
 .iso-group-card.iso-group-card--has-plates .iso-pane-plate { display: block; }
-.iso-group-card .iso-pane-kapp { margin-top: 10px; }
+.iso-group-card .iso-pane-kapp { margin-top: 0; }
 /* Ingen kapp-rader (bare hele plater, «+ Plate» fjerner den tomme raden): den tomme kapp-delen skjules, og hele plater
    står like nær produktet som kapp-radene ellers gjør — ingen strek over (det er ingenting å skille fra). Før: tomt felt
    + strek ≈ 49 px mellom produktet og «Hele plater» (bruker 17-12-2026: «hvorfor er det så mye gap …»). Gjelder også
@@ -15079,7 +15081,7 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .iso-group-card .iso-group-plates { display: flex; flex-direction: column; gap: 6px; }
 .iso-group-card .iso-section-foot { margin-top: 8px; gap: 8px; }
 .iso-group-card .iso-section-foot .kappe-add-kapp-btn,
-.iso-group-card .iso-add-plate-btn {
+.iso-group-card :is(.iso-add-plate-btn, .iso-add-m2-btn) {
     flex: 1; min-width: 0; width: 100%; height: var(--control-h); margin: 0; padding: 0 2px; font-size: 14px; white-space: nowrap;
     border-radius: var(--control-radius); border-color: var(--control-border);
 }
@@ -15148,7 +15150,7 @@ body.preview-active .bulk-action-bar { display: none !important; }
 #iso-card-popup .collapse-all-row:has(.collapse-all-btn:disabled) { display: none; }
 /* 4) Eneste rad i gruppen (ingen hele plater): ingen rød × — det er ingenting å fjerne den fra. */
 /*    Plassen til × (og overskriftens tomme kolonne) fjernes også, så feltene går helt ut som navnefeltet under. */
-.iso-group-card:not(:has(.iso-group-plates .iso-card-row)) .iso-group-sections:not(:has(.iso-section ~ .iso-section)):not(:has(.iso-bredde-row ~ .iso-bredde-row)) :is(.iso-bredde-row .kappe-kapp-remove-btn, .iso-bredde-head-del) { display: none; }
+.iso-group-card:not(:has(.iso-group-plates .iso-card-row)):not(:has(.iso-group-m2rows .iso-card-row)) .iso-group-sections:not(:has(.iso-section ~ .iso-section)):not(:has(.iso-bredde-row ~ .iso-bredde-row)) :is(.iso-bredde-row .kappe-kapp-remove-btn, .iso-bredde-head-del) { display: none; }
 /* 4b) Hele plater: ÉN overskrift («Hele plater») over første rad, radene tett som kapp-radene. Gruppens knapperad
    står under platene; seksjonsfoten er tom for siste seksjon (skjules). */
 .iso-group-plates .iso-card-row ~ .iso-card-row .mobile-field > label { display: none; }
@@ -15159,14 +15161,14 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .iso-group-card--no-product .iso-group-foot { display: none; }
 /* 5) «+ Rad / + Plate / + Seksjon» = små tekstknapper uten ramme (bevisst unntak fra .add-btn-rammen inni
    gruppekortet, godkjent av bruker 16-12-2026) — bare «+ Gruppe» under kortet er en stor knapp. */
-.iso-group-card .iso-section-foot { justify-content: flex-start; gap: 18px; margin-top: 4px; }
+.iso-group-card .iso-section-foot { justify-content: flex-start; gap: 0 18px; margin-top: 4px; flex-wrap: wrap; }
 .iso-group-card .iso-section-foot .kappe-add-kapp-btn,
-.iso-group-card .iso-add-plate-btn {
+.iso-group-card :is(.iso-add-plate-btn, .iso-add-m2-btn) {
     flex: 0 0 auto; width: auto; height: 32px; padding: 0 2px; border: none; background: none; box-shadow: none;
     font-size: 14px; font-weight: 500; color: #E8501A;
 }
 .iso-group-card .iso-section-foot .kappe-add-kapp-btn:active,
-.iso-group-card .iso-add-plate-btn:active { opacity: .6; background: none; }
+.iso-group-card :is(.iso-add-plate-btn, .iso-add-m2-btn):active { opacity: .6; background: none; }
 /* PLATE-RADEN I VELGEREN (16-12-2026): «Ukjent» + platene som knapper, under dem den felles LEGG TIL-RADEN
    (.add-row) — «Annen» er borte. Ny plate gløder kort (samme glød som variantvinduet); «bare denne linjen» grått under. */
 #product-dimension-picker-plate-section .kappe-plate-add { margin-top: 8px; }
@@ -15568,3 +15570,24 @@ html.popup-sheets .mat-type-dropdown .dd-nav::before {
 /* Merke-linja (velg flere) ligger UNDER den mørke flaten mens et vindu er åpent — som verktøylinja (14-12-2026,
    bruker: «Del»/«Merk som» som ark ble delvis dekket av merke-linja, z-index 200). Gjelder alle enheter. */
 body:has(:is(.confirm-modal, .spec-popup-backdrop, .fakturaadresse-popup-backdrop, .picker-overlay).active:not([class*="--hidden"])) .bulk-action-bar { z-index: 15; }
+
+/* ── PLATER-VINDUET: FØRT m² + SVINN PR. GRUPPE (18-12-2026) ─────────────────────────────────────────────────
+   Bruker: «jeg ønsker å se den standard satte svinn % i materiale picker hvor vi også kan justere den» + «Vi burde
+   også ha mulighet til å føre kvadratmeter». m²-delen er bygd som «Hele plater» (én overskrift over første rad,
+   strek over når noe står over den); nederst i gruppen: «Svinn [10] %» og gruppens m² til høyre. Bare i vinduet
+   (_isoBlockAddM2AndSvinn) — Kappeskjemaet har ikke disse. */
+.iso-group-card .iso-pane-m2 { display: none; border-top: 1px solid var(--divider); padding-top: 10px; }
+.iso-group-card.iso-group-card--has-m2 .iso-pane-m2 { display: block; }
+.iso-group-card:not(:has(.iso-bredde-row)):not(.iso-group-card--has-plates) .iso-pane-m2 { border-top: none; padding-top: 0; }
+.iso-group-card .iso-group-m2rows { display: flex; flex-direction: column; gap: 6px; }
+.iso-group-m2rows .iso-card-row { margin-bottom: 0; min-height: 0; }
+.iso-group-m2rows .iso-card-row ~ .iso-card-row .mobile-field > label { display: none; }
+.iso-group-card--no-product .iso-group-svinn { display: none; }
+.iso-group-card .iso-group-svinn {
+    display: flex; align-items: center; gap: 8px;
+    border-top: 1px solid var(--divider); padding-top: 10px;
+}
+.iso-group-svinn .iso-svinn-lbl { font-size: 14px; font-weight: 500; color: var(--text-2, #8e8e93); }
+.iso-group-svinn .iso-svinn-field { flex: 0 0 76px; width: 76px; }
+.iso-group-svinn .iso-svinn-field input { font-size: 16px; }   /* 16 px: iPhone zoomer ellers inn */
+.iso-group-svinn .iso-group-m2sum { margin-left: auto; font-size: 15px; font-weight: 600; color: var(--text, #1c1c1e); white-space: nowrap; }
