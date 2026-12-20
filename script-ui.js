@@ -48,6 +48,35 @@ document.addEventListener('click', function(e) {
 // Utenfor appen er _IN_APP false og ingenting her gjør noe.
 var _IN_APP = !!(window.Capacitor && typeof Capacitor.isNativePlatform === 'function' && Capacitor.isNativePlatform()
     && typeof Capacitor.getPlatform === 'function' && Capacitor.getPlatform() === 'android' && typeof Capacitor.nativePromise === 'function');
+// TEST-APPEN «Ordreseddel TEST» (Firesafe-app, byggetype devtest) laster nettsiden fra PC-en (localhost).
+// Den skal BARE bruke testdata (bruker 20-12-2026: «test appen skal være for testing hvor jeg kan lage mange
+// forskjellige skjemaer … uten at ekte appen eller server lagrer det»), men med de ekte prosjektene,
+// materialene osv. (bruker: «alt er tomt … det er mye bedre å teste når jeg har de dataene»):
+//   • Databasen = den LOKALE testdatabasen på PC-en (Firebase emulator med en kopi av de ekte dataene,
+//     Firesafe-app/testdb) — koblet på i index.html (window._FS_TEST_EMU) før script.js starter Firebase.
+//   • Innlogging = automatisk som testbrukeren i testdatabasen (samme bruker-id som brukeren, så egne data og
+//     admin-rettigheter stemmer) — aldri en ekte konto (_testAppSignIn, også fra «Logg inn» via _appSignIn).
+//   • Bilder lastes ikke opp (_fbStorage = null): de blir liggende på telefonen.
+//   • Kom ikke koblingen på (feil) → Firestore får aldri kontakt (disableNetwork) og appen står i «Dev Mode».
+var _TEST_APP = _IN_APP && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
+if (_TEST_APP && !window._FS_TEST_EMU && typeof db !== 'undefined' && db && typeof db.disableNetwork === 'function') {
+    db.disableNetwork().catch(function (e) { console.warn('Test-appen: disableNetwork', e); });
+}
+function _testAppSignIn() {
+    if (!window._FS_TEST_EMU || typeof auth === 'undefined' || !auth) return Promise.resolve(null);
+    return fetch('/_testbruker.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (u) {
+        var tok = JSON.stringify({ sub: u.sub, email: u.email, email_verified: true, name: u.name || '' });
+        return auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(tok));
+    }).catch(function (e) { console.warn('Test-appen: innlogging i testdatabasen', e); return null; });
+}
+if (_TEST_APP && window._FS_TEST_EMU && typeof auth !== 'undefined' && auth) {
+    var _testAutoDone = false;
+    auth.onAuthStateChanged(function (u) {
+        if (u || _testAutoDone) return;
+        _testAutoDone = true;   // én gang pr. oppstart (etter «Logg ut» logger du inn igjen med «Logg inn»)
+        _testAppSignIn();
+    });
+}
 function _appCall(plugin, method, opts) { return Capacitor.nativePromise(plugin, method, opts || {}); }
 function _appCanceled(e) { return /cancel/i.test(String((e && e.code) || '') + ' ' + String((e && e.message) || e || '')); }
 function _appB64(blob) {
@@ -135,6 +164,11 @@ if (_IN_APP) {
 // Returnerer true når appen tar seg av innloggingen (da hopper script.js over vindus-innloggingen).
 function _appSignIn(provider) {
     if (!_IN_APP) return false;
+    if (_TEST_APP) {   // test-appen: bare testdatabasen, aldri en ekte konto (se _TEST_APP)
+        if (window._FS_TEST_EMU) _testAppSignIn();
+        else showNotificationModal('Test-appen bruker bare testdata. Logg inn i den vanlige appen for ekte data.', false);
+        return true;
+    }
     (async function () {
         try {
             var res;
@@ -190,6 +224,9 @@ var _appUpdChecked = 0, _appUpdAsked = 0, _appUpdPending = null;
 // → true = ny APK funnet (og spurt hvis brukeren selv ba om det / trygt ved oppstart)
 async function _appCheckUpdate(fromUser, atStartup) {
     if (!_IN_APP) return false;
+    // Test-appen «Ordreseddel TEST» (laster fra PC-en, localhost) skal aldri tilby den vanlige APK-en som
+    // oppdatering — den er en annen app (Firesafe-app/bygg-test-apk.sh lager ny test-APK ved behov).
+    if (_TEST_APP) return false;
     // Liten fil (app/version.json) → sjekkes like ofte som nettsiden (15 min), ikke bare ved oppstart.
     if (!fromUser && Date.now() - _appUpdChecked < _UPD_EVERY) return !!_appUpdPending;
     _appUpdChecked = Date.now();
@@ -1148,7 +1185,8 @@ function _listCountsFetch(listId, loadedDrafts, loadedSent) {
     var uid = currentUser.uid;
     var run = function () {
         return currentUser.getIdToken().then(function (tok) {
-            var url = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(firebaseConfig.projectId) +
+            // Test-appen: testdatabasen på PC-en (emulatoren), aldri den ekte (se _TEST_APP).
+            var url = (window._FS_TEST_EMU ? 'http://localhost:8085' : 'https://firestore.googleapis.com') + '/v1/projects/' + encodeURIComponent(firebaseConfig.projectId) +
                 '/databases/(default)/documents/users/' + encodeURIComponent(uid) + ':runAggregationQuery';
             // [utkast totalt, sendt, (ferdig = utkast med status 'ferdig')]. Lagret = utkast − ferdig.
             var qs = cols.map(function (col) { return { from: [{ collectionId: col }] }; });
@@ -13242,8 +13280,12 @@ document.addEventListener('DOMContentLoaded', function() {
     function _kbdVvShrink() {
         if (!window.visualViewport) return 0;
         var ih = window.innerHeight || 0;
-        var gap = _vvKbdGap();
-        if (gap >= 0 && gap < _minViewportGap) _minViewportGap = gap;
+        // Negativt avvik (det synlige området en brøkdel HØYERE enn siden, f.eks. 752,29 mot 752 ved skalering 3,5)
+        // = tastaturet nede → 0. Før ble negative målinger forkastet (gap >= 0): da ble første måling med tastaturet
+        // OPPE lagret som «nede», og tastaturet ble aldri sett igjen — arket ble stående bak det (20-12-2026, funnet
+        // i test-appen på brukerens OnePlus Nord 4; samme feil kan ramme alle enheter der avrundingen går den veien).
+        var gap = Math.max(0, _vvKbdGap());
+        if (gap < _minViewportGap) _minViewportGap = gap;
         var d = gap - (_minViewportGap === Infinity ? 0 : _minViewportGap);
         return (d > KEYBOARD_THRESHOLD && d < ih * 0.85) ? Math.round(d) : 0;
     }
@@ -13792,6 +13834,8 @@ document.addEventListener('DOMContentLoaded', function() {
         content._kbdFitsHere = false;
         content._kbdVVKey = null;
         content._kbdRestTop = null;
+        content._kbdHoldTop = null;   // arkets holdte topp (se ark-grenen i _popupKbdSync)
+        content._kbdGlideEnd = 0;
         // Rydd KUN det tastatur-grenen selv har satt. Tidligere fjernet denne
         // `margin` ubetinget ved HVER sync uten tastatur — også rett etter at en
         // popup ble åpnet. Da forsvant topp-forankringens margin-top
@@ -13845,6 +13889,28 @@ document.addEventListener('DOMContentLoaded', function() {
             localStorage.setItem(_KBD_H_KEY, JSON.stringify(o));
         } catch (e) {}
     }
+    // BOKSTAV-TASTATURETS høyde (20-12-2026): talltastaturet er lavere (~30 px på brukerens telefon). Arket plasseres
+    // etter bokstav-tastaturet fra første stund, så toppen står i ro når man bytter fra Postnr. til Gateadresse
+    // (se ark-grenen i _popupKbdSync). Siste målte verdi pr. stående/liggende (ikke maks — bytter man tastatur-app,
+    // gjelder den nye). Enhetsmåling, ikke brukerdata — synkes ikke.
+    function _kbdIsNumField(el) {
+        if (!el || !el.getAttribute) return false;
+        var im = (el.getAttribute('inputmode') || '').toLowerCase(), ty = (el.getAttribute('type') || '').toLowerCase();
+        return im === 'numeric' || im === 'decimal' || im === 'tel' || ty === 'number' || ty === 'tel';
+    }
+    function _kbdRememberText(h) {
+        if (!(h > KEYBOARD_THRESHOLD)) return;
+        try {
+            var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}, k = _kbdOrient() + 'T';
+            if (o[k] === Math.round(h)) return;
+            o[k] = Math.round(h);
+            localStorage.setItem(_KBD_H_KEY, JSON.stringify(o));
+        } catch (e) {}
+    }
+    function _kbdTextH() {
+        try { var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}; if (o[_kbdOrient() + 'T'] > KEYBOARD_THRESHOLD) return o[_kbdOrient() + 'T']; } catch (e) {}
+        return 0;
+    }
     // Husket høyde for denne retningen, eller 0 (appen har aldri sett tastaturet her).
     function _kbdKnownH() {
         try { var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}; if (o[_kbdOrient()] > KEYBOARD_THRESHOLD) return o[_kbdOrient()]; } catch (e) {}
@@ -13886,7 +13952,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (_fbH) kbdGap = _fbH;
         var kbdOpen = kbdGap > 100 && _aeTxt;
-        if (kbdOpen && !_fbH) _kbdRemember(kbdGap);
+        if (kbdOpen && !_fbH) { _kbdRemember(kbdGap); if (!_kbdIsNumField(document.activeElement)) _kbdRememberText(kbdGap); }
         document.querySelectorAll(POPUP_BACKDROP_SELECTOR).forEach(function(bd) {
             var content = bd.querySelector(POPUP_CONTENT_SELECTOR);
             if (!content) return;
@@ -13929,8 +13995,25 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (_kbdVkRect() > innerH - vv.offsetTop - vv.height) avail = Math.min(avail, innerH - _kbdVkRect() - mTop);
                     // Reserven (over): tastaturet er ikke meldt — plasser etter den huskede høyden.
                     if (_fbH && _kbBottom < _fbH) { _kbBottom = _fbH; avail = Math.min(avail, innerH - _fbH - mTop); }
-                    if (content._kbdTopOff == null) {
+                    // TOPPEN STÅR I RO SÅ LENGE TASTATURET ER OPPE (20-12-2026, bruker: søk i «Velg prosjekt» — færre
+                    // treff gjorde arket lavere og søkefeltet hoppet ned for hver bokstav; Fakturaadresse — talltastaturet
+                    // (Postnr.) er lavere enn bokstav-tastaturet, og arket flyttet seg ved bytte av felt). Bunnen står på
+                    // tastaturet som før; toppen flyttes aldri NED mens tastaturet er oppe:
+                    //  - innholdet krymper (søk) → arket holder høyden, den ledige plassen havner over knapperaden;
+                    //  - tastaturet blir lavere (talltastatur) → arket strekkes ned med hvit flate, knappene følger tastaturet;
+                    //  - tastaturet blir høyere → arket blir lavere nedenfra; toppen flyttes OPP bare når innholdet ellers
+                    //    ikke får plass. Arket plasseres fra start etter bokstav-tastaturets høyde (_kbdTextH), så bytte
+                    //    fra Postnr. til Gateadresse ikke flytter det (første gang på enheten flyttes det én gang).
+                    // Holdes som min-høyde: min = plassen fra den holdte toppen ned til tastaturet. Tastaturet lukket →
+                    // høyden følger innholdet igjen (_popupKbdClearContent nullstiller _kbdHoldTop). Gjelder alle ark.
+                    var _first = content._kbdTopOff == null;
+                    var _topLim = innerH - _kbBottom - avail;   // høyeste toppen kan stå
+                    if (_first) {
                         // Første tastatur-sync: start på bunnen (der arket står), så det glir opp med tastaturet.
+                        var _txtH = _kbdTextH();
+                        var _kbPlan = Math.max(_kbBottom, _txtH ? Math.round(_txtH - vv.offsetTop) : 0);
+                        content._kbdHoldTop = Math.max(_topLim, innerH - _kbPlan - content.offsetHeight);
+                        content._kbdGlideEnd = Date.now() + 260;
                         content.style.setProperty('transition', 'none', 'important');
                         content.style.setProperty('position', 'fixed', 'important');
                         content.style.setProperty('bottom', '0px', 'important');
@@ -13943,7 +14026,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     content.style.setProperty('margin', '0 auto', 'important');
                     content.style.setProperty('max-height', avail + 'px', 'important');
                     content.style.setProperty('min-height', '0', 'important');
-                    content.style.setProperty('transition', 'bottom 0.2s ease-out', 'important');
+                    var _natH = content.offsetHeight;   // innholdets egen høyde (maks plassen)
+                    var _holdTop = Math.max(_topLim, content._kbdHoldTop != null ? content._kbdHoldTop : innerH - _kbBottom - _natH);
+                    var _minH = Math.max(0, Math.min(avail, innerH - _kbBottom - _holdTop));
+                    content._kbdHoldTop = Math.min(_holdTop, innerH - _kbBottom - Math.max(_natH, _minH));
+                    content.style.setProperty('min-height', _minH + 'px', 'important');
+                    // Glir bare når tastaturet ÅPNES; senere endringer (talltastatur ↔ bokstaver) følger straks, så toppen
+                    // aldri vipper mens bunnen glir.
+                    content.style.setProperty('transition', Date.now() < (content._kbdGlideEnd || 0) ? 'bottom 0.2s ease-out' : 'none', 'important');
                     content.style.setProperty('bottom', _kbBottom + 'px', 'important');
                     content._kbdTopOff = 0;
                 } else {
@@ -29882,6 +29972,7 @@ async function _kvGetImage(id) {
 // Storage-regler + CORS-oppsett: se firebase-storage-rules.txt / storage-cors.json.
 var IMG_QUEUE_KEY = 'firesafe_img_queue';
 function _fbStorage() {
+    if (_TEST_APP) return null;   // test-appen: bilder blir på telefonen, aldri til den ekte lagringen
     try { return (typeof firebase !== 'undefined' && typeof firebase.storage === 'function') ? firebase.storage() : null; }
     catch (e) { return null; }
 }
@@ -37015,6 +37106,8 @@ function _docsAiOpenSrc(hash) {
 window._docsAiOpenSrc = _docsAiOpenSrc;
 var _docsFnP = null;
 function _docsFunctions() {
+    // Test-appen: serverfunksjonene (AI, Forbedre, lesing av filer) er de EKTE — de kalles aldri derfra.
+    if (_TEST_APP) return Promise.reject(new Error('AI og serverfunksjoner virker ikke i test-appen.'));
     if (_docsFnP) return _docsFnP;
     _docsFnP = new Promise(function (resolve, reject) {
         if (firebase.functions) { resolve(); return; }
@@ -37034,6 +37127,7 @@ function _aiAnswerText(tn) {
 // Strømmet svar (serverfunksjonen askAppStream): NDJSON, én hendelse pr. linje.
 var AI_STREAM_URL = 'https://europe-north1-firesafe-ordreseddler.cloudfunctions.net/askAppStream';
 async function _aiAskStream(payload, onEv) {
+    if (_TEST_APP) { var te = new Error('AI virker ikke i test-appen.'); te.fallback = false; throw te; }   // se _docsFunctions
     var tok = await currentUser.getIdToken();
     var r;
     try {

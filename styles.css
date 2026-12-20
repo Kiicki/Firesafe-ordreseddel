@@ -15627,3 +15627,11 @@ body:has(:is(.confirm-modal, .spec-popup-backdrop, .fakturaadresse-popup-backdro
         min-width: calc((100% - 18px) / 4); max-width: 50%;
     }
 }
+
+/* ARKET KRYMPER ALDRI MENS TASTATURET ER OPPE (20-12-2026): _popupKbdSync holder arkets høyde mens
+   man skriver (søk med færre treff skal ikke flytte toppen/søkefeltet). Den ledige plassen havner
+   over knapperaden — knappene står nederst, rett på tastaturet. */
+html.popup-sheets .popup-kbd > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons, .fakturaadresse-popup-buttons) {
+    margin-top: auto;
+}
+html.popup-sheets :not(#confirm-modal, #unsaved-modal, #input-modal) > .confirm-modal-content.popup-kbd { display: flex; flex-direction: column; }   /* bare ark, ikke dialogene */

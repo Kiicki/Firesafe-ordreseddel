@@ -51,7 +51,7 @@
     })();
     </script>
     <link rel="preload" href="fonts/roboto-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="styles.css?v=1477">
+    <link rel="stylesheet" href="styles.css?v=1478">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" defer></script>
     <!-- PDF.js: brukes til å vise («Vis») den ekte tekst-PDF-en i appen -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" defer></script>
@@ -2966,9 +2966,31 @@
     </div>
     <script>(function () { try { var n = window._sugBadgeEarly; if (!n) return; var d = document.getElementById('menu-pending-dot'); d.textContent = n; d.hidden = false; } catch (e) {} })();</script>
 
-    <script src="lang.js?v=632"></script>
+    <!-- TEST-APPEN «Ordreseddel TEST» (Firesafe-app, 20-12-2026): bruker den LOKALE testdatabasen på PC-en
+         (Firebase emulator: kopi av de ekte dataene, Firesafe-app/testdb) i stedet for den ekte. Virker BARE når
+         siden kjører i Android-skallet fra localhost (= test-appen) — nettsiden og den vanlige appen påvirkes
+         ikke. Kobles på når Firebase startes (før script.js bruker databasen), uten å endre Firebase-koden. -->
+    <script>(function () {
+        try {
+            var C = window.Capacitor;
+            var isTest = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') &&
+                !!(C && typeof C.isNativePlatform === 'function' && C.isNativePlatform());
+            if (!isTest || typeof firebase === 'undefined') return;
+            var init = firebase.initializeApp;
+            firebase.initializeApp = function () {
+                var app = init.apply(this, arguments);
+                try {
+                    app.firestore().useEmulator('localhost', 8085);
+                    app.auth().useEmulator('http://localhost:9099', { disableWarnings: true });
+                    window._FS_TEST_EMU = true;
+                } catch (e) { console.error('Test-appen: kunne ikke koble til testdatabasen', e); }
+                return app;
+            };
+        } catch (e) {}
+    })();</script>
+    <script src="lang.js?v=634"></script>
     <script src="script.js?v=722"></script>
-    <script src="script-ui.js?v=1735"></script>
+    <script src="script-ui.js?v=1741"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('service-worker.js');

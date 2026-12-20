@@ -103,6 +103,16 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
             sheet.querySelectorAll('*').forEach(el => { if (!vis(el) || el.classList.contains('__filler') || el.closest('.__filler')) return; const c = getComputedStyle(el);
               if ((c.overflowY === 'hidden' || c.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 4 && el.clientHeight > 40 && !/tb-wheel|ellips/.test(el.className))
                 issues.push('tastatur i ' + (inp.id || 'felt') + ': innhold KUTTET i ' + (el.id || el.className.split(' ')[0]) + ' (' + el.scrollHeight + ' > ' + el.clientHeight + ' px)'); });
+            // ARKET KRYMPER ALDRI MENS TASTATURET ER OPPE (20-12-2026, bruker: søk med færre treff flyttet toppen/søkefeltet):
+            // innholdet blir mindre (fyllet fjernes) → toppen skal stå, knappene nederst på tastaturet.
+            if (isSheet(sheet) && sheet.contains(document.activeElement)) {
+              const t0 = sheet.getBoundingClientRect().top; filler.remove(); await sleep(400);
+              const r1 = sheet.getBoundingClientRect(), b1 = lowBtn(sheet), vvb1 = window.visualViewport.offsetTop + window.visualViewport.height;
+              if (Math.abs(r1.top - t0) > 2) issues.push('tastatur i ' + (inp.id || 'felt') + ': innholdet krympet → toppen FLYTTET seg ' + Math.round(r1.top - t0) + ' px');
+              if (Math.abs(r1.bottom - vvb1) > 1.5) issues.push('tastatur i ' + (inp.id || 'felt') + ': innholdet krympet → arket ikke på tastaturet');
+              if (b1 && r1.bottom - b1.bottom > 40) issues.push('tastatur i ' + (inp.id || 'felt') + ': innholdet krympet → knappene ikke nederst (' + Math.round(r1.bottom - b1.bottom) + ' px under)');
+              (host || sheet).appendChild(filler); await sleep(300);
+            }
             inp.blur(); window.__kbd(false); await sleep(450);
             check(sheet, 'lukket etter ' + (inp.id || inp.placeholder || 'felt'), issues);
           }
