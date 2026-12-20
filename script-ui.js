@@ -23081,12 +23081,19 @@ function _isoBlockAddM2AndSvinn(block, data) {
     var cur = (data && data.svinnPct != null && String(data.svinnPct).trim() !== '') ? String(data.svinnPct).replace('.', ',') : formatQty(def);
     var line = document.createElement('div');
     line.className = 'iso-group-svinn';
+    // ÉN linje (20-12-2026, bruker: «jeg ønsker å se resultat før og etter svinn» → «den tar opp 3 rader.
+    // kan vi gjøre det mer kompakt?»): «Svinn [10 %]» til venstre, «før → etter» til høyre — grått tall før
+    // svinn, mørkt tall etter svinn (= det som føres på ordreseddelen). Resultatet vises når gruppen har m².
     line.innerHTML =
         '<span class="iso-svinn-lbl" data-i18n="iso_svinn">' + t('iso_svinn') + '</span>' +
-        '<label class="isc-unit-field iso-svinn-field">' +
+        // span, ikke label: .kappe-quad-row/.mobile-field label-reglene skal ikke treffe boksen.
+        '<span class="isc-unit-field iso-svinn-field" onclick="var i=this.querySelector(\'input\'); if (event.target !== i) i.focus()">' +
             '<input type="text" class="isc-svinn" inputmode="decimal" pattern="[0-9,.]*" aria-label="' + escapeHtml(t('iso_svinn')) + '" value="' + escapeHtml(cur) + '" oninput="_isoAfterChange(this)">' +
-            '<span class="isc-unit">%</span></label>' +
-        '<span class="iso-group-m2sum"></span>';
+            '<span class="isc-unit">%</span></span>' +
+        '<span class="iso-svinn-result" title="' + escapeHtml(t('iso_before_svinn') + ' → ' + t('iso_after_svinn')) + '" hidden>' +
+            '<span class="iso-group-m2net"></span>' +
+            '<span class="iso-svinn-arrow" aria-hidden="true">→</span>' +
+            '<span class="iso-group-m2sum"></span></span>';
     body.appendChild(line);
     var rows = pane.querySelector('.iso-group-m2rows');
     ((data && data.m2) || []).forEach(function (v) { rows.appendChild(_createIsoCardM2Row({ antall: v })); });
@@ -23104,11 +23111,11 @@ function _isoBlockSvinnPct(block) {
 function _createIsoCardM2Row(data) {
     var d = data || {};
     var row = document.createElement('div');
-    row.className = 'iso-card-row iso-card-row--calc iso-card-row--m2';
+    row.className = 'iso-card-row iso-card-row--calc iso-card-row--m2 iso-card-row--inline';
     row.innerHTML =
         '<div class="iso-card-row-main">' +
             '<div class="kappe-quad-row">' +
-                '<div class="mobile-field field-required"><label data-i18n="iso_m2_label">' + t('iso_m2_label') + '</label>' +
+                '<div class="mobile-field"><label data-i18n="iso_m2_label">' + t('iso_m2_label') + '</label>' +
                     '<input type="text" class="isc-m2" inputmode="decimal" pattern="[0-9,.]*" value="' + escapeHtml(d.antall || '') + '" oninput="_isoAfterChange(this)"></div>' +
             '</div>' +
             '<button type="button" class="kappe-kapp-remove-btn" onclick="_isoCardRemovePlateRow(this)" title="Fjern rad">' + '&times;' + '</button>' +
@@ -23832,12 +23839,15 @@ function _updateRowsRemoveStates() {}
 function _createIsoCardPlateRow(data) {
     var d = data || {};
     var row = document.createElement('div');
-    row.className = 'iso-card-row iso-card-row--calc';
+    // ÉTT TALL PR. LINJE (20-12-2026): etiketten til venstre, smalt felt i Antall-kolonnen, × til høyre —
+    // samme oppbygning som Kvadratmeter og Svinn (.iso-card-row--inline). Ingen stjerne: linjen finnes bare
+    // fordi man la den til («Velg» sier fra om den står tom).
+    row.className = 'iso-card-row iso-card-row--calc iso-card-row--inline';
     row.innerHTML =
         '<div class="iso-card-row-main">' +
             '<div class="kappe-quad-row">' +
-                // «Hele plater» står bare over FØRSTE rad (CSS) — samme som kapp-radenes ene overskrift.
-                '<div class="mobile-field field-required"><label data-i18n="iso_whole_plates">' + t('iso_whole_plates') + '</label>' +
+                // «Hele plater» står bare ved FØRSTE rad (CSS).
+                '<div class="mobile-field"><label data-i18n="iso_whole_plates">' + t('iso_whole_plates') + '</label>' +
                     '<input type="text" class="isc-plate-antall" inputmode="decimal" pattern="[0-9,.]*" value="' + escapeHtml(d.antall || '') + '" oninput="_isoAfterChange(this)"></div>' +
             '</div>' +
             '<button type="button" class="kappe-kapp-remove-btn" onclick="_isoCardRemovePlateRow(this)" title="Fjern rad">' + '&times;' + '</button>' +
@@ -24700,18 +24710,26 @@ function _updateIsoCardPlateLines() {
     // m² — det som faktisk faktureres (bruker 18-12-2026: «jeg ønsker også å se kvadrat meter når jeg fyller i
     // materiale picker»). Før viste summen bare plater med kjent plate. Pr. gruppe: nederst i gruppen ved svinnet;
     // vinduets «Sum» = alle gruppene (bare ved 2+ grupper — med én gruppe står tallet allerede i gruppen).
-    var totalM2 = 0, groupsWithM2 = 0;
+    // «Før svinn» = de samme linjene regnet med 0 % svinn (svinnPct '0' → _isoSvinnFactor = 1).
+    var totalM2 = 0, totalNet = 0, groupsWithM2 = 0;
     blocks.forEach(function(block, bi) {
-        var gm2 = 0;
-        _isoBlockSelections(block, bi).sels.forEach(function (o) { gm2 += calcIsoRowM2(o) || 0; });
-        var out = block.querySelector('.iso-group-m2sum');
-        if (out) out.textContent = gm2 > 0 ? formatKappeArea(gm2) + ' m²' : '';
-        if (gm2 > 0) { totalM2 += gm2; groupsWithM2++; }
+        var gm2 = 0, gnet = 0;
+        _isoBlockSelections(block, bi).sels.forEach(function (o) {
+            gm2 += calcIsoRowM2(o) || 0;
+            gnet += calcIsoRowM2(Object.assign({}, o, { svinnPct: '0' })) || 0;
+        });
+        var res = block.querySelector('.iso-svinn-result');
+        if (res) {
+            res.hidden = !(gm2 > 0);
+            res.querySelector('.iso-group-m2net').textContent = formatKappeArea(gnet);
+            res.querySelector('.iso-group-m2sum').textContent = formatKappeArea(gm2) + ' m²';
+        }
+        if (gm2 > 0) { totalM2 += gm2; totalNet += gnet; groupsWithM2++; }
     });
     var sumEl = document.getElementById('iso-card-sum');
     if (sumEl) {
         if (blocks.length > 1 && totalM2 > 0) {
-            sumEl.textContent = 'Sum: ' + formatKappeArea(totalM2) + ' m²';
+            sumEl.textContent = t('iso_sum_before_after', formatKappeArea(totalNet), formatKappeArea(totalM2));
             sumEl.style.display = '';
         } else {
             sumEl.textContent = '';

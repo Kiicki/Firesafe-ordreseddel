@@ -15583,11 +15583,47 @@ body:has(:is(.confirm-modal, .spec-popup-backdrop, .fakturaadresse-popup-backdro
 .iso-group-m2rows .iso-card-row { margin-bottom: 0; min-height: 0; }
 .iso-group-m2rows .iso-card-row ~ .iso-card-row .mobile-field > label { display: none; }
 .iso-group-card--no-product .iso-group-svinn { display: none; }
+/* m²-delen rett under hele plater = samme liste (ingen strek, samme 6 px som mellom radene). */
+.iso-group-card.iso-group-card--has-plates .iso-pane-m2 { border-top: none; padding-top: 0; margin-top: -4px; }
+
+/* ÉTT TALL PR. LINJE (20-12-2026): Hele plater, Kvadratmeter og Svinn = etiketten til venstre, smalt felt i
+   samme kolonne som Antall i kapp-radene (4 like kolonner, 6 px mellom), × ytterst. Før: felt i full bredde
+   med etiketten midt over — tomt og tungt for ett lite tall, og ~20 px høyere pr. linje. */
+.iso-card-row--inline .kappe-quad-row > .mobile-field {
+    display: flex; align-items: center; gap: 8px; margin: 0;
+}
+.iso-card-row--inline .mobile-field > label:first-child,
+#iso-card-popup .iso-card-row--inline .kappe-quad-row .mobile-field > label:first-child,
+#kappe-view .iso-card-row--inline .kappe-quad-row .mobile-field > label:first-child {
+    white-space: normal; overflow: visible;
+    flex: 1 1 auto; min-width: 0; margin: 0; padding: 0;
+    text-align: left; font-size: 14px; font-weight: 500; color: var(--text-2, #6e6e73);
+    line-height: 1.25;
+}
+.iso-card-row--inline .mobile-field > :last-child {
+    flex: 0 0 calc((100% - 18px) / 4); width: calc((100% - 18px) / 4); min-width: 0; margin-left: auto;
+}
+.iso-card-row--inline .mobile-field > input:last-child { text-align: center; }
+/* Linje 2, 3 … i samme liste: etiketten skjules (regler over), feltet står i kolonnen (margin-left:auto). */
+
 .iso-group-card .iso-group-svinn {
-    display: flex; align-items: center; gap: 8px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px;
     border-top: 1px solid var(--divider); padding-top: 10px;
 }
-.iso-group-svinn .iso-svinn-lbl { font-size: 14px; font-weight: 500; color: var(--text-2, #8e8e93); }
-.iso-group-svinn .iso-svinn-field { flex: 0 0 76px; width: 76px; }
-.iso-group-svinn .iso-svinn-field input { font-size: 16px; }   /* 16 px: iPhone zoomer ellers inn */
-.iso-group-svinn .iso-group-m2sum { margin-left: auto; font-size: 15px; font-weight: 600; color: var(--text, #1c1c1e); white-space: nowrap; }
+.iso-group-svinn .iso-svinn-lbl { font-size: 14px; font-weight: 500; color: var(--text-2, #6e6e73); }
+.iso-group-svinn .iso-svinn-field { flex: 0 0 64px; width: 64px; height: 40px; justify-content: center; }
+.iso-group-svinn .iso-svinn-field input { font-size: 16px; text-align: right !important; line-height: 40px; }   /* 16 px: iPhone zoomer ellers inn */
+.iso-group-svinn .iso-svinn-field .isc-unit { line-height: 40px; }
+.iso-group-svinn .iso-svinn-result { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.iso-group-svinn .iso-svinn-result[hidden] { display: none; }
+.iso-group-svinn .iso-group-m2net { font-size: 14px; font-weight: 500; color: var(--text-2, #8e8e93); }
+.iso-group-svinn .iso-svinn-arrow { font-size: 13px; color: var(--text-2, #8e8e93); }
+.iso-group-svinn .iso-group-m2sum { font-size: 15px; font-weight: 600; color: var(--text, #1c1c1e); }
+/* Store tall (1234,5) kuttes aldri: feltet vokser med teksten, minst Antall-kolonnens bredde (Chrome/Android;
+   uten støtte står kolonnebredden). */
+@supports (field-sizing: content) {
+    .iso-card-row--inline .mobile-field > input:last-child {
+        field-sizing: content; flex: 0 0 auto; width: auto;
+        min-width: calc((100% - 18px) / 4); max-width: 50%;
+    }
+}
