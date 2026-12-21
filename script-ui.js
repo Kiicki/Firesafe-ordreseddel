@@ -7337,6 +7337,9 @@ window.aiFixRun = aiFixRun; window.aiFixUndo = aiFixUndo;
 var _DIALOG_IDS = { 'confirm-modal': 1, 'unsaved-modal': 1, 'input-modal': 1 };
 var _SHEET_BD_SEL = '.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop';
 var _SHEET_CT_SEL = '.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content';
+// Knapperaden nederst i vinduene (fast nederst mens vinduet ruller med tastaturet oppe — CSS-regelen «MENS DU SKRIVER»
+// i styles.css har samme liste). Fakturaadresse-typen manglet før 21-12-2026: knappene rullet bort på liggende telefon.
+var _SHEET_BTNS_SEL = '.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons, .fakturaadresse-popup-buttons';
 function _popupSheetMode() { return document.documentElement.classList.contains('popup-sheets'); }
 function _isPopupSheet(bd) { return !!bd && _popupSheetMode() && !_DIALOG_IDS[bd.id]; }
 window._isPopupSheet = _isPopupSheet;
@@ -7576,58 +7579,110 @@ function _popupStackSync() {
 // steg. Lukkes vinduet med en knapp, fjernes steget igjen (stille). Gjelder alle .spec-popup-backdrop,
 // .confirm-modal, .fakturaadresse-popup-backdrop og .picker-overlay (helskjermsvinduene) — ny popup med en
 // av disse strukturene er dekket uten ekstra kode.
-var _popHistOn = false, _popHistIgnore = false, _popHistStaleT = null;
-function _popupHistorySync(topEl) {
-    var any = !!topEl;
-    if (any && !_popHistOn) {
-        _popHistOn = true;
+// ÉTT STEG PR. VINDU, OG ALDRI ET NYTT STEG ETTER TILBAKE FØR NESTE TRYKK (21-12-2026, målt på brukerens telefon:
+// Arbeidstid → klokka → tilbake → tilbake gjorde INGENTING). Chrome/WebView hopper over historikk-steg som ble lagt
+// til uten at brukeren har trykket siden forrige historikk-bytte («history manipulation intervention»); Android-
+// skallet spør WebView «kan du gå tilbake?» (canGoBack) → «nei» → telefonens tilbake var død. Før la vi et NYTT steg
+// inne i tilbake-hendelsen (vinduet bak kom fram) — nettopp det Chrome hopper over. Nå:
+//  • hvert åpne vindu har sitt eget steg (state._popupLayer = 1, 2, …), lagt i trykket som åpnet det;
+//  • tilbake = ett steg ned = lukk det øverste vinduet; vinduet bak har allerede sitt steg;
+//  • lar vinduet seg ikke lukke (ulagret-varsel, vindu uten «trykk utenfor»): gå ett steg FREM igjen
+//    (history.forward — et steg som finnes, ikke et nytt);
+//  • mangler det steg ellers (vindu åpnet uten trykk rett etter et tilbake), legges de ved neste trykk.
+var _popHistOn = false, _popHistIgnore = 0, _popHistStaleT = null, _popSyncT = null;
+var _popGesture = true, _popPending = false;   // brukeren har trykket siden siste historikk-bytte
+var _popLastDepth = 0;                         // vindus-steget vi sto på (før et tilbake)
+function _popDepth() { var st = history.state; return st && st._popupLayer ? (+st._popupLayer || 1) : 0; }
+// Vinduer som er åpne (også de som står skjult bak et undervindu og kommer tilbake) + åpen nedtrekksliste.
+function _popLayerCount() {
+    var n = 0;
+    Array.prototype.forEach.call(document.querySelectorAll(_POPUP_STACK_SEL), function (el) {
+        if (!el.classList.contains('active')) return;
+        if (/--hidden\b/.test(el.className) || el.classList.contains('popup-under') || el.classList.contains('popup-under-dd')) { n++; return; }
+        var c = getComputedStyle(el);
+        if (c.display !== 'none' && c.visibility !== 'hidden' && el.getClientRects().length) n++;
+    });
+    if (document.querySelector('.mat-type-backdrop:not([data-closing])')) n++;
+    return n;
+}
+function _popHistApply() {
+    var want = _popLayerCount(), have = _popDepth();
+    if (want > have) {
+        if (!_popGesture) { _popPending = true; _popHistOn = have > 0; return; }   // venter på neste trykk
         clearTimeout(_popHistStaleT);
-        // Står vi allerede på et vindus-steg (tilbake fra en side som ble åpnet FRA vinduet, og vinduet
-        // åpnes igjen — _NAV_REOPEN), brukes det steget; ellers et nytt.
-        if (!(history.state && history.state._popupLayer)) history.pushState(Object.assign({}, history.state || {}, { _popupLayer: true, __popPush: true }), '', location.href);
-    } else if (!any && _popHistOn) {
-        _popHistOn = false;
-        // Lukket med knapp/trykk utenfor: fjern steget — men bare hvis vi fortsatt står på det (har vinduet
-        // åpnet en annen side, ligger det nye steget øverst og skal ikke røres).
-        // Litt senere: en knapp som lukker vinduet og så åpner en side (rett etter), skal få legge sitt steg først.
-        setTimeout(function () {
-            if (!_popHistOn && history.state && history.state._popupLayer) { _popHistIgnore = true; history.back(); }
+        for (var i = have + 1; i <= want; i++) history.pushState(Object.assign({}, history.state || {}, { _popupLayer: i, __popPush: true }), '', location.href);
+    } else if (want < have) {
+        // Lukket med knapp/trykk utenfor: fjern stegene (stille) — litt senere, så en knapp som lukker vinduet og
+        // åpner en side rett etter får legge sitt steg først (da ligger det nye steget øverst og skal ikke røres).
+        clearTimeout(_popSyncT);
+        _popSyncT = setTimeout(function () {
+            var w = _popLayerCount(), h = _popDepth();
+            if (w < h) { _popHistIgnore++; history.go(w - h); _popLastDepth = w; }
         }, 50);
     }
+    _popPending = false;
+    _popHistOn = Math.max(want, have) > 0;
+    _popLastDepth = _popDepth();
 }
+function _popupHistorySync() { _popHistApply(); }
+// Et trykk (eller tast) = Chrome lar oss legge til steg igjen; legg da til det som mangler.
+['pointerup', 'touchend', 'mousedown', 'keydown'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+        if (t === 'keydown' && e.key === 'Escape') return;   // Esc er ikke et «trykk» for Chrome
+        _popGesture = true;
+        if (_popPending) setTimeout(function () { if (_popPending) _popHistApply(); }, 0);
+    }, true);
+});
 function _popupCloseTop(el) {
     // Vinduets egen «trykk utenfor» (onclick med event.target===this). Helskjermsvinduene og vinduer uten
     // slik handler: bruk lukk-knappen i vinduet.
     el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
+window.addEventListener('popstate', function () { _popGesture = false; }, true);   // et historikk-bytte (først)
 window.addEventListener('popstate', function () {
-    if (_popHistIgnore) { _popHistIgnore = false; _navDir = 'fwd'; return; }
-    if (_popHistOn) {
+    var lastD = _popLastDepth; _popLastDepth = _popDepth();
+    if (_popHistIgnore) { _popHistIgnore--; _navDir = 'fwd'; _popHistOn = _popDepth() > 0; return; }
+    var have = _popDepth(), want = _popLayerCount();
+    // Lukk så mange vinduer som det ble gått steg tilbake (aldri flere — da kunne et ulagret-varsel lukkes og åpnes igjen).
+    var nClose = Math.min(want - have, Math.max(1, lastD - have));
+    if (want > have) {
         _navDir = 'fwd';           // samme adresse — ikke et side-bytte
-        _popHistOn = false;
-        // Åpen nedtrekksliste = det man ser (den erstatter vinduet på telefon) → tilbake lukker LISTA først.
-        if (document.querySelector('.mat-type-backdrop:not([data-closing])') && typeof closeMatTypeDropdown === 'function') {
-            closeMatTypeDropdown();
-            setTimeout(_popupStackSync, 0);
-            return;
+        // Lukk øverste vindu (want − have ganger hvis flere steg ble hoppet over).
+        for (var k = 0; k < nClose && k < 5; k++) {
+            var before = _popLayerCount();
+            // Åpen nedtrekksliste = det man ser (den erstatter vinduet på telefon) → tilbake lukker LISTA først.
+            if (document.querySelector('.mat-type-backdrop:not([data-closing])') && typeof closeMatTypeDropdown === 'function') {
+                closeMatTypeDropdown();
+            } else {
+                var all = Array.prototype.slice.call(document.querySelectorAll(_POPUP_STACK_SEL)).filter(function (el) {
+                    if (!el.classList.contains('active')) return false;
+                    var c = getComputedStyle(el); return c.display !== 'none' && c.visibility !== 'hidden' && el.getClientRects().length > 0;
+                });
+                var top = null, tz = -1;
+                all.forEach(function (el) { var z = parseInt(getComputedStyle(el).zIndex, 10) || 0; if (z >= tz) { tz = z; top = el; } });
+                if (top) _popupCloseTop(top);
+            }
+            if (_popLayerCount() >= before) break;   // vinduet ble stående (varsel o.l.)
         }
-        var all = Array.prototype.slice.call(document.querySelectorAll(_POPUP_STACK_SEL)).filter(function (el) {
-            if (!el.classList.contains('active')) return false;
-            var c = getComputedStyle(el); return c.display !== 'none' && c.visibility !== 'hidden' && el.getClientRects().length > 0;
-        });
-        var top = null, tz = -1;
-        all.forEach(function (el) { var z = parseInt(getComputedStyle(el).zIndex, 10) || 0; if (z >= tz) { tz = z; top = el; } });
-        if (top) _popupCloseTop(top);
-        // Fortsatt et vindu åpent (forelderen kom tilbake / vinduet lukkes ikke ved trykk utenfor) → nytt steg.
-        setTimeout(_popupStackSync, 0);
+        _popHistOn = true;
+        setTimeout(function () {
+            _popupStackSync();
+            // Ble vinduet stående? Gå ett steg FREM igjen (steget finnes fortsatt) — aldri et nytt steg nå.
+            var w = _popLayerCount(), h = _popDepth();
+            if (w > h) { _popHistIgnore++; history.forward(); }
+            _popHistOn = Math.max(w, h) > 0;
+            _popLastDepth = w > h ? h + 1 : h;
+        }, 0);
         return;
     }
+    _popHistOn = have > 0;
     // Landet på et gammelt vindus-steg uten åpent vindu (vinduet åpnet en side, og vi gikk tilbake hit).
     // Åpnes vinduet igjen (_NAV_REOPEN), brukes steget; ellers hoppes det over så tilbake aldri er «død».
-    if (history.state && history.state._popupLayer) {
+    if (have > want) {
         clearTimeout(_popHistStaleT);
         _popHistStaleT = setTimeout(function () {
-            if (!_popHistOn && history.state && history.state._popupLayer) { _popHistIgnore = true; history.back(); }
+            var w = _popLayerCount(), h = _popDepth();
+            if (w < h) { _popHistIgnore++; history.go(w - h); _popLastDepth = w; }
         }, 600);
     }
 });
@@ -13353,7 +13408,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // skjermtastaturet aldri, og siden skal ikke flytte seg for et tastatur som ikke finnes. Nettbrett-nettleserne
     // melder skjermtastaturet (visualViewport), så der ventes det på målingen.
     var _IS_PHONE_SCREEN = Math.min(screen.width || 0, screen.height || 0) < 600;
-    function _kbdAssumeUnmeasured() { return IS_TOUCH_DEVICE && _IS_PHONE_SCREEN && !_kbdMeasured; }
+    function _kbdAssumeUnmeasured() { return IS_TOUCH_DEVICE && _IS_PHONE_SCREEN && !_kbdMeasured && !_kbdHwActive(); }
 
     function isFormKeyboardTarget(el) {
         return !!(el && el.nodeType === 1 && isKeyboardOpeningElement(el) && el.closest
@@ -13783,12 +13838,118 @@ document.addEventListener('DOMContentLoaded', function() {
     // sin, samtidig med tastaturet — ikke hopp (bruker 29-11-2026: «scroll, tastatur lukkes, ingen
     // flikker … skal være ganske smooth»). Bruker CSS-egenskapen `translate` (uavhengig av transform,
     // som forhåndsløftet/arkets egen overgang bruker), så bare den vertikale glidningen animeres.
+    // ARKET GLIR MED BEGGE KANTENE (21-12-2026, målt på brukerens telefon): et høyt ark endrer HØYDE når tastaturet
+    // kommer/går (8..449 med tastatur, 125..752 uten). Før ble bare hele arket flyttet (translate) → bunnen og
+    // knappene hoppet 186 px på ett bilde, og så gled resten. Nå glir bunnen (med tastaturet) og høyden samtidig, så
+    // bunnen, knappene og toppen beveger seg jevnt. Samme høyde (Fakturaadresse o.l.) = hele arket flyttes som før.
+    // Arket står i sin ENDELIGE plassering når denne kalles; fromTop/fromBottom = der det sto. Mens glidningen går
+    // (content._glideTok), lar _popupKbdSync arket være; etterpå retter den ev. avvik (f.eks. annen tastaturhøyde).
+    function _sheetGlideEdges(content, fromTop, fromBottom, dur, easing) {
+        var to = content.getBoundingClientRect();
+        var hFrom = fromBottom - fromTop;
+        if (Math.abs(hFrom - to.height) < 3) {
+            var dy = Math.round(fromTop - to.top);
+            if (Math.abs(dy) > 1 && content.animate) content.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], { duration: dur, easing: easing });
+            return;
+        }
+        var innerH = window.innerHeight || 0;
+        var P = ['position', 'left', 'right', 'width', 'top', 'bottom', 'height', 'min-height', 'max-height', 'margin', 'transition'];
+        var saved = {}, mine = {};
+        P.forEach(function (p) { saved[p] = [content.style.getPropertyValue(p), content.style.getPropertyPriority(p)]; });
+        var set = function (p, v) { content.style.setProperty(p, v, 'important'); mine[p] = content.style.getPropertyValue(p); };
+        set('transition', 'none'); set('position', 'fixed'); set('left', Math.round(to.left) + 'px'); set('right', 'auto');
+        set('width', Math.round(to.width) + 'px'); set('top', 'auto'); set('margin', '0'); set('min-height', '0'); set('max-height', 'none');
+        set('bottom', Math.round(innerH - fromBottom) + 'px'); set('height', Math.round(hFrom) + 'px');
+        var tok = {}; content._glideTok = tok;
+        var restore = function () {
+            // Tilbake til det som sto før — bare egenskaper ingen andre har endret i mellomtiden.
+            P.forEach(function (p) { if (content.style.getPropertyValue(p) !== mine[p]) return;
+                if (saved[p][0]) content.style.setProperty(p, saved[p][0], saved[p][1]); else content.style.removeProperty(p); });
+            content._glideTok = null; content._glideStop = null;
+        };
+        content._glideStop = function () { if (content._glideTok === tok) restore(); };   // _sheetRetarget
+        // Start overgangen ETTER at neste bilde er tegnet (to rAF): bildet der tastaturet kommer/går er tungt, og en
+        // overgang som starter før det, er kommet langt når det første bildet vises (= et hopp).
+        requestAnimationFrame(function () { requestAnimationFrame(function () {
+            if (content._glideTok !== tok) return;
+            set('transition', 'bottom ' + dur + 'ms ' + easing + ', height ' + dur + 'ms ' + easing);
+            set('bottom', Math.round(innerH - to.bottom) + 'px'); set('height', Math.round(to.height) + 'px');
+        }); });
+        setTimeout(function () {
+            if (content._glideTok !== tok) return;
+            restore();
+            if (_popupKbdActive) _popupKbdSync();   // rett ev. avvik (glir fra der arket står)
+        }, dur + 80);
+    }
+    // «For trangt»-regelen (se _popupKbdSync) lagt på FØR arket glir mot tastaturet, med feltet rullet fram — ellers
+    // flyttet innholdet seg inni arket når glidningen var ferdig. Samme vilkår som i _popupKbdSync.
+    // Vis feltet i ALLE rulleområdene det ligger i, fra det innerste ut til vinduet (for trangt-regelen: f.eks. Arbeidstid-dagene
+    // = egen rulleboks inni arket — bare arket ble rullet, så feltet lå fortsatt skjult i boksen). Flytter bare det som må
+    // flyttes (står feltet synlig, skjer ingenting), så det kan kjøres flere ganger mens arket legger seg. visTop/visBot =
+    // det synlige av VINDUET (over tastaturet).
+    function _kbdRevealChain(content, field, visTop, visBot) {
+        var tgt = (field.closest && field.closest('[data-kbd-top], [data-kbd-reveal]')) || field;
+        var chain = [];
+        for (var e = tgt.parentElement; e && e !== content; e = e.parentElement) {
+            var oy = getComputedStyle(e).overflowY;
+            if ((oy === 'auto' || oy === 'scroll') && e.scrollHeight > e.clientHeight + 1) chain.push(e);
+        }
+        chain.push(content);
+        var toTop = field.type === 'search' || tgt.hasAttribute('data-kbd-top');
+        chain.forEach(function (sc) {
+            var tr = tgt.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+            var top = sc === content ? visTop : Math.max(sr.top, visTop);
+            var bot = sc === content ? visBot : Math.min(sr.bottom, visBot);
+            if (bot - top < 8) { top = sr.top; bot = sr.bottom; }     // indre boks utenfor det synlige: vis feltet i boksen, vinduet tar resten
+            var d = 0;
+            if (toTop || tr.height > bot - top - 12) d = tr.top - top - 6;
+            else if (tr.bottom > bot - 6) d = tr.bottom - bot + 6;
+            else if (tr.top < top + 6) d = tr.top - top - 6;
+            if (Math.abs(d) >= 1) sc.scrollTop += Math.round(d);
+        });
+    }
+    function _popupKbdIsTight(content, btns, field, avail) {
+        if (!btns || !field || !content.contains(field) || !isKeyboardOpeningElement(field)) return false;
+        var tgt = (field.closest && field.closest('[data-kbd-top], [data-kbd-reveal]')) || field;
+        return avail < Math.min(tgt.getBoundingClientRect().height || field.offsetHeight || 40, 120) + btns.offsetHeight + 48;
+    }
+    function _sheetKbdTightPrep(content, field, avail) {
+        var btns = content.querySelector(':scope > :is(' + _SHEET_BTNS_SEL + ')');
+        if (!_popupKbdIsTight(content, btns, field, avail)) return;
+        content.classList.add('popup-kbd', 'popup-kbd-tight');
+        if (content.scrollHeight <= avail + 1) return;
+        content.classList.add('popup-kbd-scroll');
+        content.style.setProperty('overflow-y', 'auto', 'important');
+        var cr = content.getBoundingClientRect();
+        _kbdRevealChain(content, field, cr.top, cr.top + Math.min(cr.height, avail));
+        content._tightFor = field; content._tightUntil = Date.now() + 900;
+    }
+    // Glidningen mot tastaturet bytter mål der arket står nå (se resize-lytteren ved _sheetUnpan).
+    function _sheetRetarget(content, kbH) {
+        var innerH = window.innerHeight || 0;
+        var cur = content.getBoundingClientRect();
+        content._prePlaceKb = kbH;
+        if (content._glideStop) content._glideStop();
+        if (content.getAnimations) content.getAnimations().forEach(function (an) { if (!(typeof CSSTransition !== "undefined" && an instanceof CSSTransition)) an.cancel(); });
+        content.style.setProperty('transition', 'none', 'important');
+        content.style.setProperty('max-height', Math.max(40, innerH - kbH - 8) + 'px', 'important');
+        content.style.setProperty('bottom', kbH + 'px', 'important');
+        if (document.activeElement && content.contains(document.activeElement)) _sheetKbdTightPrep(content, document.activeElement, innerH - kbH - 8);
+        var d = Math.abs(cur.bottom - (innerH - kbH));
+        _sheetGlideEdges(content, cur.top, cur.bottom, Math.max(120, Math.min(260, Math.round(d * 0.8))), 'cubic-bezier(0.2, 0, 0, 1)');
+    }
     function _popupKbdGlideBack(bd, content) {
-        var from = content._flipFrom;
-        content._flipFrom = null;
+        var from = content._flipFrom, fromB = content._flipFromB;
+        content._flipFrom = null; content._flipFromB = null;
         if (from == null || !bd.classList.contains('active')) return;
-        var d = Math.round(from - content.getBoundingClientRect().top);
+        var r = content.getBoundingClientRect();
+        if (fromB != null && Math.abs((fromB - from) - r.height) >= 3) { _sheetGlideEdges(content, from, fromB, 220, 'ease-out'); return; }
+        var d = Math.round(from - r.top);
         if (Math.abs(d) < 3) return;
+        // Web Animations, ikke CSS-overgang (21-12-2026, målt på telefonen): bildet der tastaturet går ned er tungt
+        // (~100 ms). En CSS-overgang starter FØR det bildet → første bilde viste arket 200 px nede, og så gled resten
+        // sakte. En animasjon starter når bildet er tegnet → hele glidningen synes.
+        if (content.animate) { content.animate([{ translate: '0 ' + d + 'px' }, { translate: '0 0' }], { duration: 220, easing: 'ease-out' }); return; }
         content.style.setProperty('translate', '0 ' + d + 'px');
         requestAnimationFrame(function () {
             if (content._kbdStyled) { content.style.removeProperty('translate'); return; }
@@ -13826,9 +13987,10 @@ document.addEventListener('DOMContentLoaded', function() {
     function _popupKbdClearContent(content) {
         if (!content) return;
         content.querySelectorAll('[data-kbd-shrink]').forEach(function (el) { el.style.removeProperty('--wh-h'); el.classList.remove('kbd-shrunk-out'); });
-        content.classList.remove('popup-kbd', 'popup-kbd-scroll');
+        content.classList.remove('popup-kbd', 'popup-kbd-scroll', 'popup-kbd-tight');
         content.querySelectorAll('[data-kbd-fill]').forEach(function (fl) { fl.style.removeProperty('height'); });
         content._kbdRevealed = null;
+        content._tightFor = null;
         content._kbdRevealedInner = null;
         content._kbdTopOff = null;
         content._kbdFitsHere = false;
@@ -13849,7 +14011,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // fra venstre. Overgangen slås av til plasseringen er tilbake, og på igjen neste bilde.
         content.style.setProperty('transition', 'none', 'important');
         // Husk hvor vinduet sto, så det kan GLI tilbake til plassen sin (se _popupKbdGlideBack).
-        content._flipFrom = content.getBoundingClientRect().top;
+        var _fr = content.getBoundingClientRect(); content._flipFrom = _fr.top; content._flipFromB = _fr.bottom;
         content.style.removeProperty('position');
         content.style.removeProperty('left');
         content.style.removeProperty('right');
@@ -13861,7 +14023,7 @@ document.addEventListener('DOMContentLoaded', function() {
         content.style.removeProperty('margin');
         content.style.removeProperty('z-index');
         void content.offsetHeight;   // ny plassering tegnes UTEN overgang
-        requestAnimationFrame(function () { if (!content._kbdStyled) content.style.removeProperty('transition'); });
+        requestAnimationFrame(function () { if (!content._kbdStyled && !content._glideTok) content.style.removeProperty('transition'); });   // _sheetGlideEdges eier overgangen mens arket glir
         // `margin` (shorthand) over slettet også forankringens margin-top — sett
         // den tilbake (kan være oppdatert av _applyPopupTopAnchor mens tastaturet var åpent).
         if (content._kbdSavedMarginTop) content.style.marginTop = content._kbdSavedMarginTop;
@@ -13879,7 +14041,13 @@ document.addEventListener('DOMContentLoaded', function() {
     // og ulik pr. enhet, så den synkes ikke). Ukjent første gang: anslag (42 % stående, 56 % liggende);
     // den ekte målingen retter et ev. avvik med en liten glidning.
     var _KBD_H_KEY = 'fs_kbd_h';
-    function _kbdOrient() { return (window.innerWidth || 0) > (window.innerHeight || 0) ? 'l' : 'p'; }
+    // Retning + skjermens bredde i CSS-px (21-12-2026): endres «Visningsstørrelse» i Android, endres tastaturets høyde i
+    // CSS-px — da er det en ny måling, ikke den gamle (ga 7–17 px for høyt løft og glidning ned). screen.* er stabil
+    // (innerHeight krymper med tastaturet i eldre WebView).
+    function _kbdOrient() {
+        var sw = Math.round(Math.min((window.screen && screen.width) || 0, (window.screen && screen.height) || 0));
+        return ((window.innerWidth || 0) > (window.innerHeight || 0) ? 'l' : 'p') + (sw || '');
+    }
     // TALL- OG BOKSTAV-TASTATURET HUSKES HVER FOR SEG (20-12-2026): talltastaturet (Postnr., Antall …) er lavere
     // (~30 px på brukerens telefon). Arket flyttes opp FØR tastaturet kommer (_sheetPrePlace) etter høyden til
     // tastaturet DETTE feltet får — ellers ble det løftet for høyt og gled ned igjen.
@@ -13888,14 +14056,25 @@ document.addEventListener('DOMContentLoaded', function() {
         var im = (el.getAttribute('inputmode') || '').toLowerCase(), ty = (el.getAttribute('type') || '').toLowerCase();
         return im === 'numeric' || im === 'decimal' || im === 'tel' || ty === 'number' || ty === 'tel';
     }
+    // ALLE TASTATURER, IKKE BARE GBOARD (21-12-2026, bruker: «husk at alle ikke bruker gboard»): Samsung, SwiftKey m.fl.
+    // har ulike oppsett (og høyder) for telefonnummer, tall, desimaltall, e-post og nettadresse. Høyden huskes derfor pr.
+    // FELTTYPE (inputmode/type), med tall/bokstaver og retningen som reserve. Feil husket høyde (byttet tastatur, endret
+    // tastaturhøyde i innstillingene) rettes av den ekte målingen med en kort glidning, og den nye høyden huskes.
+    function _kbdFieldKind(el) {
+        if (!el || !el.getAttribute) return '';
+        var im = (el.getAttribute('inputmode') || '').toLowerCase(), ty = (el.getAttribute('type') || '').toLowerCase();
+        if (el.tagName === 'TEXTAREA') return 'area';
+        return (im || ty || 'text').replace(/[^a-z]/g, '');
+    }
     function _kbdRemember(h, field) {
         if (!(h > KEYBOARD_THRESHOLD)) return;
+        _kbdHwClear();   // et skjermtastatur er målt → det fysiske tastaturet er ikke (lenger) i bruk
         try {
             var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}, k = _kbdOrient(), h2 = Math.round(h);
-            var kt = k + (_kbdIsNumField(field) ? 'N' : 'T');
-            if (o[k] === h2 && (!field || o[kt] === h2)) return;
+            var kt = k + (_kbdIsNumField(field) ? 'N' : 'T'), kk = field ? k + ':' + _kbdFieldKind(field) : '';
+            if (o[k] === h2 && (!field || (o[kt] === h2 && o[kk] === h2))) return;
             o[k] = h2;
-            if (field) o[kt] = h2;
+            if (field) { o[kt] = h2; o[kk] = h2; }
             localStorage.setItem(_KBD_H_KEY, JSON.stringify(o));
         } catch (e) {}
     }
@@ -13903,15 +14082,96 @@ document.addEventListener('DOMContentLoaded', function() {
     function _kbdKnownH(field) {
         try {
             var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}, k = _kbdOrient();
-            if (field) { var kt = k + (_kbdIsNumField(field) ? 'N' : 'T'); if (o[kt] > KEYBOARD_THRESHOLD) return o[kt]; }
+            if (field) {
+                var kk = k + ':' + _kbdFieldKind(field); if (o[kk] > KEYBOARD_THRESHOLD) return o[kk];
+                var kt = k + (_kbdIsNumField(field) ? 'N' : 'T'); if (o[kt] > KEYBOARD_THRESHOLD) return o[kt];
+            }
             if (o[k] > KEYBOARD_THRESHOLD) return o[k];
+            // Lagret før skjermbredden kom med i nøkkelen (21-12-2026): samme retning uten bredde — så ingen får
+            // «første gang» etter oppdateringen. Den ekte målingen retter et ev. avvik og lagres under den nye nøkkelen.
+            var k0 = k.charAt(0);
+            if (field) {
+                var kk0 = k0 + ':' + _kbdFieldKind(field); if (o[kk0] > KEYBOARD_THRESHOLD) return o[kk0];
+                var kt0 = k0 + (_kbdIsNumField(field) ? 'N' : 'T'); if (o[kt0] > KEYBOARD_THRESHOLD) return o[kt0];
+            }
+            if (o[k0] > KEYBOARD_THRESHOLD) return o[k0];
         } catch (e) {}
         return 0;
     }
+    // FYSISK TASTATUR (Bluetooth/USB) PÅ TELEFON (21-12-2026): ingen skjermtastatur kommer, men vinduet ble løftet etter
+    // den huskede høyden (forhåndsplasseringen og reserven i _popupKbdSync) og sidene antok et tastatur (_kbdAssumeUnmeasured)
+    // → tomrom under. Et skjermtastatur sender bokstaver som tekst-komposisjon (keyCode 229 / «Unidentified»); et fysisk
+    // tastatur sender ekte taster. Kommer en ekte BOKSTAV-tast mens ingen skjermtastatur er målt, er det et fysisk tastatur:
+    // da står vinduer og sider som uten tastatur, til et skjermtastatur faktisk måles igjen (_kbdRemember nullstiller).
+    // Bare bokstaver: noen skjermtastaturer sender sifre/Enter/slett som ekte taster.
+    var _kbdHwOn = false;
+    try { _kbdHwOn = sessionStorage.getItem('fs_kbd_hw') === '1'; } catch (e) {}
+    function _kbdHwActive() { return _kbdHwOn; }
+    function _kbdHwClear() { if (!_kbdHwOn) return; _kbdHwOn = false; try { sessionStorage.removeItem('fs_kbd_hw'); } catch (e) {} }
+    document.addEventListener('keydown', function (e) {
+        if (_kbdHwOn || !IS_TOUCH_DEVICE || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (typeof e.key !== 'string' || e.key.length !== 1 || !/\p{L}/u.test(e.key)) return;
+        if (!isKeyboardOpeningElement(document.activeElement) || _kbdHeight() > 0) return;
+        _kbdHwOn = true;
+        try { sessionStorage.setItem('fs_kbd_hw', '1'); } catch (e2) {}
+        if (window.applyKeyboardLayout) window.applyKeyboardLayout();
+        if (_popupKbdActive) _popupKbdSync();
+    }, true);
     function _kbdExpectedH() {
-        try { var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}; if (o[_kbdOrient()] > KEYBOARD_THRESHOLD) return o[_kbdOrient()]; } catch (e) {}
-        return Math.round((window.innerHeight || 0) * (_kbdOrient() === 'l' ? 0.56 : 0.42));
+        var _kh = _kbdKnownH(null); if (_kh) return _kh;
+        return Math.round((window.innerHeight || 0) * (_kbdOrient().charAt(0) === 'l' ? 0.56 : 0.42));
     }
+
+    // TELEFONEN HAR FORSKJØVET BILDET → TA DET TILBAKE, USYNLIG (21-12-2026, målt på brukerens telefon). Kommer
+    // tastaturet før arket har glidd helt opp (feltet nederst i arket, f.eks. Postnr), forskyver Chrome det synlige
+    // området (vv.offsetTop ~300) for å vise feltet — ETTER at siden har fått beskjed om tastaturet (bare en 'scroll'
+    // på det synlige området, ingen 'resize'). Skjermen viste da arket helt øverst med siden bak forskjøvet, og ~200 ms
+    // senere hoppet alt ned på plass; og når tastaturet gikk ned, nullstilte telefonen forskyvningen på ETT bilde (hopp
+    // på 200–300 px). Nå: arket flyttes opp like mye som forskyvningen, og forskyvningen nullstilles i SAMME bilde
+    // (scrollIntoView på den faste mørke flaten flytter bare det synlige området, aldri siden bak) → ingenting rører
+    // seg på skjermen. Gjelder alle ark med tastatur. Ikke iPhone (forskyver alltid, egen oppførsel) og ikke når
+    // tastaturet legger seg over siden (VK-rektangel).
+    function _sheetUnpan(bd, content) {
+        var vv = window.visualViewport, innerH = window.innerHeight || 0;
+        if (_IS_IOS || !vv || vv.offsetTop < 0.5 || _kbdVkRect() || !bd.scrollIntoView) return false;
+        var kb = Math.round(innerH - vv.height);
+        if (kb < KEYBOARD_THRESHOLD) return false;
+        // Én gang pr. forskyvning: tar nettleseren den ikke tilbake, følger arket den (reserven i _popupKbdSync). Før ble det
+        // prøvd ved hver måling, og bunnen ble satt fram og tilbake → glidningen startet på nytt hele tiden.
+        var key = Math.round(vv.offsetTop) + ':' + kb;
+        if (content._unpanFailed === key) return false;
+        var prevB = content.style.getPropertyValue('bottom'), prevBP = content.style.getPropertyPriority('bottom');
+        var prevT = content.style.getPropertyValue('transition'), prevTP = content.style.getPropertyPriority('transition');
+        content.style.setProperty('transition', 'none', 'important');
+        content.style.setProperty('bottom', kb + 'px', 'important');
+        try { bd.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' }); } catch (e) {}
+        // Bare når forskyvningen faktisk ble borte: ellers må _popupKbdSync se den som NY (følge den straks, uten glidning).
+        if (vv.offsetTop < 0.5) { content._kbdLastVvTop = 0; content._unpanFailed = null; return true; }
+        content._unpanFailed = key;
+        if (prevB) content.style.setProperty('bottom', prevB, prevBP); else content.style.removeProperty('bottom');
+        if (prevT) content.style.setProperty('transition', prevT, prevTP); else content.style.removeProperty('transition');
+        return false;
+    }
+    // TASTATURET MELDES MENS ARKET FORTSATT GLIR OPP (21-12-2026, målt): tastaturet meldes 60–90 ms etter at arket begynte
+    // å gli. Står feltet da fortsatt under tastaturets kant, forskyver Chrome hele bildet for å vise det (se _sheetUnpan).
+    // Derfor: i samme øyeblikk som tastaturet meldes, gjøres resten av glidningen 2,5× raskere, så feltet er synlig før
+    // Chrome bestemmer seg. Bare når feltet faktisk er under kanten (ellers glir arket videre i vanlig fart).
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', function () {
+        var vv = window.visualViewport, ae = document.activeElement;
+        if (!ae || !ae.getBoundingClientRect || _vvKbdGap() < KEYBOARD_THRESHOLD) return;
+        var bd = ae.closest && ae.closest(POPUP_BACKDROP_SELECTOR);
+        if (!bd || !bd.classList.contains('active') || !_isPopupSheet(bd)) return;
+        var content = bd.querySelector(':scope > :is(' + _SHEET_CT_SEL + ')');
+        if (!content || !content.getAnimations || !(content._kbdPreUntil && Date.now() < content._kbdPreUntil)) return;
+        // ANNET TASTATUR ENN DET HUSKEDE (21-12-2026, målt med husket 430 px mot ekte 336: arket gikk 40 px for høyt og
+        // gled ned igjen). Byttet tastatur (SwiftKey, Samsung …), endret tastaturhøyde eller et felt med et annet oppsett:
+        // glidningen BYTTER MÅL der den er, i én bevegelse — aldri forbi og tilbake.
+        var _real = _kbdHeight();
+        if (content._prePlaceKb && _real > KEYBOARD_THRESHOLD && Math.abs(_real - content._prePlaceKb) > 4) { _sheetRetarget(content, _real); return; }
+        if (ae.getBoundingClientRect().bottom <= vv.offsetTop + vv.height - 4) return;
+        content.getAnimations().forEach(function (an) { if (an.playState === 'running' && an.playbackRate < 2.5) an.updatePlaybackRate(2.5); });
+        window._sheetSpeedUps = (window._sheetSpeedUps || 0) + 1;   // telles (feilsøking: hvor ofte sikringen trengs)
+    });
 
     function _popupKbdSync() {
         var vv = window.visualViewport;
@@ -13938,7 +14198,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // borte (tilbake-sveip), brukes ikke reserven — da er det faktisk lukket.
         var _fbH = 0;
         if (_aeTxt && kbdGap <= 100 && IS_TOUCH_DEVICE && _IS_PHONE_SCREEN && _popupKbdSeenFocus !== _kbdFocusAt
-            && Date.now() - _kbdFocusAt >= 350) {
+            && Date.now() - _kbdFocusAt >= 350 && !_kbdHwActive()) {
             var _aeBd = document.activeElement.closest(POPUP_BACKDROP_SELECTOR);
             if (_aeBd && _aeBd.classList.contains('active') && _isPopupSheet(_aeBd)) _fbH = _kbdKnownH(document.activeElement);
         }
@@ -13948,6 +14208,15 @@ document.addEventListener('DOMContentLoaded', function() {
         document.querySelectorAll(POPUP_BACKDROP_SELECTOR).forEach(function(bd) {
             var content = bd.querySelector(POPUP_CONTENT_SELECTOR);
             if (!content) return;
+            if (content._glideTok && bd.classList.contains('active')) {
+                // _sheetGlideEdges eier arket til glidningen er ferdig — men forskyver telefonen bildet MENS arket glir (første
+                // gang uten husket høyde: tastaturet kom før feltet var over kanten), tas det tilbake med en gang, ikke først
+                // når glidningen er ferdig (da hopper hele bildet ~70 px, målt liggende 21-12-2026). Bare når glidningen går
+                // mot den målte tastaturhøyden (ellers retter retarget/neste sync målet først).
+                var _vvG = window.visualViewport;
+                if (_vvG && _vvG.offsetTop > 0.5 && Math.abs((parseFloat(content.style.bottom) || 0) - Math.round((window.innerHeight || 0) - _vvG.height)) < 2) _sheetUnpan(bd, content);
+                return;
+            }
             if (bd.classList.contains('active') && kbdOpen) {
                 if (!content._kbdStyled) {
                     // Første tastatur-sync: husk hvor popupen står NÅ (hvile-
@@ -13998,7 +14267,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     // Ingen husket tilstand: samme felt gir alltid samme plassering. Gjelder alle ark.
                     var _aeS = document.activeElement;
                     var _search = !!(_aeS && content.contains(_aeS) && (_aeS.type === 'search' || (_aeS.closest && _aeS.closest('[data-kbd-top]'))));
-                    if (content._kbdTopOff == null) {
+                    var _firstKb = content._kbdTopOff == null;
+                    var _r0 = _firstKb ? content.getBoundingClientRect() : null;
+                    if (_firstKb) {
                         // Første tastatur-sync: start på bunnen (der arket står), så det glir opp med tastaturet.
                         content.style.setProperty('transition', 'none', 'important');
                         content.style.setProperty('position', 'fixed', 'important');
@@ -14016,10 +14287,22 @@ document.addEventListener('DOMContentLoaded', function() {
                     // Samme kurve på bunn og høyde: toppen av et fullt ark står i ro mens bunnen glir med tastaturet.
                     // Glir når TASTATURET endrer høyde. Forskyver telefonen det synlige området (vv.offsetTop), følger arket
                     // straks — da står det i ro på skjermen (glidning her ga arket som gikk for høyt og gled ned, 20-12-2026).
+                    // Telefonen har forskjøvet bildet → ta det tilbake, usynlig (se _sheetUnpan).
+                    if (vv.offsetTop > 0.5 && _sheetUnpan(bd, content)) _kbBottom = Math.round(innerH - vv.height);
                     var _panChg = content._kbdLastVvTop != null && Math.abs(vv.offsetTop - content._kbdLastVvTop) > 0.5;
                     content._kbdLastVvTop = vv.offsetTop;
-                    content.style.setProperty('transition', _panChg ? 'none' : 'bottom 0.22s ease-out, min-height 0.22s ease-out, max-height 0.22s ease-out', 'important');
-                    content.style.setProperty('bottom', _kbBottom + 'px', 'important');
+                    if (_firstKb && !_panChg && _r0 && _r0.height > 0) {
+                        // Ikke forhåndsplassert (første gang i denne retningen / på enheten, eller fokus uten trykk): høyden
+                        // og bunnen endres SAMMEN fra der arket står. Før fikk arket den lave høyden med en gang mens bunnen
+                        // gled etterpå → toppen hoppet ned (169 px liggende) og gled opp igjen (21-12-2026).
+                        content.style.setProperty('transition', 'none', 'important');
+                        content.style.setProperty('bottom', _kbBottom + 'px', 'important');
+                        var _d0 = Math.abs(_r0.bottom - (innerH - _kbBottom));
+                        _sheetGlideEdges(content, _r0.top, _r0.bottom, Math.max(120, Math.min(260, Math.round(_d0 * 0.8))), 'cubic-bezier(0.2, 0, 0, 1)');
+                    } else {
+                        content.style.setProperty('transition', _panChg ? 'none' : 'bottom 0.22s ease-out, min-height 0.22s ease-out, max-height 0.22s ease-out', 'important');
+                        content.style.setProperty('bottom', _kbBottom + 'px', 'important');
+                    }
                     content._kbdTopOff = 0;
                 } else {
                 content.style.setProperty('transition', 'none', 'important');
@@ -14053,18 +14336,48 @@ document.addEventListener('DOMContentLoaded', function() {
                 // .popup-kbd-scroll), og feltet man skriver i rulles fram — søkefelt til toppen, så lista
                 // under får plassen.
                 content.style.removeProperty('overflow-y');
+                // FOR TRANGT TIL BÅDE FELTET OG KNAPPENE (21-12-2026, målt på liggende telefon: 89 px over tastaturet —
+                // felt 45 + knapper 42 + marger fikk ikke plass; feltet du skrev i ble kuttet av de faste knappene).
+                // Feltet går foran: knapperaden blir en del av det som ruller (ingenting skjules), vinduets marger
+                // krymper, og ingen del av vinduet krymper (et eget rulleområde inni — «Nytt prosjekt» — ble 0 px høyt,
+                // og feltet forsvant inni det): hele vinduet er ETT rulleområde. ✓-tasten lukker tastaturet, og da står
+                // knappene der igjen. Avgjøres FØR rulle-sjekken: et rulleområde som krymper til 0 kan ellers få vinduet
+                // til å se ut som om alt får plass. Gjelder alle vinduer (_sheetKbdTightPrep bruker samme regel).
+                var _btnsAll = content.querySelector(':scope > :is(' + _SHEET_BTNS_SEL + ')');
+                var _tight = _popupKbdIsTight(content, _btnsAll, document.activeElement, avail);
+                content.classList.toggle('popup-kbd-tight', _tight);
                 var _scroll = content.scrollHeight > avail + 1;
                 if (_scroll) content.style.setProperty('overflow-y', 'auto', 'important');
                 content.classList.toggle('popup-kbd-scroll', _scroll);
+                var _btnsLive = _tight ? null : _btnsAll;   // knapperaden som står fast (null = ruller med)
                 var _ae = document.activeElement;
-                if (_scroll && _ae && content.contains(_ae) && content._kbdRevealed !== _ae) {
+                if (_tight && _scroll && _ae && content.contains(_ae)) {
+                    // For trangt: hele kjeden av rulleområder, gjentatt mens arket legger seg (900 ms etter fokus) —
+                    // deretter er rullingen din (du kan rulle bort fra feltet uten at vinduet ruller tilbake).
+                    if (content._tightFor !== _ae) { content._tightFor = _ae; content._tightUntil = Date.now() + 900; }
+                    if (Date.now() < content._tightUntil) {
+                        var _crT = content.getBoundingClientRect();
+                        var _fsT = (_sheet && typeof _kbBottom === 'number') ? Math.min(0, ((window.innerHeight || 0) - _kbBottom) - _crT.bottom) : 0;
+                        _kbdRevealChain(content, _ae, _crT.top, Math.min(_crT.bottom + _fsT, _crT.top + avail));
+                        clearTimeout(content._kbdRevealT);
+                        content._kbdRevealT = setTimeout(function () { if (document.activeElement === _ae && content._kbdStyled) _popupKbdSync(); }, 280);
+                    }
+                    content._kbdRevealed = _ae;
+                } else if (_scroll && _ae && content.contains(_ae) && content._kbdRevealed !== _ae) {
                     content._kbdRevealed = _ae;
                     var _tgt = (_ae.closest && _ae.closest('[data-kbd-top], [data-kbd-reveal]')) || _ae;
                     var _cr = content.getBoundingClientRect(), _tr = _tgt.getBoundingClientRect();
-                    var _btns = content.querySelector(':scope > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons)');
+                    var _btns = _btnsLive;
                     // Knapperaden står fast (sticky) nederst — dens faktiske topp er grensen (arket har luft
                     // under knappene, så «bunn − knappehøyde» ga 20 px for lavt; 04-12-2026).
-                    var _visBot = _btns ? Math.min(_btns.getBoundingClientRect().top, _cr.top + avail) : Math.min(_cr.bottom, _cr.top + avail);
+                    // ARK: regn mot der knapperaden står når arket er FRAMME, ikke midt i glidningen (21-12-2026, målt:
+                    // tall → bokstaver = tastaturet 33 px høyere, bunnen glir 0,22 s; feltet ble rullet fram mot bunnen
+                    // midt i glidningen og havnet 19 px bak knapperaden). Arket som ruller har fast topp, så knapperaden
+                    // flytter seg like mye som bunnen.
+                    var _finShift = (_sheet && typeof _kbBottom === 'number') ? Math.min(0, ((window.innerHeight || 0) - _kbBottom) - _cr.bottom) : 0;
+                    var _visBot = _btns ? Math.min(_btns.getBoundingClientRect().top + _finShift, _cr.top + avail) : Math.min(_cr.bottom + _finShift, _cr.top + avail);
+                    // Arket er ikke framme ennå (krymper) → det kan ikke rulles langt nok nå; sjekk igjen når det står.
+                    if (_finShift < -1) { clearTimeout(content._kbdRevealT); content._kbdRevealT = setTimeout(function () { if (document.activeElement === _ae && content._kbdStyled) { content._kbdRevealed = null; _popupKbdSync(); } }, 260); }
                     if (_ae.type === 'search' || _tgt.hasAttribute('data-kbd-top')) content.scrollTop += Math.round(_tr.top - _cr.top);
                     else if (_tr.bottom > _visBot) content.scrollTop += Math.round(_tr.bottom - _visBot + 8);
                     else if (_tr.top < _cr.top) content.scrollTop += Math.round(_tr.top - _cr.top - 8);
@@ -14081,7 +14394,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
                 if (_scroll) content.querySelectorAll('[data-kbd-fill]').forEach(function (fl) {
                     var cr2 = content.getBoundingClientRect();
-                    var bt = content.querySelector(':scope > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons)');
+                    var bt = _btnsLive;
                     var visTop = cr2.top, visBot = Math.min(cr2.bottom, cr2.top + avail) - (bt ? bt.offsetHeight : 0) - 8;
                     var fTop = fl.getBoundingClientRect().top;
                     if (fTop < visTop || fTop > visBot) return;
@@ -14093,13 +14406,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 var _ae2 = document.activeElement;
                 // Ingen «allerede gjort»-merke: høyden på lista settes først etter et par runder, så sjekken
                 // gjøres hver gang — den flytter bare når feltet faktisk er skjult.
-                if (_ae2 && content.contains(_ae2)) {
+                if (_ae2 && content.contains(_ae2) && !_tight) {
                     var _isc = _ae2.parentElement;
                     while (_isc && _isc !== content) { var _oy = getComputedStyle(_isc).overflowY; if (_oy === 'auto' || _oy === 'scroll') break; _isc = _isc.parentElement; }
                     if (_isc && _isc !== content) {
                         var _cr4 = content.getBoundingClientRect(), _sr4 = _isc.getBoundingClientRect();
-                        var _bt4 = content.querySelector(':scope > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons)');
-                        var _lim = Math.min(_sr4.bottom, _bt4 ? _bt4.getBoundingClientRect().top : Math.min(_cr4.bottom, _cr4.top + avail));
+                        var _bt4 = _btnsLive;
+                        var _fs4 = (_sheet && typeof _kbBottom === 'number') ? Math.min(0, ((window.innerHeight || 0) - _kbBottom) - _cr4.bottom) : 0;   // se _finShift over
+                        var _lim = Math.min(_sr4.bottom, _bt4 ? _bt4.getBoundingClientRect().top + _fs4 : Math.min(_cr4.bottom, _cr4.top + avail));
                         var _fr = _ae2.getBoundingClientRect();
                         if (_fr.bottom > _lim) _isc.scrollTop += Math.round(_fr.bottom - _lim + 8);
                         else if (_fr.top < _sr4.top) _isc.scrollTop -= Math.round(_sr4.top - _fr.top + 8);
@@ -14172,9 +14486,9 @@ document.addEventListener('DOMContentLoaded', function() {
         // Bare når appen HAR SETT tastaturet på enheten (i denne retningen): uten husket høyde ble arket løftet etter et
         // anslag og gled ned igjen når tastaturet uteble — i DevTools/PC/fysisk tastatur hver gang (bruker 09-12-2026:
         // «blir plassert øverst og så nederst»). Første gang på en telefon: arket følger tastaturet når det kommer.
-        var kbH = _kbdKnownH(field);
+        var kbH = _kbdHwActive() ? 0 : _kbdKnownH(field);   // fysisk tastatur: ingen skjermtastatur kommer
         if (!kbH) return;
-        var fromTop = content.getBoundingClientRect().top;   // der arket ER nå (midt i glidningen)
+        var _fromR = content.getBoundingClientRect(), fromTop = _fromR.top;   // der arket ER nå (midt i glidningen)
         content._kbdRestTop = fromTop;
         content._kbdSavedMarginTop = content.style.marginTop;
         content._kbdSavedMinHeight = content.style.minHeight;
@@ -14189,18 +14503,74 @@ document.addEventListener('DOMContentLoaded', function() {
         content.style.setProperty('top', 'auto', 'important');
         content.style.setProperty('margin', '0 auto', 'important');
         content.style.setProperty('min-height', '0', 'important');
-        content.style.setProperty('max-height', Math.max(120, innerH - kbH - 8) + 'px', 'important');
+        // Samme høyde som _popupKbdSync gir (plassen over tastaturet − 8). Før minst 120 px: liggende telefon har bare ~89 px
+        // → arket gikk 31 px over kanten og hoppet ned når målingen kom (21-12-2026).
+        content.style.setProperty('max-height', Math.max(40, innerH - kbH - 8) + 'px', 'important');
         content.style.setProperty('bottom', kbH + 'px', 'important');
-        var dy = fromTop - content.getBoundingClientRect().top;
-        if (dy > 1 && content.animate) {
-            content.animate([{ transform: 'translateY(' + Math.round(dy) + 'px)' }, { transform: 'none' }],
-                { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
-        }
+        _sheetKbdTightPrep(content, field, innerH - kbH - 8);
+        content._prePlaceKb = kbH;
+        // KORT: tastaturet meldes 60–90 ms etter trykket, og da må feltet allerede stå over tastaturets kant — ellers
+        // forskyver Chrome hele bildet (se _sheetUnpan og resize-lytteren over). 285 ms med en sen kurve ga forskyvning
+        // annenhver gang for Postnr (målt på telefonen 21-12-2026).
+        var _dist = Math.abs(_fromR.bottom - ((window.innerHeight || 0) - kbH));
+        // JEVN FART PÅ ALLE TELEFONER (21-12-2026, målt med skjermopptak). Feltet må være over tastaturets kant når
+        // tastaturet meldes (~0,4 av tida) — det krever fart, uansett kurve (en roligere utoverkurve og FLIP med transform
+        // ga forskyvning igjen; Chrome regner med der feltet VISES). Androids tastaturkurve 0.2, 0, 0, 1 starter sakte og
+        // tar igjen i midten: 4× snittfarten (135 px på ett bilde når arket flyttes 380 px på en stor telefon).
+        // Kurven under er like langt framme ved 0,3 og 0,4 av tida, men med 57 % av toppfarten (jevn fart, så myk slutt).
+        // Varigheten følger avstanden, så farten er den samme på små og store telefoner.
+        _sheetGlideEdges(content, fromTop, _fromR.bottom, Math.max(160, Math.min(360, Math.round(_dist * 0.48))), 'cubic-bezier(0.45, 1, 0.35, 1)');
         // Kom tastaturet aldri: rydd (arket glir ned på plassen sin).
         setTimeout(function () { if (_popupKbdActive) _popupKbdSync(); }, 950);
     }
-    window._sheetPrePlace = function (f) { if (IS_TOUCH_DEVICE && isKeyboardOpeningElement(f)) _sheetPrePlace(f); };
+    // ET TRYKK SOM GIR FOKUS ER FERDIG FØR ARKET FLYTTES (21-12-2026, bruker: «trykker jeg ny etasje eller område
+    // feltet så lukkes bare popupen»). Feltet får fokus midt i trykket (mousedown); klikket kommer etterpå på SAMME
+    // punkt. Ble arket flyttet opp i fokus-øyeblikket, lå den mørke flaten under fingeren når klikket kom → vinduet
+    // lukket. Nå: fokus fra et trykk → arket flyttes først når klikket er levert (maks 350 ms). Programmert fokus
+    // (vinduet åpnes med feltet i fokus) flyttes straks som før.
+    // Bare når trykket ikke er FERDIG ennå (fingeren traff feltet: pointerdown uten klikk etter). Åpnet trykket
+    // vinduet (klikket er levert, feltet får fokus i åpningen), flyttes arket straks i ÉN glidning — ellers gled det
+    // først til bunnen og så opp til tastaturet (målt på brukerens telefon 21-12-2026).
+    var _ptrDownAt = 0, _clickAt = 0;
+    document.addEventListener('pointerdown', function () { _ptrDownAt = performance.now(); }, true);
+    document.addEventListener('click', function () { _clickAt = performance.now(); }, true);
+    window._sheetPrePlace = function (f) {
+        if (!IS_TOUCH_DEVICE || !isKeyboardOpeningElement(f)) return;
+        if (performance.now() - _ptrDownAt > 600 || _clickAt >= _ptrDownAt) {
+            // Etter vinduets åpne-observatør (microtask i kø fra da vinduet ble aktivt): et vindu som åpnes med et felt i
+            // fokus i SAMME trykk (Fakturaadresse fra Nytt prosjekt) starter da glidningen fra bunnen (åpne-animasjonen)
+            // i ett strøk. Før kolliderte de to (arket gikk 31 px ned og så opp, målt på telefonen 21-12-2026).
+            Promise.resolve().then(function () { if (document.activeElement === f) _sheetPrePlace(f); });
+            return;
+        }
+        var done = false;
+        var go = function () {
+            if (done) return; done = true;
+            document.removeEventListener('click', go, true);
+            setTimeout(function () { if (document.activeElement === f) _sheetPrePlace(f); }, 0);   // etter klikkets egne handlere
+        };
+        document.addEventListener('click', go, true);
+        setTimeout(go, 350);
+    };
     document.addEventListener('focusin', function (e) { window._sheetPrePlace(e.target); }, true);
+    // SAMME felt trykket igjen etter at tastaturet ble lukket (tilbake / tilbake-sveip — feltet beholder fokus): ingen
+    // focusin, men tastaturet kommer igjen → flytt arket på samme måte (etter klikket).
+    document.addEventListener('click', function (e) {
+        var f = e.target;
+        if (f !== document.activeElement || !IS_TOUCH_DEVICE || !isKeyboardOpeningElement(f) || _vvKbdGap() > 100) return;
+        setTimeout(function () { if (document.activeElement === f) _sheetPrePlace(f); }, 0);
+    }, true);
+    // Sikring: et klikk på den mørke flaten rett etter at et felt i SAMME vindu fikk fokus, kommer fra trykket i feltet
+    // (vinduet flyttet seg under fingeren for tastaturet) — aldri et ønske om å lukke. Gjelder alle vinduer.
+    var _fieldFocusBd = null, _fieldFocusAt = 0;
+    document.addEventListener('focusin', function (e) {
+        var bd = e.target && e.target.closest && isKeyboardOpeningElement(e.target) && e.target.closest(POPUP_BACKDROP_SELECTOR);
+        if (bd) { _fieldFocusBd = bd; _fieldFocusAt = performance.now(); }
+    }, true);
+    document.addEventListener('click', function (e) {
+        if (e.target !== _fieldFocusBd || performance.now() - _fieldFocusAt > 600) return;
+        e.stopImmediatePropagation(); e.preventDefault();
+    }, true);
 
     function _popupKbdActivate() {
         if (_popupKbdActive) { _popupKbdSync(); return; }

@@ -14716,6 +14716,24 @@ html.popup-sheets :is(.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popu
     box-shadow: 0 -6px 24px rgba(0,0,0,0.16) !important;
     padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
 }
+/* LANGE ARK RULLER INNI, KNAPPENE STÅR NEDERST — ALLTID, ikke bare med tastaturet oppe (21-12-2026, målt på liggende
+   telefon, 314 px høy: klokka i Arbeidstid hadde knappene under skjermkanten, og produktvelgerens lister ble klemt til
+   8 px — arkene hadde overflow:hidden). Får innholdet plass, endres ingenting (lister som skal krympe, krymper fortsatt);
+   får det ikke plass, ruller arket og knapperaden står fast nederst. */
+html.popup-sheets :is(.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop):not(#confirm-modal, #unsaved-modal, #input-modal)
+    > :is(.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content) {
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: contain;
+}
+html.popup-sheets :is(.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop):not(#confirm-modal, #unsaved-modal, #input-modal)
+    > :is(.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content)
+    > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons, .fakturaadresse-popup-buttons) {
+    position: sticky; bottom: 0; z-index: 3; background: inherit;
+    box-shadow: 0 24px 0 0 #fff;   /* hvit også i arkets bunnmarg, så det som ruller under ikke titter fram der */
+}
+/* Lister som ellers klemmes til nesten ingenting når arket er lavt (produktvelgerens to kolonner). */
+html.popup-sheets .kappe-picker-split { min-height: min(171px, var(--ppl-h, 171px)); }   /* aldri høyere enn innholdet (få dimensjoner = ikke tomrom) */
 /* Håndtaket (dra ned for å lukke — script-ui.js «DRA ARKET NED»). */
 html.popup-sheets :is(.spec-popup-backdrop, .confirm-modal, .fakturaadresse-popup-backdrop):not(#confirm-modal, #unsaved-modal, #input-modal)
     > :is(.confirm-modal-content, .spec-popup-sheet, .fakturaadresse-popup-sheet, .template-editor-content)::before,
@@ -14768,7 +14786,7 @@ html.popup-sheets :is(#action-popup, #profile-info-modal) > .confirm-modal-conte
       resten er rulleinnhold. Feltet man skriver i rulles fram; søkefelt/[data-kbd-top] til toppen.
       Rulling lukker tastaturet — da får alt plass igjen. (Før: data-kbd-hide skjulte deler.)
    3) Tastaturets ✓-tast lukker tastaturet (script-ui.js, «TASTATURETS ✓-TAST»). */
-.popup-kbd-scroll > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons) {
+.popup-kbd-scroll > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons, .fakturaadresse-popup-buttons) {
     position: sticky; bottom: 0; z-index: 3; background: inherit;
     /* Hvit flate også i vinduets bunnmarg (det som ruller under knappene skal ikke titte fram der),
        og en tynn strek over som viser at innholdet fortsetter under. */
@@ -14777,6 +14795,11 @@ html.popup-sheets :is(#action-popup, #profile-info-modal) > .confirm-modal-conte
 /* Felt som vokser mens man skriver (Område, flere linjer): nettleseren holder skrivemerket synlig —
    scroll-padding sørger for at det havner OVER den faste knapperaden, ikke bak den (29-11-2026). */
 .popup-kbd-scroll { scroll-padding-bottom: 76px; }
+/* For trangt til både feltet og knappene (liggende telefon, 21-12-2026): feltet går foran — knapperaden ruller med
+   (ingenting skjules), og vinduets marger krymper. Satt av _popupKbdSync. */
+.popup-kbd-scroll.popup-kbd-tight { padding-top: 8px !important; padding-bottom: 8px !important; scroll-padding-bottom: 8px; }
+html .popup-kbd-tight > * { flex-shrink: 0 !important; }
+html .popup-kbd-scroll.popup-kbd-tight > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons, .fakturaadresse-popup-buttons) { position: static !important; box-shadow: none !important; }
 /* Lister som ellers ville krympet til nesten ingenting når alt står igjen: minst ~4 rader. */
 .popup-kbd .kappe-picker-split { flex: none; height: 228px; }   /* fin høyde settes av _popupKbdSync ([data-kbd-fill]) */
 
