@@ -13834,8 +13834,8 @@ document.addEventListener('DOMContentLoaded', function() {
         content._kbdFitsHere = false;
         content._kbdVVKey = null;
         content._kbdRestTop = null;
-        content._kbdHoldTop = null;   // arkets holdte topp (se ark-grenen i _popupKbdSync)
-        content._kbdGlideEnd = 0;
+        content.classList.remove('popup-kbd-full');
+        content._kbdLastVvTop = null;
         // Rydd KUN det tastatur-grenen selv har satt. Tidligere fjernet denne
         // `margin` ubetinget ved HVER sync uten tastatur — også rett etter at en
         // popup ble åpnet. Da forsvant topp-forankringens margin-top
@@ -13880,40 +13880,32 @@ document.addEventListener('DOMContentLoaded', function() {
     // den ekte målingen retter et ev. avvik med en liten glidning.
     var _KBD_H_KEY = 'fs_kbd_h';
     function _kbdOrient() { return (window.innerWidth || 0) > (window.innerHeight || 0) ? 'l' : 'p'; }
-    function _kbdRemember(h) {
-        if (!(h > KEYBOARD_THRESHOLD)) return;
-        try {
-            var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {};
-            if (o[_kbdOrient()] === Math.round(h)) return;
-            o[_kbdOrient()] = Math.round(h);
-            localStorage.setItem(_KBD_H_KEY, JSON.stringify(o));
-        } catch (e) {}
-    }
-    // BOKSTAV-TASTATURETS høyde (20-12-2026): talltastaturet er lavere (~30 px på brukerens telefon). Arket plasseres
-    // etter bokstav-tastaturet fra første stund, så toppen står i ro når man bytter fra Postnr. til Gateadresse
-    // (se ark-grenen i _popupKbdSync). Siste målte verdi pr. stående/liggende (ikke maks — bytter man tastatur-app,
-    // gjelder den nye). Enhetsmåling, ikke brukerdata — synkes ikke.
+    // TALL- OG BOKSTAV-TASTATURET HUSKES HVER FOR SEG (20-12-2026): talltastaturet (Postnr., Antall …) er lavere
+    // (~30 px på brukerens telefon). Arket flyttes opp FØR tastaturet kommer (_sheetPrePlace) etter høyden til
+    // tastaturet DETTE feltet får — ellers ble det løftet for høyt og gled ned igjen.
     function _kbdIsNumField(el) {
         if (!el || !el.getAttribute) return false;
         var im = (el.getAttribute('inputmode') || '').toLowerCase(), ty = (el.getAttribute('type') || '').toLowerCase();
         return im === 'numeric' || im === 'decimal' || im === 'tel' || ty === 'number' || ty === 'tel';
     }
-    function _kbdRememberText(h) {
+    function _kbdRemember(h, field) {
         if (!(h > KEYBOARD_THRESHOLD)) return;
         try {
-            var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}, k = _kbdOrient() + 'T';
-            if (o[k] === Math.round(h)) return;
-            o[k] = Math.round(h);
+            var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}, k = _kbdOrient(), h2 = Math.round(h);
+            var kt = k + (_kbdIsNumField(field) ? 'N' : 'T');
+            if (o[k] === h2 && (!field || o[kt] === h2)) return;
+            o[k] = h2;
+            if (field) o[kt] = h2;
             localStorage.setItem(_KBD_H_KEY, JSON.stringify(o));
         } catch (e) {}
     }
-    function _kbdTextH() {
-        try { var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}; if (o[_kbdOrient() + 'T'] > KEYBOARD_THRESHOLD) return o[_kbdOrient() + 'T']; } catch (e) {}
-        return 0;
-    }
-    // Husket høyde for denne retningen, eller 0 (appen har aldri sett tastaturet her).
-    function _kbdKnownH() {
-        try { var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}; if (o[_kbdOrient()] > KEYBOARD_THRESHOLD) return o[_kbdOrient()]; } catch (e) {}
+    // Husket høyde for denne retningen (for tastaturet feltet får, når det er kjent), eller 0 (aldri sett tastaturet her).
+    function _kbdKnownH(field) {
+        try {
+            var o = JSON.parse(localStorage.getItem(_KBD_H_KEY) || '{}') || {}, k = _kbdOrient();
+            if (field) { var kt = k + (_kbdIsNumField(field) ? 'N' : 'T'); if (o[kt] > KEYBOARD_THRESHOLD) return o[kt]; }
+            if (o[k] > KEYBOARD_THRESHOLD) return o[k];
+        } catch (e) {}
         return 0;
     }
     function _kbdExpectedH() {
@@ -13948,11 +13940,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (_aeTxt && kbdGap <= 100 && IS_TOUCH_DEVICE && _IS_PHONE_SCREEN && _popupKbdSeenFocus !== _kbdFocusAt
             && Date.now() - _kbdFocusAt >= 350) {
             var _aeBd = document.activeElement.closest(POPUP_BACKDROP_SELECTOR);
-            if (_aeBd && _aeBd.classList.contains('active') && _isPopupSheet(_aeBd)) _fbH = _kbdKnownH();
+            if (_aeBd && _aeBd.classList.contains('active') && _isPopupSheet(_aeBd)) _fbH = _kbdKnownH(document.activeElement);
         }
         if (_fbH) kbdGap = _fbH;
         var kbdOpen = kbdGap > 100 && _aeTxt;
-        if (kbdOpen && !_fbH) { _kbdRemember(kbdGap); if (!_kbdIsNumField(document.activeElement)) _kbdRememberText(kbdGap); }
+        if (kbdOpen && !_fbH) _kbdRemember(kbdGap, document.activeElement);
         document.querySelectorAll(POPUP_BACKDROP_SELECTOR).forEach(function(bd) {
             var content = bd.querySelector(POPUP_CONTENT_SELECTOR);
             if (!content) return;
@@ -13995,25 +13987,19 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (_kbdVkRect() > innerH - vv.offsetTop - vv.height) avail = Math.min(avail, innerH - _kbdVkRect() - mTop);
                     // Reserven (over): tastaturet er ikke meldt — plasser etter den huskede høyden.
                     if (_fbH && _kbBottom < _fbH) { _kbBottom = _fbH; avail = Math.min(avail, innerH - _fbH - mTop); }
-                    // TOPPEN STÅR I RO SÅ LENGE TASTATURET ER OPPE (20-12-2026, bruker: søk i «Velg prosjekt» — færre
-                    // treff gjorde arket lavere og søkefeltet hoppet ned for hver bokstav; Fakturaadresse — talltastaturet
-                    // (Postnr.) er lavere enn bokstav-tastaturet, og arket flyttet seg ved bytte av felt). Bunnen står på
-                    // tastaturet som før; toppen flyttes aldri NED mens tastaturet er oppe:
-                    //  - innholdet krymper (søk) → arket holder høyden, den ledige plassen havner over knapperaden;
-                    //  - tastaturet blir lavere (talltastatur) → arket strekkes ned med hvit flate, knappene følger tastaturet;
-                    //  - tastaturet blir høyere → arket blir lavere nedenfra; toppen flyttes OPP bare når innholdet ellers
-                    //    ikke får plass. Arket plasseres fra start etter bokstav-tastaturets høyde (_kbdTextH), så bytte
-                    //    fra Postnr. til Gateadresse ikke flytter det (første gang på enheten flyttes det én gang).
-                    // Holdes som min-høyde: min = plassen fra den holdte toppen ned til tastaturet. Tastaturet lukket →
-                    // høyden følger innholdet igjen (_popupKbdClearContent nullstiller _kbdHoldTop). Gjelder alle ark.
-                    var _first = content._kbdTopOff == null;
-                    var _topLim = innerH - _kbBottom - avail;   // høyeste toppen kan stå
-                    if (_first) {
+                    // ARKET SOM PÅ ANDROID/iPHONE (20-12-2026, bruker: «hvordan ville google eller apple håndtert dette?»).
+                    //  - Vindu med felt (Fakturaadresse o.l.): bunnen sitter på tastaturet, høyden følger innholdet. Blir
+                    //    tastaturet lavere/høyere (talltastatur ↔ bokstaver), GLIR arket med (bottom-overgang) — ingen hvit
+                    //    flate, intet mellomrom. (Prøvd og forkastet samme dag: holde toppen i ro → hvit flate over knappene
+                    //    og en husket topp som ble feil etter trykk utenfor.)
+                    //  - SØK i en liste (feltet er type=search eller i [data-kbd-top], f.eks. «Søk prosjekt»): arket er i
+                    //    FULL høyde mens tastaturet er oppe («stort ark» som på iPhone) — treffene endrer aldri arkets
+                    //    størrelse, søkefeltet står i ro (bruker: færre treff flyttet søkefeltet ned for hver bokstav).
+                    // Ingen husket tilstand: samme felt gir alltid samme plassering. Gjelder alle ark.
+                    var _aeS = document.activeElement;
+                    var _search = !!(_aeS && content.contains(_aeS) && (_aeS.type === 'search' || (_aeS.closest && _aeS.closest('[data-kbd-top]'))));
+                    if (content._kbdTopOff == null) {
                         // Første tastatur-sync: start på bunnen (der arket står), så det glir opp med tastaturet.
-                        var _txtH = _kbdTextH();
-                        var _kbPlan = Math.max(_kbBottom, _txtH ? Math.round(_txtH - vv.offsetTop) : 0);
-                        content._kbdHoldTop = Math.max(_topLim, innerH - _kbPlan - content.offsetHeight);
-                        content._kbdGlideEnd = Date.now() + 260;
                         content.style.setProperty('transition', 'none', 'important');
                         content.style.setProperty('position', 'fixed', 'important');
                         content.style.setProperty('bottom', '0px', 'important');
@@ -14025,15 +14011,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     content.style.setProperty('top', 'auto', 'important');
                     content.style.setProperty('margin', '0 auto', 'important');
                     content.style.setProperty('max-height', avail + 'px', 'important');
-                    content.style.setProperty('min-height', '0', 'important');
-                    var _natH = content.offsetHeight;   // innholdets egen høyde (maks plassen)
-                    var _holdTop = Math.max(_topLim, content._kbdHoldTop != null ? content._kbdHoldTop : innerH - _kbBottom - _natH);
-                    var _minH = Math.max(0, Math.min(avail, innerH - _kbBottom - _holdTop));
-                    content._kbdHoldTop = Math.min(_holdTop, innerH - _kbBottom - Math.max(_natH, _minH));
-                    content.style.setProperty('min-height', _minH + 'px', 'important');
-                    // Glir bare når tastaturet ÅPNES; senere endringer (talltastatur ↔ bokstaver) følger straks, så toppen
-                    // aldri vipper mens bunnen glir.
-                    content.style.setProperty('transition', Date.now() < (content._kbdGlideEnd || 0) ? 'bottom 0.2s ease-out' : 'none', 'important');
+                    content.style.setProperty('min-height', _search ? avail + 'px' : '0', 'important');
+                    content.classList.toggle('popup-kbd-full', _search);
+                    // Samme kurve på bunn og høyde: toppen av et fullt ark står i ro mens bunnen glir med tastaturet.
+                    // Glir når TASTATURET endrer høyde. Forskyver telefonen det synlige området (vv.offsetTop), følger arket
+                    // straks — da står det i ro på skjermen (glidning her ga arket som gikk for høyt og gled ned, 20-12-2026).
+                    var _panChg = content._kbdLastVvTop != null && Math.abs(vv.offsetTop - content._kbdLastVvTop) > 0.5;
+                    content._kbdLastVvTop = vv.offsetTop;
+                    content.style.setProperty('transition', _panChg ? 'none' : 'bottom 0.22s ease-out, min-height 0.22s ease-out, max-height 0.22s ease-out', 'important');
                     content.style.setProperty('bottom', _kbBottom + 'px', 'important');
                     content._kbdTopOff = 0;
                 } else {
@@ -14175,15 +14160,19 @@ document.addEventListener('DOMContentLoaded', function() {
         var bd = field.closest && field.closest(POPUP_BACKDROP_SELECTOR);
         if (!bd || !bd.classList.contains('active') || !_isPopupSheet(bd)) return;
         var content = bd.querySelector(':scope > :is(' + _SHEET_CT_SEL + ')');
-        if (!content || content._kbdStyled || !content._sheetOpenAt) return;
-        var since = performance.now() - content._sheetOpenAt;
-        if (since > 450 || (_IS_IOS && since > 60)) return;
+        if (!content || content._kbdStyled) return;
+        // HVER GANG et felt i arket får fokus mens tastaturet er nede (20-12-2026, bruker: «trykker jeg på et felt for å
+        // lukke tastatur og så trykker på et felt … hopper popupen opp og så ned»). Før bare de første 450 ms etter
+        // åpning; senere gled arket opp mens telefonen SAMTIDIG forskjøv det synlige området for å vise feltet (som lå
+        // bak tastaturet) → arket gikk 140 px for høyt og gled ned igjen. Står arket der tastaturet ikke dekker feltet
+        // før tastaturet kommer, forskyver ikke telefonen noe. iPhone: bare rett ved åpning, som før.
+        if (_IS_IOS) { var since = performance.now() - (content._sheetOpenAt || 0); if (!content._sheetOpenAt || since > 60) return; }
         var vv = window.visualViewport, innerH = window.innerHeight || 0;
         if (vv && _vvKbdGap() > 100) return;   // tastaturet er allerede oppe → _popupKbdSync
         // Bare når appen HAR SETT tastaturet på enheten (i denne retningen): uten husket høyde ble arket løftet etter et
         // anslag og gled ned igjen når tastaturet uteble — i DevTools/PC/fysisk tastatur hver gang (bruker 09-12-2026:
         // «blir plassert øverst og så nederst»). Første gang på en telefon: arket følger tastaturet når det kommer.
-        var kbH = _kbdKnownH();
+        var kbH = _kbdKnownH(field);
         if (!kbH) return;
         var fromTop = content.getBoundingClientRect().top;   // der arket ER nå (midt i glidningen)
         content._kbdRestTop = fromTop;
