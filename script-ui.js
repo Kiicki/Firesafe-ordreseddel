@@ -1317,7 +1317,10 @@ function _toggleSavedItemDetails(item) {
 // poeng i å vise lagret og sendt samtidig?»): begge kort med liten overskrift. Siste valg huskes
 // pr. liste på enheten (visning → bare localStorage); første gang = Alle. Ingen overskrifter over
 // kortene — fargeprikkene skiller lagret (gul) og sendt (blå).
-// SØK viser alltid treff fra begge (som «Alle») — ingenting skjules når man leter.
+// SØK gjelder FANEN du står på (21-12-2026, bruker: «når jeg er på "lukk" og søker så vil jeg at den kun skal søke det
+// som faktisk er i lukket seksjonen … om jeg ønsker å søke i "alle" så må jeg velge "alle"»). Før forsvant fanene
+// og søket viste treff fra alle. Nå står fanene mens du søker, med ANTALL TREFF pr. status (ikke totalen), og
+// bytter du fane, vises treffene i den. Ingen treff = «Ingen treff» (også når hele søket er tomt).
 // «Velg alle» tar bare det som vises (_getSelectableItems). Brukes av Ordreseddel, Kappeskjema
 // og Kvittering; Servicebil-historikken (inntak/uttak-logg) grupperes ikke.
 var _LIST_SEARCH_IDS = { 'saved-list': 'saved-search', 'kappe-list': 'kappe-search', 'kvittering-list': 'kvittering-search' };
@@ -1368,6 +1371,7 @@ function _listCountsApply(listId) {
     if (!listEl) return;
     var seg = listEl.querySelector(':scope > .list-status-seg');
     if (!seg) return;
+    if (_listSearchActive(listId)) return;   // under søk viser fanene antall TREFF (_listGroupStatus), ikke totalen
     var items = Array.prototype.filter.call(listEl.querySelectorAll('.saved-item'), function (el) { return !!el._formData; });
     var se = items.filter(function (el) { return el._formData._isSent; }).length;
     var fe = _LIST_HAS_FERDIG[listId] ? items.filter(function (el) { return _formStatusOf(el._formData) === 'ferdig'; }).length : 0;
@@ -1628,9 +1632,9 @@ function _uiWhenIdle(key, el, fn) {
 function _listGroupStatus(listEl, hasMore) {
     if (!listEl) return;
     var items = Array.prototype.filter.call(listEl.children, function (el) { return el.classList.contains('saved-item'); });
-    if (!items.length) return;
     var search = document.getElementById(_LIST_SEARCH_IDS[listEl.id] || '');
     var searching = !!(search && String(search.value || '').trim());
+    if (!items.length && !searching) return;
     var hasF = !!_LIST_HAS_FERDIG[listEl.id];
     var stOf = function (el) { var s = _formStatusOf(el._formData); return (!hasF && s === 'ferdig') ? 'lagret' : s; };
     var drafts = items.filter(function (el) { return stOf(el) === 'lagret'; });
@@ -1642,38 +1646,51 @@ function _listGroupStatus(listEl, hasMore) {
     // det «50+» når det fantes flere, og «+» kom først etter innhentingen (bruker 29-11-2026: «hva
     // betyr den "+" … det står først alle 61 og så alle 61+»). Nå: eksakt antall fra serveren
     // (_listCountsFetch), husket på enheten så tallet står riktig med en gang ved oppdatering.
+    // Under søk: antall TREFF pr. status (det som faktisk finnes i hver fane nå).
     var dCol = drafts.length + done.length;
-    var nDr = _listCountShown(listEl.id, 'lagret', drafts.length, dCol);
-    var nFe = hasF ? _listCountShown(listEl.id, 'ferdig', done.length, dCol) : 0;
-    var nSe = _listCountShown(listEl.id, 'sendt', sent.length);
+    var nDr = searching ? drafts.length : _listCountShown(listEl.id, 'lagret', drafts.length, dCol);
+    var nFe = !hasF ? 0 : searching ? done.length : _listCountShown(listEl.id, 'ferdig', done.length, dCol);
+    var nSe = searching ? sent.length : _listCountShown(listEl.id, 'sendt', sent.length);
     var cnt = function (k, n) { return ' <span class="list-group-count" data-count="' + k + '">' + n + '</span>'; };
     var tabBtn = function (k, label, n) {
         return '<button type="button" class="tb-seg-btn' + (tab === k ? ' active' : '') + '" onclick="_listSetTab(this,\'' + k + '\')">' + escapeHtml(label) + cnt(k, n) + '</button>';
     };
-    if (!searching) {
-        var seg = document.createElement('div');
-        seg.className = 'tb-seg list-status-seg';
-        seg.innerHTML = tabBtn('alle', t('list_all'), nDr + nFe + nSe) + tabBtn('lagret', t('status_lagret'), nDr) +
-            (hasF ? tabBtn('ferdig', t('status_ferdig'), nFe) : '') + tabBtn('sendt', t('status_sendt'), nSe);
-        listEl.insertBefore(seg, listEl.firstChild);
-        _listCountsFetch(listEl.id, dCol, sent.length);
+    var seg = document.createElement('div');
+    seg.className = 'tb-seg list-status-seg';
+    seg.innerHTML = tabBtn('alle', t('list_all'), nDr + nFe + nSe) + tabBtn('lagret', t('status_lagret'), nDr) +
+        (hasF ? tabBtn('ferdig', t('status_ferdig'), nFe) : '') + tabBtn('sendt', t('status_sendt'), nSe);
+    listEl.insertBefore(seg, listEl.firstChild);
+    if (!searching) _listCountsFetch(listEl.id, dCol, sent.length);
+    else if (!items.length) {   // ingen treff i det hele tatt: «Ingen treff» i «Alle» (de andre fanene har sin egen tomme gruppe)
+        var none = document.createElement('div');
+        none.className = 'no-saved list-search-none';
+        none.textContent = t('list_no_hits');
+        listEl.insertBefore(none, more);
     }
     var mk = function (key, list) {
-        if (searching && !list.length) return;
         // Ingen overskrift over kortene (bruker 27-11-2026: «vi har farge prikker som skiller dem
-        // uansett») — i «Alle» og under søk står Lagret og Sendt som to kort med luft imellom.
+        // uansett») — i «Alle» står gruppene som egne kort med luft imellom.
         var group = document.createElement('div');
         group.className = 'list-group';
         group.setAttribute('data-group', key);
         if (list.length) list.forEach(function (el) { group.appendChild(el); });
-        else group.innerHTML = '<div class="no-saved list-group-empty">' + escapeHtml(t(key === 'sendt' ? 'list_no_sent' : key === 'ferdig' ? 'list_no_ferdig' : 'list_no_drafts')) + '</div>';
+        else group.innerHTML = '<div class="no-saved list-group-empty">' + escapeHtml(t(searching ? 'list_no_hits' : key === 'sendt' ? 'list_no_sent' : key === 'ferdig' ? 'list_no_ferdig' : 'list_no_drafts')) + '</div>';
         listEl.insertBefore(group, more);
     };
     mk('lagret', drafts);
     if (hasF) mk('ferdig', done);
     mk('sendt', sent);
-    listEl.setAttribute('data-list-tab', searching ? 'alle' : tab);
+    listEl.setAttribute('data-list-tab', tab);
     _listAddExpandRow(listEl);
+}
+// Søket ga ingen treff: fanene (0 · 0 · 0) + «Ingen treff» i stedet for «Ingen lagrede skjemaer» uten faner.
+function _listSearchEmpty(listEl) {
+    if (!listEl || !_listSearchActive(listEl.id)) return false;
+    listEl.innerHTML = '';
+    listEl._renderSig = null;
+    listEl._renderedKeys = [];
+    _listGroupStatus(listEl);
+    return true;
 }
 function _listSetTab(btn, tab) {
     var listEl = btn && btn.closest('.modal-body');
@@ -1698,6 +1715,7 @@ function renderSavedFormsList(forms, append, hasMore) {
     var keep = _listStateCapture(listEl);
 
     if (!append) {
+        if ((!forms || forms.length === 0) && _listSearchEmpty(listEl)) { window.loadedForms = []; return; }
         if (!forms || forms.length === 0) {
             listEl.innerHTML = '<div class="no-saved">' + t('no_saved_forms') + '</div>';
             listEl._renderSig = null;
@@ -27414,6 +27432,7 @@ function renderKappeFormsList(forms) {
     var listEl = document.getElementById('kappe-list');
     if (!listEl) return;
     var keep = _listStateCapture(listEl);   // BAKGRUNNSHENTING: det du har gjort i lista settes tilbake
+    if ((!forms || forms.length === 0) && _listSearchEmpty(listEl)) { window.loadedKappeForms = []; if (_selectMode) updateSelectionUI(); return; }
     if (!forms || forms.length === 0) {
         listEl.innerHTML = '<div class="no-saved">' + t('kappe_no_saved') + '</div>';
         listEl._renderSig = null;
@@ -31579,6 +31598,7 @@ function renderKvitteringFormsList(forms) {
     var listEl = document.getElementById('kvittering-list');
     if (!listEl) return;
     var keep = _listStateCapture(listEl);   // BAKGRUNNSHENTING: det du har gjort i lista settes tilbake
+    if (!forms.length && _listSearchEmpty(listEl)) { window.loadedKvitteringForms = []; if (_selectMode) updateSelectionUI(); return; }
     if (!forms.length) {
         listEl.innerHTML = '<div class="no-saved">' + t('kvittering_no_saved') + '</div>';
         listEl._renderSig = null;

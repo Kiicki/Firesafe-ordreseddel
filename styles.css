@@ -14659,6 +14659,7 @@ body.bulk-select-active #saved-new-btn, .header-add-btn--held { visibility: hidd
 .modal-body[data-list-tab="alle"] > .list-group:has(> .list-group-empty) { display: none; }   /* tom gruppe i «Alle»: ingen tomt kort / mellomrom */
 .list-group + .list-group { margin-top: 12px; }   /* Lagret- og Sendt-kortet i «Alle»/søk */
 .list-group-empty { padding: 28px 8px; }
+.modal-body:not([data-list-tab="alle"]) > .list-search-none { display: none; }   /* søk uten treff: fanene har egen tom gruppe */
 
 /* ═══ POPUP-BREDDE: ÉN bredde for ALLE vinduer (27-11-2026, bruker: «arbeidstid … har en størrelse på
    popup. jeg trykker et felt i "ord." og ny popup åpnes i en annen størrelse … det som plager meg mest
