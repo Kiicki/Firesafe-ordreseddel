@@ -635,8 +635,13 @@ function _liveFormsStart(uid) {
 function _liveFormsListen(uid, c) {
     if (_liveForms.unsubs[c.col]) { try { _liveForms.unsubs[c.col](); } catch (e) {} }
     try {
-        _liveForms.unsubs[c.col] = db.collection('users').doc(uid).collection(c.col).orderBy('savedAt', 'desc').limit(PAGE_SIZE).onSnapshot(function (snap) {
-            if (_liveForms.uid !== uid || snap.metadata.fromCache) return;
+        // includeMetadataChanges (21-12-2026, bruker: lukket skjema kom tilbake som Ferdig): en egen flytting gir først et
+        // svar fra mellomlagringen (fromCache, hoppes over), og serverens bekreftelse endrer bare metadata. Uten dette
+        // kom bekreftelsen aldri, lytteren beholdt den GAMLE lista (skjemaet fortsatt i arkivet), og neste endring i den
+        // andre samlingen skrev den gamle kopien tilbake → samme skjema som både Lagret og Lukket i cachen.
+        // Svar med ventende egne skrivinger brukes heller ikke — serverens bekreftelse kommer rett etter.
+        _liveForms.unsubs[c.col] = db.collection('users').doc(uid).collection(c.col).orderBy('savedAt', 'desc').limit(PAGE_SIZE).onSnapshot({ includeMetadataChanges: true }, function (snap) {
+            if (_liveForms.uid !== uid || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
             _liveForms.got[c.col] = true;
             _liveForms.snap[c.col] = {
                 forms: snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }),
@@ -1713,6 +1718,7 @@ function renderSavedFormsList(forms, append, hasMore) {
     var listEl = document.getElementById('saved-list');
     // Det du har gjort i lista (åpne rader, valg, rulling) — settes tilbake etter ny tegning (BAKGRUNNSHENTING).
     var keep = _listStateCapture(listEl);
+    if (!_listSearchActive('saved-list')) _savedFormsAll = null;   // uten søk er lista selv fasiten; neste søk tar en ny kopi
 
     if (!append) {
         if ((!forms || forms.length === 0) && _listSearchEmpty(listEl)) { window.loadedForms = []; return; }
@@ -1878,6 +1884,10 @@ function _showSavedFormsDirectly(tab) {
     var kappeSearchEl = document.getElementById('kappe-search');
     if (kappeSearchEl) kappeSearchEl.value = '';
     _kappeFormsAll = null;
+    // Søkekopiene nullstilles SAMMEN med feltene (21-12-2026, bruker: 397448 merket Lukket → søk viste den som Ferdig).
+    // Ordreseddel- og servicebil-kopien ble stående fra et tidligere søk, og neste søk filtrerte den gamle kopien.
+    _savedFormsAll = null;
+    _serviceFormsAll = null;
     updateSearchClearBtn('kappe-search');
     updateSearchClearBtn('saved-search');
     updateSearchClearBtn('service-search');
@@ -2087,6 +2097,7 @@ function deleteFormDirect(form) {
         removeFromOrderNumberIndex(form.ordreseddelNr);
         var arrIdx = window.loadedForms.findIndex(function(f) { return f.id === form.id; });
         if (arrIdx !== -1) window.loadedForms.splice(arrIdx, 1);
+        _listSnapDrop(form.id);
         var lsList = safeParseJSON(lsKey, []);
         var lsIdx = lsList.findIndex(function(f) { return f.id === form.id; });
         if (lsIdx !== -1) { lsList.splice(lsIdx, 1); safeSetItem(lsKey, JSON.stringify(lsList)); }
@@ -3284,6 +3295,14 @@ var _searchVersion = 0;
 var _savedFormsAll = null;
 var _templatesAll = null;
 var _serviceFormsAll = null;
+// Slettet mens du søker: fjern skjemaet fra søkekopiene også (ellers kom det tilbake når søket ble tømt).
+function _listSnapDrop(id) {
+    if (!id) return;
+    var drop = function (a) { return a ? a.filter(function (f) { return !f || f.id !== id; }) : a; };
+    _savedFormsAll = drop(_savedFormsAll); _serviceFormsAll = drop(_serviceFormsAll);
+    _kappeFormsAll = drop(_kappeFormsAll);
+    if (typeof _kvFormsAll !== 'undefined') _kvFormsAll = drop(_kvFormsAll);
+}
 var _kappeFormsAll = null;   // usøkt kappe-liste mens søkefeltet er i bruk
 
 // Firestore prefix-søk for skjemaer som ikke er lastet inn ennå
@@ -3312,9 +3331,15 @@ function mergeSearchResults(memoryResults, firestoreResults) {
     var ids = {};
     memoryResults.forEach(function(f) { if (f.id) ids[f.id] = true; });
     var merged = memoryResults.slice();
+    // Ett skjema = ÉN rad (21-12-2026): samme skjema kan treffe flere felt (nr/prosjektnr/navn) og — midt i en flytting —
+    // ligge i begge samlingene. Da gjelder den nyeste (savedAt); likt → den lukkede (flyttingen skriver målet først).
+    var best = {};
     firestoreResults.forEach(function(f) {
-        if (f.id && !ids[f.id]) merged.push(f);
+        if (!f.id || ids[f.id]) return;
+        var o = best[f.id];
+        if (!o || String(f.savedAt || '') > String(o.savedAt || '') || (String(f.savedAt || '') === String(o.savedAt || '') && f._isSent && !o._isSent)) best[f.id] = f;
     });
+    Object.keys(best).forEach(function (k) { merged.push(best[k]); });
     return merged;
 }
 
@@ -12821,6 +12846,7 @@ function deleteServiceForm(formData) {
         // Remove from loaded list
         var loadedIdx = window.loadedServiceForms.findIndex(function(f) { return f.id === formData.id; });
         if (loadedIdx !== -1) window.loadedServiceForms.splice(loadedIdx, 1);
+        _listSnapDrop(formData.id);
         renderServiceFormsList(window.loadedServiceForms);
         _lastLocalSaveTs = Date.now();
         enqueueUserDocDelete(col, formData.id, 'Delete service form');
@@ -21039,6 +21065,9 @@ function renderBilHistory() {
                 // denne projeksjonen kan gis rett til den. Het før `isSent`, som
                 // gjorde at prikk-logikken her måtte duplisere seg selv.
                 _isSent: !!form._isSent,
+                // Ferdig vises som Ferdig (grønn) — før ble bare _isSent tatt med, så et Ferdig servicebil-skjema
+                // sto med Lagret-prikk i historikken (21-12-2026).
+                status: form.status || '',
                 dato: entry.dato || '',
                 // Når skjemaet ble LAGET (ikke sist lagret) — en rettet uttak-linje flytter seg ikke (14-12-2026).
                 createdAt: new Date(_formCreatedMs(form)).toISOString(),
@@ -27432,6 +27461,7 @@ function renderKappeFormsList(forms) {
     var listEl = document.getElementById('kappe-list');
     if (!listEl) return;
     var keep = _listStateCapture(listEl);   // BAKGRUNNSHENTING: det du har gjort i lista settes tilbake
+    if (!_listSearchActive('kappe-list')) _kappeFormsAll = null;   // uten søk: neste søk tar en ny kopi
     if ((!forms || forms.length === 0) && _listSearchEmpty(listEl)) { window.loadedKappeForms = []; if (_selectMode) updateSelectionUI(); return; }
     if (!forms || forms.length === 0) {
         listEl.innerHTML = '<div class="no-saved">' + t('kappe_no_saved') + '</div>';
@@ -27526,6 +27556,7 @@ function deleteKappeForm(formData) {
         if (idx !== -1) { list.splice(idx, 1); safeSetItem(lsKey, JSON.stringify(list)); }
         var loadedIdx = (window.loadedKappeForms || []).findIndex(function(f) { return f.id === formData.id; });
         if (loadedIdx !== -1) window.loadedKappeForms.splice(loadedIdx, 1);
+        _listSnapDrop(formData.id);
         renderKappeFormsList(window.loadedKappeForms);
         _lastLocalSaveTs = Date.now();
 
@@ -31598,6 +31629,7 @@ function renderKvitteringFormsList(forms) {
     var listEl = document.getElementById('kvittering-list');
     if (!listEl) return;
     var keep = _listStateCapture(listEl);   // BAKGRUNNSHENTING: det du har gjort i lista settes tilbake
+    if (!_listSearchActive('kvittering-list')) _kvFormsAll = null;   // uten søk: neste søk tar en ny kopi
     if (!forms.length && _listSearchEmpty(listEl)) { window.loadedKvitteringForms = []; if (_selectMode) updateSelectionUI(); return; }
     if (!forms.length) {
         listEl.innerHTML = '<div class="no-saved">' + t('kvittering_no_saved') + '</div>';
@@ -31689,6 +31721,7 @@ function deleteKvitteringForm(formData) {
         if (idx !== -1) { list.splice(idx, 1); safeSetItem(lsKey, JSON.stringify(list)); }
         var li = (window.loadedKvitteringForms || []).findIndex(function(f) { return f.id === formData.id; });
         if (li !== -1) window.loadedKvitteringForms.splice(li, 1);
+        _listSnapDrop(formData.id);
         renderKvitteringFormsList(window.loadedKvitteringForms);
         _lastLocalSaveTs = Date.now();
         (formData.imageIds || []).forEach(function(id) {
