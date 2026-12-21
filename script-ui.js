@@ -547,7 +547,12 @@ function _savedFetchRun() {
     if (!currentUser || !db) return;
     return Promise.all([getSavedForms(), getSentForms()]).then(function(results) {
         if (Date.now() - _lastLocalSaveTs < 5000) return;
-        var savedResult = results[0], sentResult = results[1];
+        _savedApplyResults(results[0], results[1]);
+    });
+}
+// Ett svar fra Firebase (henting ELLER den levende synken, _liveFormsApply) → cache + lista.
+function _savedApplyResults(savedResult, sentResult) {
+    {
         safeSetItem(STORAGE_KEY, JSON.stringify(savedResult.forms.slice(0, 50)));
         safeSetItem(ARCHIVE_KEY, JSON.stringify(sentResult.forms.slice(0, 50)));
         var merged = _mergeAndDedup(
@@ -572,7 +577,7 @@ function _savedFetchRun() {
         } else {
             window.loadedForms = merged;
         }
-    });
+    }
 }
 // Servicebil-fanen: påfylling (INNTAK) + sendte service-skjemaer (UTTAK) fra Firebase.
 function _hentRefreshServicebil() {
@@ -586,6 +591,203 @@ function _hentRefreshServicebil() {
         });
     });
 }
+
+// ── LIVE SYNK MELLOM ENHETER (21-12-2026) ─────────────────────────────────────────────────────────────────────────
+// Bruker: «jeg gjør endringer på mobil. ordresedler lukker jeg på mobil. på PC står det 7 utkast selv om det skal være 0 …
+// appen/nettsiden må være up to date selv om man hopper fra en enhet til en annen». Før kom skjemalistene og «N utkast» på
+// Hjem fra enhetens egen cache, som bare ble hentet på nytt ved innlogging og når lista ble åpnet.
+//  1. LYTTERE (onSnapshot) på brukerens egne skjemaer — ordreseddel, kappeskjema og servicebil, utkast (Lagret/Ferdig) og
+//     lukkede (de 50 nyeste = samme vindu som lista henter). En endring på en annen enhet når hit på 1–2 s: cachen skrives,
+//     Hjem-telleren og en åpen liste oppdateres via de SAMME funksjonene som bakgrunnshentingen (_savedApplyResults,
+//     _kappeApplyResults, renderBilHistory → _listBgApply: åpne rader, valg, søk og rulling står; samme innhold = ingen
+//     ny tegning).
+//  2. Lokale endringer som ikke er sendt ennå går først: et svar tas i bruk når lagringskøen (_pendingFirestoreOps) er tom
+//     — da er din egen endring med i svaret, og lista blinker aldri tilbake til det gamle.
+//  3. Svar fra Firestores egen mellomlagring (fromCache) brukes ikke — bare svar fra serveren (eller med dine endringer).
+//  4. KOMMER APPEN FRAM IGJEN (annen fane/app, skjermen slått på, nett tilbake): den åpne siden hentes på nytt
+//     (refreshActiveView: Timebok, sjekklister, prosjekter, Meny-sider — med reglene for bakgrunnshenting), høyst hvert 15. s.
+// Ikke med: Kvittering (skjult skjema, bare eldre). Et skjema som er ÅPENT for redigering endres ikke av synken.
+var _LIVE_FORM_COLS = [
+    { col: 'forms',          key: STORAGE_KEY,         type: 'own' },
+    { col: 'archive',        key: ARCHIVE_KEY,         type: 'own' },
+    { col: 'kappeforms',     key: KAPPE_STORAGE_KEY,   type: 'kappe' },
+    { col: 'kappeArchive',   key: KAPPE_ARCHIVE_KEY,   type: 'kappe' },
+    { col: 'serviceforms',   key: SERVICE_STORAGE_KEY, type: 'servicebil' },
+    { col: 'serviceArchive', key: SERVICE_ARCHIVE_KEY, type: 'servicebil' }
+];
+var _liveForms = { uid: null, unsubs: {}, snap: {}, got: {}, t: {} };
+function _liveFormsStop() {
+    Object.keys(_liveForms.unsubs).forEach(function (k) { try { if (_liveForms.unsubs[k]) _liveForms.unsubs[k](); } catch (e) {} });
+    Object.keys(_liveForms.t).forEach(function (k) { clearTimeout(_liveForms.t[k]); });
+    _liveForms = { uid: null, unsubs: {}, snap: {}, got: {}, t: {} };
+}
+function _liveFormsStart(uid) {
+    if (_liveForms.uid === uid) return;
+    _liveFormsStop();
+    if (!uid || uid === 'dev-local' || typeof db === 'undefined' || !db) return;
+    _liveForms.uid = uid;
+    _LIVE_FORM_COLS.forEach(function (c) { _liveFormsListen(uid, c); });
+    // RESERVE: har en lytter ikke svart fra serveren innen 8 s (målt i testdatabasen: én av seks lyttere kunne bli stående
+    // uten svar), startes den på nytt og typen hentes på vanlig måte — så lista og telleren aldri står med gamle data.
+    // Samme sjekk når appen hentes fram igjen (_liveOnReturn).
+    _liveForms.t.reserve = setTimeout(function () { if (_liveForms.uid === uid) _liveFormsFetchMissing(); }, 8000);
+}
+function _liveFormsListen(uid, c) {
+    if (_liveForms.unsubs[c.col]) { try { _liveForms.unsubs[c.col](); } catch (e) {} }
+    try {
+        _liveForms.unsubs[c.col] = db.collection('users').doc(uid).collection(c.col).orderBy('savedAt', 'desc').limit(PAGE_SIZE).onSnapshot(function (snap) {
+            if (_liveForms.uid !== uid || snap.metadata.fromCache) return;
+            _liveForms.got[c.col] = true;
+            _liveForms.snap[c.col] = {
+                forms: snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }),
+                lastDoc: snap.docs[snap.docs.length - 1] || null,
+                hasMore: snap.docs.length === PAGE_SIZE
+            };
+            _liveFormsSchedule(c.type);
+        }, function (e) {
+            _liveForms.unsubs[c.col] = null;
+            if (_fsAuthGone(e)) return;   // utlogget — startes igjen ved neste innlogging
+            console.warn('Live synk ' + c.col + ':', e && (e.code || e.message));
+        });
+    } catch (e) { console.warn('Live synk ' + c.col + ':', e && e.message); }
+}
+var _LIVE_FETCH = {
+    own: function () { return Promise.all([getSavedForms(), getSentForms()]); },
+    kappe: function () { return Promise.all([getKappeForms(), getKappeSentForms()]); },
+    servicebil: function () { return Promise.all([getServiceForms(), getServiceSentForms()]); }
+};
+function _liveFormsFetchMissing() {
+    var uid = _liveForms.uid;
+    if (!uid) return;
+    ['own', 'kappe', 'servicebil'].forEach(function (type) {
+        var cols = _LIVE_FORM_COLS.filter(function (c) { return c.type === type; });
+        var miss = cols.filter(function (c) { return !_liveForms.got[c.col]; });
+        if (!miss.length) return;   // lytterne har svart
+        miss.forEach(function (c) { _liveFormsListen(uid, c); });   // lytteren på nytt
+        clearTimeout(_liveForms.t.reserve);                         // og sjekk igjen om litt
+        _liveForms.t.reserve = setTimeout(function () { if (_liveForms.uid === uid) _liveFormsFetchMissing(); }, 15000);
+        _bgFetchOnce('live-' + type, function () {
+            // Tidsavbrudd: en henting som aldri svarer skal ikke stenge for neste forsøk (_bgFetchOnce venter på den).
+            var guard = new Promise(function (res, rej) { setTimeout(function () { rej(new Error('tidsavbrudd')); }, 12000); });
+            return Promise.race([_LIVE_FETCH[type](), guard]).then(function (r) {
+                if (_liveForms.uid !== uid) return;
+                // Bare det lytteren ikke har levert (et svar fra lytteren er nyere enn en henting).
+                if (!_liveForms.got[cols[0].col]) _liveForms.snap[cols[0].col] = r[0];
+                if (!_liveForms.got[cols[1].col]) _liveForms.snap[cols[1].col] = r[1];
+                _liveFormsSchedule(type);
+            });
+        });
+    });
+}
+function _liveFormsSchedule(type) {
+    var uid = _liveForms.uid;
+    clearTimeout(_liveForms.t[type]);
+    _liveForms.t[type] = setTimeout(function () {
+        var ops = (typeof _pendingFirestoreOps !== 'undefined' && _pendingFirestoreOps) || Promise.resolve();
+        Promise.resolve(ops).then(function () {
+            if (_liveForms.uid !== uid) return;
+            // Nye lokale endringer mens vi ventet → vent på dem også (svaret etter dem tar dem med).
+            if (typeof _pendingFirestoreOps !== 'undefined' && _pendingFirestoreOps && _pendingFirestoreOps !== ops) { _liveFormsSchedule(type); return; }
+            _liveFormsApply(type);
+        });
+    }, 120);
+}
+function _liveFormsApply(type) {
+    if (typeof currentUser === 'undefined' || !currentUser || currentUser.uid !== _liveForms.uid) return;
+    var cols = _LIVE_FORM_COLS.filter(function (c) { return c.type === type; });
+    var d = _liveForms.snap[cols[0].col], a = _liveForms.snap[cols[1].col];
+    if (!d || !a) return;   // begge (utkast + lukkede) må være hentet — ellers ser et lukket skjema ut som slettet
+    _liveHealCheck(type, cols, d, a);
+    // Hjem-telleren tegnes ALLTID (cachen kan være skrevet av innloggingssynken etter at Hjem ble tegnet).
+    if (typeof _homeRenderCounts === 'function') _homeRenderCounts();
+    // Uendret mot cachen → lista trenger ingenting (vanlig: svaret på din egen lagring).
+    var nd = JSON.stringify(d.forms.slice(0, 50)), na = JSON.stringify(a.forms.slice(0, 50));
+    if (localStorage.getItem(cols[0].key) === nd && localStorage.getItem(cols[1].key) === na) return;
+    if (type === 'own') _savedApplyResults(d, a);
+    else if (type === 'kappe') _kappeApplyResults(d.forms, a.forms);
+    else {
+        safeSetItem(SERVICE_STORAGE_KEY, nd);
+        safeSetItem(SERVICE_ARCHIVE_KEY, na);
+        if (document.body.classList.contains('saved-modal-open') && typeof renderBilHistory === 'function') renderBilHistory();   // tar vare på det du har gjort
+    }
+    if (typeof _homeRenderCounts === 'function') _homeRenderCounts();
+}
+// ALDRI SAMME SKJEMA SOM BÅDE LAGRET OG LUKKET (21-12-2026, bruker: «jeg lukket skjemaer men de kommer tilbake som åpen»).
+// Funnet i dataene: 5 kappeskjemaer lukket 29-11 lå OGSÅ som gamle utkast (lastet opp igjen av en «migrering» fra en enhet med
+// gammel cache). Ligger samme skjema (samme id) i begge samlingene, slettes den ELDSTE kopien (savedAt) — den nyeste er det
+// du sist gjorde. Sjekkes mot serveren 6 s senere, så en flytting som er underveis (lagre → lukket = skriv ny + slett gammel)
+// aldri tas for en dobbel. Like eller manglende tidspunkt → ingenting gjøres.
+function _liveMs(v) {
+    if (!v) return 0;
+    if (typeof v === 'string') { var n = Date.parse(v); return isNaN(n) ? 0 : n; }
+    if (typeof v === 'number') return v;
+    if (typeof v.toMillis === 'function') return v.toMillis();
+    return 0;
+}
+function _liveHealCheck(type, cols, d, a) {
+    var inA = {};
+    a.forms.forEach(function (f) { if (f && f.id) inA[f.id] = true; });
+    var dup = d.forms.filter(function (f) { return f && f.id && inA[f.id]; }).map(function (f) { return f.id; });
+    if (!dup.length) return;
+    var uid = _liveForms.uid, k = 'heal-' + type;
+    clearTimeout(_liveForms.t[k]);
+    _liveForms.t[k] = setTimeout(function () {
+        if (_liveForms.uid !== uid || !currentUser || currentUser.uid !== uid) return;
+        Promise.resolve(_pendingFirestoreOps).then(function () {
+            var u = db.collection('users').doc(uid);
+            dup.forEach(function (id) {
+                Promise.all([u.collection(cols[0].col).doc(id).get({ source: 'server' }), u.collection(cols[1].col).doc(id).get({ source: 'server' })]).then(function (r) {
+                    if (!r[0].exists || !r[1].exists || _liveForms.uid !== uid) return;
+                    var md = _liveMs(r[0].data().savedAt), ma = _liveMs(r[1].data().savedAt);
+                    if (!md || !ma || md === ma) return;
+                    var older = md < ma ? cols[0].col : cols[1].col;
+                    console.info('Dobbelt skjema ' + id + ': fjerner den eldre kopien i ' + older);
+                    enqueueUserDocDelete(older, id, 'Dobbelt skjema');
+                }).catch(function (e) { if (!_fsAuthGone(e)) console.warn('Dobbelt skjema ' + id + ':', e && (e.code || e.message)); });
+            });
+        });
+    }, 6000);
+}
+// Åpent skjema som er LUKKET på en annen enhet, og så lagret her: aldri en stille ny utkast-kopi (da lå det begge steder).
+// Spør «Gjenåpne?» — ja = lagres som Lagret med endringene dine, og FØRST NÅR lagringen er gjort fjernes den lukkede kopien
+// (stopper lagringen, f.eks. et felt som mangler, står den lukkede urørt). Nei = ingenting lagres.
+// kind: 'own' | 'kappe' | 'service'; retry(opts) = samme lagring på nytt. Returnerer true når spørsmålet er vist.
+function _fsClosedElsewhereAsk(kind, id, retry, opts) {
+    var c = { own: [ARCHIVE_KEY, 'archive'], kappe: [KAPPE_ARCHIVE_KEY, 'kappeArchive'], service: [SERVICE_ARCHIVE_KEY, 'serviceArchive'] }[kind];
+    if (!c || !id || _fsCurStatus(kind) !== 'lagret') return false;   // Lukket/Ferdig her = egen vei (Gjenåpne/Rediger)
+    var arch = safeParseJSON(c[0], []);
+    if (!arch.some(function (f) { return f && f.id === id; })) return false;
+    showConfirmModal(t('fs_closed_elsewhere'), function () {
+        safeSetItem(c[0], JSON.stringify(safeParseJSON(c[0], []).filter(function (f) { return !(f && f.id === id); })));
+        var o = Object.assign({}, opts || {}), prev = o.onSaved;
+        o.onSaved = function (data) {
+            enqueueUserDocDelete(c[1], id, 'Gjenåpnet (lukket på annen enhet)');   // etter utkast-lagringen i køen
+            if (prev) prev(data);
+        };
+        retry(o);
+    }, t('fs_reopen_btn'), '#E8501A');
+    return true;
+}
+// Innlogget bruker → lyttere; utlogget / annen bruker → stengt (opprydningen ved brukerbytte i script.js kjører først).
+if (typeof auth !== 'undefined' && auth) auth.onAuthStateChanged(function (u) {
+    if (u) _liveFormsStart(u.uid); else _liveFormsStop();
+});
+// 4. Appen hentes fram igjen.
+var _liveReturnAt = 0;
+function _liveOnReturn() {
+    if (document.hidden || typeof currentUser === 'undefined' || !currentUser || currentUser.uid === 'dev-local' || !db) return;
+    if (Date.now() - _liveReturnAt < 15000) return;
+    _liveReturnAt = Date.now();
+    var v = document.querySelector('.view.active');
+    var tab = sessionStorage.getItem('firesafe_hent_tab') || 'own';
+    // Skjemalistene holdes oppdatert av lytterne (unntatt Kvittering).
+    var live = v && v.id === 'saved-modal' && _liveForms.uid && tab !== 'kvittering';
+    if (!live && typeof refreshActiveView === 'function') refreshActiveView();
+    _liveFormsFetchMissing();   // en lytter som aldri svarte → hent
+}
+document.addEventListener('visibilitychange', _liveOnReturn);
+window.addEventListener('focus', _liveOnReturn);
+window.addEventListener('online', function () { _liveReturnAt = 0; _liveOnReturn(); });
 
 // Helper: format date with time
 // Dato i skjemalistene (DD.MM.ÅÅÅÅ, uten klokkeslett — klokkeslettet tok plassen så linja ble
@@ -4725,6 +4927,7 @@ var _sugUnsub = null, _sugLiveFailed = false;
 // avvisning UTEN innlogget bruker er forventet (ikke en feil) — gjelder alle live-tilkoblinger.
 function _fsAuthGone(e) { return !!(e && e.code === 'permission-denied' && typeof auth !== 'undefined' && auth && !auth.currentUser); }
 function _liveStopAll() {
+    if (typeof _liveFormsStop === 'function') _liveFormsStop();
     if (typeof _docsUnsub !== 'undefined' && _docsUnsub) { _docsUnsub(); _docsUnsub = null; _docsLiveFirma = null; }
     if (_sugUnsub) { _sugUnsub(); _sugUnsub = null; }
     _sugLiveFailed = false;
@@ -12361,6 +12564,7 @@ async function saveServiceForm(opts) {   // opts: quiet / ferdig / msg / onSaved
         var saved = safeParseJSON(SERVICE_STORAGE_KEY, []);
         var archived = safeParseJSON(SERVICE_ARCHIVE_KEY, []);
 
+        if (_fsClosedElsewhereAsk('service', _serviceCurrentId, saveServiceForm, opts)) return;
         // Check if we're re-saving a sent form
         var wasSent = sessionStorage.getItem('firesafe_service_sent') === '1';
         if (wasSent && _serviceCurrentId) {
@@ -27020,6 +27224,7 @@ async function saveKappeForm(opts) {   // opts: quiet / ferdig / msg / onSaved �
         var archived = safeParseJSON(KAPPE_ARCHIVE_KEY, []);
         _kappeKeepCreatedAt(data, saved, archived);
 
+        if (_fsClosedElsewhereAsk('kappe', _kappeCurrentId, saveKappeForm, opts)) return;
         var wasSent = sessionStorage.getItem('firesafe_kappe_sent') === '1';
         if (wasSent && _kappeCurrentId) {
             var archivedIdx = archived.findIndex(function(item) { return item.id === _kappeCurrentId; });
@@ -27134,44 +27339,26 @@ function loadKappeTab() {
         if (!currentUser || !db) return;
         return Promise.all([getKappeForms(), getKappeSentForms()]).then(function(results) {
             if (Date.now() - _lastLocalSaveTs < 5000) return;
-            var savedResult = results[0], sentResult = results[1];
-            var fbSaved = savedResult.forms || [];
-            var fbSent = sentResult.forms || [];
-            var localSaved = safeParseJSON(KAPPE_STORAGE_KEY, []);
-            var localSent = safeParseJSON(KAPPE_ARCHIVE_KEY, []);
-
-            if (fbSaved.length > 0) {
-                safeSetItem(KAPPE_STORAGE_KEY, JSON.stringify(fbSaved.slice(0, 50)));
-            } else if (localSaved.length > 0) {
-                localSaved.forEach(function(form) {
-                    if (form && form.id) {
-                        enqueueUserDocSet('kappeforms', form.id, form, 'Migrate kappe save');
-                    }
-                });
-                fbSaved = localSaved;
-            }
-            if (fbSent.length > 0) {
-                safeSetItem(KAPPE_ARCHIVE_KEY, JSON.stringify(fbSent.slice(0, 50)));
-            } else if (localSent.length > 0) {
-                localSent.forEach(function(form) {
-                    if (form && form.id) {
-                        enqueueUserDocSet('kappeArchive', form.id, form, 'Migrate kappe sent');
-                    }
-                });
-                fbSent = localSent;
-            }
-
-            var allForms = fbSaved.map(function(f) { return Object.assign({}, f, { _isSent: false }); })
-                .concat(fbSent.map(function(f) { return Object.assign({}, f, { _isSent: true }); }))
-                .sort(function(a, b) {
-                    if (a._isSent !== b._isSent) return a._isSent ? 1 : -1;
-                    return _cmpCreatedDesc(a, b);
-                });
-            if (document.body.classList.contains('saved-modal-open')) {
-                _listBgApply('kappe-list', allForms, function () { renderKappeFormsList(allForms); });
-            }
+            _kappeApplyResults(results[0].forms || [], results[1].forms || []);
         });
     });
+}
+// Ett svar fra Firebase (henting ELLER den levende synken, _liveFormsApply) → cache + lista.
+// Firebase er fasiten: tomt svar = ingen skjemaer. (Før: tomt svar + lokal cache → cachen ble lastet OPP igjen
+// («migrering» fra den tiden skjemaene bare lå lokalt) — slettet du alt på mobilen, kom det tilbake fra PC-ens
+// gamle cache. Rettet 21-12-2026.)
+function _kappeApplyResults(fbSaved, fbSent) {
+    safeSetItem(KAPPE_STORAGE_KEY, JSON.stringify(fbSaved.slice(0, 50)));
+    safeSetItem(KAPPE_ARCHIVE_KEY, JSON.stringify(fbSent.slice(0, 50)));
+    var allForms = fbSaved.map(function(f) { return Object.assign({}, f, { _isSent: false }); })
+        .concat(fbSent.map(function(f) { return Object.assign({}, f, { _isSent: true }); }))
+        .sort(function(a, b) {
+            if (a._isSent !== b._isSent) return a._isSent ? 1 : -1;
+            return _cmpCreatedDesc(a, b);
+        });
+    if (document.body.classList.contains('saved-modal-open')) {
+        _listBgApply('kappe-list', allForms, function () { renderKappeFormsList(allForms); });
+    }
 }
 
 // Uke for et kappeskjema i lista (skiller flere skjema fra samme prosjekt).
@@ -31333,17 +31520,10 @@ function loadKvitteringTab() {
             if (Date.now() - _lastLocalSaveTs < 5000) return;
             var fbSaved = results[0].forms || [], fbSent = results[1].forms || [];
             var localSaved = safeParseJSON(KVITTERING_STORAGE_KEY, []), localSent = safeParseJSON(KVITTERING_ARCHIVE_KEY, []);
-            // Migreringssikker: tomt Firebase overskriver aldri lokal data.
-            if (fbSaved.length > 0) safeSetItem(KVITTERING_STORAGE_KEY, JSON.stringify(fbSaved.slice(0, 50)));
-            else if (localSaved.length > 0) {
-                localSaved.forEach(function(f) { if (f && f.id) enqueueUserDocSet('kvitteringer', f.id, f, 'Migrate kvittering save'); });
-                fbSaved = localSaved;
-            }
-            if (fbSent.length > 0) safeSetItem(KVITTERING_ARCHIVE_KEY, JSON.stringify(fbSent.slice(0, 50)));
-            else if (localSent.length > 0) {
-                localSent.forEach(function(f) { if (f && f.id) enqueueUserDocSet('kvitteringArchive', f.id, f, 'Migrate kvittering sent'); });
-                fbSent = localSent;
-            }
+            // Firebase er fasiten (21-12-2026): et tomt svar = ingen skjemaer. Før lastet en tom liste opp den lokale cachen igjen,
+            // og skjemaer som var lukket/slettet på en annen enhet kom tilbake (se «ALDRI SAMME SKJEMA SOM BÅDE LAGRET OG LUKKET»).
+            safeSetItem(KVITTERING_STORAGE_KEY, JSON.stringify(fbSaved.slice(0, 50)));
+            safeSetItem(KVITTERING_ARCHIVE_KEY, JSON.stringify(fbSent.slice(0, 50)));
             if (document.body.classList.contains('saved-modal-open') &&
                 sessionStorage.getItem('firesafe_hent_tab') === 'kvittering') {
                 // Søk i feltet → søket gjelder de nye dataene (før: ble ikke oppdatert i det hele tatt under søk).

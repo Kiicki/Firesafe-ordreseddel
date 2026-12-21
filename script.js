@@ -2679,61 +2679,25 @@ if (auth) {
                     }
                 }).catch(function() {}) : Promise.resolve(),
                 // Sync Kappeskjema-data fra Firebase ved innlogging.
-                // Migreringsmønster: hvis Firebase er tomt men lokal har data, push lokal til Firebase
-                // (eldre lokal-only data). Aldri overskriv lokal data med tom Firebase-svar.
+                // Firebase er fasiten (21-12-2026, godkjent av bruker): svaret skrives til cachen, også et TOMT svar
+                // (= ingen skjemaer). Før ble en lokal cache lastet opp når Firebase var tom («migrering») — da kom
+                // skjemaer som var lukket/slettet på en annen enhet tilbake som utkast. En henting som feiler (null)
+                // rører ikke cachen. Se «ALDRI SAMME SKJEMA SOM BÅDE LAGRET OG LUKKET» i script-ui.js.
                 typeof getKappeForms === 'function' ? Promise.all([
-                    getKappeForms().catch(function() { return { forms: [] }; }),
-                    typeof getKappeSentForms === 'function' ? getKappeSentForms().catch(function() { return { forms: [] }; }) : Promise.resolve({ forms: [] })
+                    getKappeForms().catch(function() { return null; }),
+                    typeof getKappeSentForms === 'function' ? getKappeSentForms().catch(function() { return null; }) : Promise.resolve(null)
                 ]).then(function(kappeResults) {
-                    var fbSaved = kappeResults[0].forms || [];
-                    var fbSent = kappeResults[1].forms || [];
-                    var localSaved = safeParseJSON(KAPPE_STORAGE_KEY, []);
-                    var localSent = safeParseJSON(KAPPE_ARCHIVE_KEY, []);
-
-                    if (fbSaved.length > 0) {
-                        safeSetItem(KAPPE_STORAGE_KEY, JSON.stringify(fbSaved.slice(0, 50)));
-                    } else if (localSaved.length > 0) {
-                        // Migrer lokal data til Firebase
-                        localSaved.forEach(function(form) {
-                            if (form && form.id) {
-                                enqueueUserDocSet('kappeforms', form.id, form, 'Migrate kappe save');
-                            }
-                        });
-                    }
-                    if (fbSent.length > 0) {
-                        safeSetItem(KAPPE_ARCHIVE_KEY, JSON.stringify(fbSent.slice(0, 50)));
-                    } else if (localSent.length > 0) {
-                        localSent.forEach(function(form) {
-                            if (form && form.id) {
-                                enqueueUserDocSet('kappeArchive', form.id, form, 'Migrate kappe sent');
-                            }
-                        });
-                    }
+                    if (kappeResults[0]) safeSetItem(KAPPE_STORAGE_KEY, JSON.stringify((kappeResults[0].forms || []).slice(0, 50)));
+                    if (kappeResults[1]) safeSetItem(KAPPE_ARCHIVE_KEY, JSON.stringify((kappeResults[1].forms || []).slice(0, 50)));
                 }).catch(function() {}) : Promise.resolve(),
-                // Sync Kvitteringer fra Firebase ved innlogging (samme mønster som
-                // kappe). Kun metadata — bildene hentes ved behov (_kvGetImage).
+                // Sync Kvitteringer fra Firebase ved innlogging (samme regel som kappe: Firebase er fasiten).
+                // Kun metadata — bildene hentes ved behov (_kvGetImage).
                 typeof getKvitteringForms === 'function' ? Promise.all([
-                    getKvitteringForms().catch(function() { return { forms: [] }; }),
-                    getKvitteringSentForms().catch(function() { return { forms: [] }; })
+                    getKvitteringForms().catch(function() { return null; }),
+                    getKvitteringSentForms().catch(function() { return null; })
                 ]).then(function(kvResults) {
-                    var fbSaved = kvResults[0].forms || [];
-                    var fbSent = kvResults[1].forms || [];
-                    var localSaved = safeParseJSON(KVITTERING_STORAGE_KEY, []);
-                    var localSent = safeParseJSON(KVITTERING_ARCHIVE_KEY, []);
-                    if (fbSaved.length > 0) {
-                        safeSetItem(KVITTERING_STORAGE_KEY, JSON.stringify(fbSaved.slice(0, 50)));
-                    } else if (localSaved.length > 0) {
-                        localSaved.forEach(function(form) {
-                            if (form && form.id) enqueueUserDocSet('kvitteringer', form.id, form, 'Migrate kvittering save');
-                        });
-                    }
-                    if (fbSent.length > 0) {
-                        safeSetItem(KVITTERING_ARCHIVE_KEY, JSON.stringify(fbSent.slice(0, 50)));
-                    } else if (localSent.length > 0) {
-                        localSent.forEach(function(form) {
-                            if (form && form.id) enqueueUserDocSet('kvitteringArchive', form.id, form, 'Migrate kvittering sent');
-                        });
-                    }
+                    if (kvResults[0]) safeSetItem(KVITTERING_STORAGE_KEY, JSON.stringify((kvResults[0].forms || []).slice(0, 50)));
+                    if (kvResults[1]) safeSetItem(KVITTERING_ARCHIVE_KEY, JSON.stringify((kvResults[1].forms || []).slice(0, 50)));
                 }).catch(function() {}) : Promise.resolve(),
                 // Sync Kappe-metadata (produkter, stift-størrelser, kerf, plate)
                 Promise.all([
@@ -10809,6 +10773,9 @@ async function saveForm(opts) {
                 data.id = archived[archivedIdx].id;
                 // Arkiv-fjerning skjer i confirm-callback nedenfor, ikke her
             } else {
+                // Lukket på en annen enhet mens den var åpen her → spør «Gjenåpne?» (aldri en stille kopi i begge lister).
+                if (_own.orig && _own.orig.id && typeof _fsClosedElsewhereAsk === 'function' &&
+                    _fsClosedElsewhereAsk('own', archived[archivedIdx].id, saveForm, opts)) return;
                 showNotificationModal(t('duplicate_in_sent', data.ordreseddelNr));
                 return;
             }
