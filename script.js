@@ -5861,6 +5861,7 @@ function closeMaterialIsolationPicker() {
 let specPopupCallback = null;
 let specPopupMatType = 'kabelhylse'; // 'mansjett' | 'brannpakning' | 'kabelhylse'
 let specMeterMode = false;
+let specPopupHasLag = false;   // satt i openSpecPopup (_specHasLag)
 
 // Parse en spec-streng tilbake til numeriske felt for pre-fyll i popup.
 // name = full entry-navn (f.eks. "Kabelhylse Ø50x250mm" eller "FSW__meter")
@@ -5894,14 +5895,23 @@ function _parseSpecFromName(name, baseName) {
     return result;
 }
 
+// Har målene LAG? Brannpakning alltid; mansjett på RULL (FSC) også — flere lag mansjett rundt samme rør er vanlig
+// (bruker 22-12-2026: «det riktige er egentlig 2 lag 3 antall som utgjør 6 antall»). Lag er PÅKREVD, som for
+// brannpakning. Ferdige mansjetter i fast størrelse (Promastop FC6) har ikke lag: hver mansjett er en egen vare.
+// Utregningen (π × Ø × lag × antall) og «(3 stk × 2 lag)» i beskrivelsen gjaldt allerede begge typene.
+function _specHasLag(matType, baseName) {
+    if (matType === 'brannpakning') return true;
+    return matType === 'mansjett' && !(typeof isFixedSizeMaterial === 'function' && isFixedSizeMaterial(baseName));
+}
+
 // Bygger spec-streng fra dimensjons-tall (delt av enkelt- og multi-popup).
 // Returnerer streng (f.eks. "Ø111x2222mm", "111x222mm", "Ø111mm 2 lag"), eller
 // null hvis type-spesifikt påkrevd felt mangler (dybde for kabelhylse, runder for
 // brannpakning). num1 antas allerede validert > 0.
 function _buildSpecString(matType, num1, num2, num3) {
     var isSquare = num2 > 0;
-    if (matType === 'mansjett') {
-        return isSquare ? (num1 + 'x' + num2 + 'mm') : ('Ø' + num1 + 'mm');
+    if (matType === 'mansjett') {   // lag (rull): kontrollert av den som kaller (_specHasLag); 1 lag skrives ikke
+        return (isSquare ? (num1 + 'x' + num2 + 'mm') : ('Ø' + num1 + 'mm')) + (num3 > 1 ? ' ' + num3 + ' lag' : '');
     }
     if (matType === 'brannpakning') {
         if (!num3 || num3 <= 0) return null;
@@ -5928,7 +5938,7 @@ function openSpecPopup(baseName, callback, matType, prefill) {
     if (meterInput) meterInput.value = (prefill && prefill.meter != null && prefill.meter !== '') ? String(prefill.meter) : '';
     if (meterField) meterField.style.display = 'none';
     if (prefill && !prefill.isMeter) {
-        if (specPopupMatType === 'brannpakning' && prefill.rounds != null) input3.value = String(prefill.rounds);
+        if (_specHasLag(specPopupMatType, baseName) && prefill.rounds != null) input3.value = String(prefill.rounds);
         else if (specPopupMatType !== 'mansjett' && prefill.depth != null) input3.value = String(prefill.depth);
     }
 
@@ -5948,9 +5958,10 @@ function openSpecPopup(baseName, callback, matType, prefill) {
     label2.textContent = t('dim_popup_height_placeholder');
     field2.style.display = '';
 
-    if (specPopupMatType === 'mansjett') {
+    specPopupHasLag = _specHasLag(specPopupMatType, baseName);
+    if (specPopupMatType === 'mansjett' && !specPopupHasLag) {
         field3.style.display = 'none';
-    } else if (specPopupMatType === 'brannpakning') {
+    } else if (specPopupHasLag) {
         field3.style.display = '';
         input3.placeholder = '';
         label3.innerHTML = t('dim_popup_rounds_placeholder') + ' <span class="spec-required-star">*</span>';
@@ -6138,17 +6149,16 @@ function confirmSpecPopup() {
     var spec;
 
     if (specPopupMatType === 'mansjett') {
-        // Mansjett: bredde/Ø + høyde(valgfri), ingen runder
-        var isSquare = num2 > 0;
-        if (isSquare) {
-            spec = num1 + 'x' + num2 + 'mm';
-        } else {
-            spec = '\u00d8' + num1 + 'mm';
+        // Mansjett: bredde/Ø + høyde(valgfri) + lag (påkrevd på rull, se _specHasLag; ikke for fast størrelse)
+        if (specPopupHasLag && (!num3 || num3 <= 0)) {
+            showNotificationModal(t('dim_missing_lag'));
+            return;
         }
+        spec = _buildSpecString('mansjett', num1, num2, specPopupHasLag ? num3 : 0);
     } else if (specPopupMatType === 'brannpakning') {
-        // Brannpakning: bredde/Ø + høyde(valgfri) + runder(obligatorisk)
+        // Brannpakning: bredde/Ø + høyde(valgfri) + lag(obligatorisk)
         if (!num3 || num3 <= 0) {
-            showNotificationModal(t('dim_invalid_diameter'));
+            showNotificationModal(t('dim_missing_lag'));
             return;
         }
         var isSquare = num2 > 0;

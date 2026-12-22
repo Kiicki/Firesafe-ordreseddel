@@ -942,10 +942,11 @@ const TRANSLATIONS = {
         dim_popup_depth_placeholder: 'Dybde (mm)',
         dim_popup_generic_placeholder: 'Bredde / Diameter (mm)',
         dim_popup_length_placeholder: 'Lengde (mm) \u2014 valgfri',
-        dim_popup_rounds_placeholder: 'Runder',
+        dim_popup_rounds_placeholder: 'Lag',
         dim_popup_title_diameter: 'diameter (mm)',
         dim_popup_title_dimensions: 'mål (mm)',
         dim_invalid_diameter: 'Vennligst oppgi et gyldig mål',
+        dim_missing_lag: 'Fyll inn Lag på hver rad (hvor mange lag rundt røret).',
         material_exists: 'Materialet finnes allerede',
 
         // Required fields settings
@@ -2559,10 +2560,11 @@ const TRANSLATIONS = {
         dim_popup_depth_placeholder: 'Depth (mm)',
         dim_popup_generic_placeholder: 'Width / Diameter (mm)',
         dim_popup_length_placeholder: 'Length (mm) \u2014 optional',
-        dim_popup_rounds_placeholder: 'Rounds',
+        dim_popup_rounds_placeholder: 'Layers',
         dim_popup_title_diameter: 'diameter (mm)',
         dim_popup_title_dimensions: 'dimensions (mm)',
         dim_invalid_diameter: 'Please enter a valid measurement',
+        dim_missing_lag: 'Fill in Layers on every row (how many layers around the pipe).',
         material_exists: 'Material already exists',
 
         // Required fields settings

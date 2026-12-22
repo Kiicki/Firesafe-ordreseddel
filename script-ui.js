@@ -24830,7 +24830,7 @@ function openSpecMultiPopup(baseName, matType, callback, prefillEntries) {
     var hasMeter = (_specMultiMatType === 'mansjett' || _specMultiMatType === 'brannpakning') && !_specMultiFixedSize;
     // Mål har 4 like felt når typen har Lag/Dybde, ellers 3. Esker har alltid 3 og fyller
     // også hele bredden (bruker 16-11-2026: tom plass for å flukte kolonnene «ser ikke bra ut»).
-    popup.classList.toggle('spm-cols-4', _specMultiMatType !== 'mansjett');
+    popup.classList.toggle('spm-cols-4', _specMultiMatType !== 'mansjett' || _specHasLag('mansjett', baseName));
     popup.classList.toggle('spm-eske-4', _specMultiMatType === 'kabelhylse');   // eske med Dybde
     // HELE løpemeter-seksjonen skjules — ikke bare knappen. En tittel uten innhold
     // og uten måte å fylle den på ville lovet noe produktet ikke har.
@@ -24942,13 +24942,14 @@ function closeSpecMultiPopup() {
     if (typeof window.applyKeyboardLayout === 'function') window.applyKeyboardLayout();
 }
 
-// Dimensjon-rad: type-feltene + Antall. Felt 3 = Dybde (kabelhylse) / Lag (brannpakning) / skjult (mansjett).
+// Dimensjon-rad: type-feltene + Antall. Felt 3 = Dybde (kabelhylse) / Lag (brannpakning + mansjett på rull, påkrevd —
+// _specHasLag) / skjult (mansjett i fast størrelse). Eldre mansjett-rader uten lag åpnes med Lag 1 (_parseSpecFromName).
 function _createSpecRow(matType, data) {
     var d = data || {};
     var row = document.createElement('div');
     row.className = 'spec-multi-row';
     var f3 = '';
-    if (matType === 'brannpakning') {
+    if (matType === 'brannpakning' || (matType === 'mansjett' && !_specMultiFixedSize)) {
         f3 = '<div class="mobile-field field-required"><label>Lag</label>' +
             '<input type="text" class="spm-f3" inputmode="numeric" pattern="[0-9]*" value="' + escapeHtml(d.rounds != null ? String(d.rounds) : '') + '"></div>';
     } else if (matType !== 'mansjett') {
@@ -25081,6 +25082,7 @@ function confirmSpecMultiPopup() {
         if (!v1 || isNaN(n1) || n1 <= 0) { showNotificationModal(t('dim_invalid_diameter')); return; }
         var n2 = v2 ? parseInt(v2, 10) : 0;
         var n3 = v3 ? parseInt(v3, 10) : 0;
+        if (f3El && (_specMultiMatType === 'brannpakning' || _specMultiMatType === 'mansjett') && (isNaN(n3) || n3 <= 0)) { showNotificationModal(t('dim_missing_lag')); return; }
         var spec = (typeof _buildSpecString === 'function') ? _buildSpecString(_specMultiMatType, n1, n2, n3) : null;
         if (spec === null) { showNotificationModal(t('dim_invalid_diameter')); return; }
         selections.push({ spec: spec, antall: av, enhet: 'stk' });
