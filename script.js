@@ -8924,6 +8924,7 @@ function getServiceFormData() {
             materierSkipped: materierSkipped
         });
     });
+    var signed = !!document.getElementById('service-signatur').value;
     return {
         type: 'service',
         montor: document.getElementById('service-montor').value,
@@ -8931,9 +8932,18 @@ function getServiceFormData() {
         signaturePaths: window._serviceSignaturePaths || [],
         canvasAspectRatio: window._serviceSigAspect || null,
         signatureImage: document.getElementById('service-signatur').value,
+        signeringDato: signed ? (window._serviceSigDate || '') : '',
         entries: entries,
         savedAt: new Date().toISOString()
     };
+}
+
+// Dagen kunden signerte servicebilen — vises ved signaturen i skjemaet (CSS skjuler den når det ikke er signert).
+// Skjemaer signert før 23-12-2026 har ingen dato; da vises bare signaturen.
+function _svcSigDateSet(dato) {
+    window._serviceSigDate = dato || '';
+    var el = document.getElementById('service-signature-date');
+    if (el) el.textContent = window._serviceSigDate;
 }
 
 function setServiceFormData(data) {
@@ -8947,6 +8957,7 @@ function setServiceFormData(data) {
     // Restore signature
     window._serviceSignaturePaths = _sigPathsIn(data.signaturePaths);
     window._serviceSigAspect = data.canvasAspectRatio || null;
+    _svcSigDateSet(data.signatureImage ? data.signeringDato : '');
     var sigInput = document.getElementById('service-signatur');
     if (sigInput) sigInput.value = data.signatureImage || '';
     var srvPreviewImg = document.getElementById('service-signature-preview-img');
@@ -9714,10 +9725,12 @@ function confirmSignature() {
         if (!hasSignature) {
             document.getElementById('service-signatur').value = '';
             window._serviceSignaturePaths = [];
+            _svcSigDateSet('');
         } else {
             var svgData = generateSVG(400, 18);
             if (svgData) {
                 document.getElementById('service-signatur').value = svgData;
+                _svcSigDateSet(formatDate(new Date()));
             }
         }
         window._serviceSignaturePaths = JSON.parse(JSON.stringify(signaturePaths));

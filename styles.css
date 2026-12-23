@@ -7037,26 +7037,8 @@ html:not(.device-pc) select:not([multiple]):not([data-native]) { pointer-events:
     gap: 12px;
 }
 
-/* Signature preview in mobile form */
-.signature-preview {
-    height: 42px;
-    border: 1px solid #ccc;
-    border-radius: 6px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    background: #fff;
-    padding: 0 12px;
-    overflow: hidden;
-    box-sizing: border-box;
-}
-
-.signature-preview img {
-    height: 36px;
-    max-width: 100%;
-    object-fit: contain;
-}
+/* Underskriften i skjemaet: se «Underskriften i skjemaet: BARE VISNING» */
+.signature-preview { display: flex; align-items: center; overflow: hidden; box-sizing: border-box; }
 
 .signature-placeholder {
     color: #999;
@@ -10646,6 +10628,10 @@ body:has(.spec-popup-backdrop.active) :is(#confirm-modal, #input-modal, #unsaved
 /* Samme regel overfor andre .confirm-modal-vinduer (f.eks. prosjektskjemaet: «Avvis?» /
    «Slå sammen?»). De ligger senere i DOM-en med lik z-index og malte over bekreftelsen. */
 body:has(.confirm-modal.active:not(#confirm-modal):not(#input-modal):not(#unsaved-modal)) :is(#confirm-modal, #input-modal, #unsaved-modal).active { z-index: 80; }
+/* «Vis» (.preview-overlay, z 45) dekker hele skjermen: spørsmål og menyer som åpnes DERFRA («Merke skjemaet
+   ferdig?» ved Signer, Del-/Last ned-menyen, «Merk lukket») må over den. 23-12-2026: de åpnet seg bak «Vis»,
+   så «Signer» så ut til å ikke gjøre noe. Samme regel som dokumentviseren (body.doc-viewer-open). */
+body.preview-active :is(#confirm-modal, #input-modal, #unsaved-modal, #action-popup) { z-index: 80; }
 /* «+ Ny dimensjon» (showInputModal/confirm-modal) må over festemiddel-popupene. */
 body:has(#fastener-popup.active) .confirm-modal,
 body:has(#fastener-dim-popup.active) .confirm-modal { z-index: 80; }
@@ -13935,7 +13921,7 @@ body.settings-modal-open #settings-modal .modal-body { background: var(--page-bg
 #sj-pane-form .sj-sec .sj-sec-title + .sj-card > .sj-row:first-child { padding-top: 8px; }
 /* Feltene i de andre skjemaene: samme lyse ramme og hjørner (var #ccc / 6 px) */
 .mobile-field input, .mobile-field select, .mobile-field textarea,
-.fakturaadresse-display, .signature-preview { border-color: var(--field-border); border-radius: var(--field-radius); }
+.fakturaadresse-display { border-color: var(--field-border); border-radius: var(--field-radius); }
 
 /* ════ Lett og rolig skjema-uttrykk (16-11-2026) — lært av brukerens gamle sjekkliste-app ════
    Spørsmålet (etiketten) skal bære siden, ikke boksene: etikett mørk 14/600; knapper og felt
@@ -15227,7 +15213,7 @@ body.preview-active .bulk-action-bar { display: none !important; }
 #sj-pane-form #sj-mat-btn.pick-empty.has-materials { display: none; }
 
 /* ════ SIGNERING I «VIS» (06-12-2026) ════
-   Kunden signerer det ferdige dokumentet i «Vis», ikke skjemaet (underskrift-feltet i skjemaet åpner «Vis»).
+   Kunden signerer det ferdige dokumentet i «Vis», ikke skjemaet (underskriften i skjemaet er bare visning).
    Flere skjemaer i «Vis» fra lista: hvert skjema har en signeringslinje under seg (navn + Signer / ✓ Signert);
    headeren har «Signer alle» / «Signer resten». Signaturvinduet viser hva som signeres (#signature-overlay-what).
 
@@ -15266,16 +15252,18 @@ body.preview-active .bulk-action-bar { display: none !important; }
     overflow-wrap: anywhere; line-height: 1.3;
 }
 .signature-overlay-what[hidden] { display: none; }
-/* Underskrift-feltet i skjemaet: viser status og ÅPNER «Vis» → samme oppbygning som Fakturaadresse
-   (felt med tekst til venstre og › til høyre), ikke et tomt tekstfelt med sentrert tekst. */
+/* Underskriften i skjemaet: BARE VISNING, ingen knapp (23-12-2026, bruker: underskrift-feltet og «Vis» tok deg til
+   det samme). «Ikke signert» som grå tekst, eller signaturen — uten ramme og ›, så det ikke ser trykkbart ut.
+   Kunden signerer i «Vis». Servicebil har signeringsdatoen til høyre (ordreseddelen har Dato-feltet). */
 .mobile-field .signature-preview {
-    justify-content: flex-start; gap: 10px; height: auto; min-height: var(--control-h);
-    padding: 2px 12px; border-radius: var(--control-radius);
+    justify-content: flex-start; gap: 12px; height: auto; min-height: 0;
+    padding: 0; border: 0; border-radius: 0; background: none; cursor: default;
 }
-.mobile-field .signature-preview:active { background: #f8f8f8; }
-.mobile-field .signature-preview img { height: 30px; max-width: calc(100% - 30px); object-fit: contain; object-position: left center; }
-.mobile-field .signature-preview .signature-placeholder { flex: 1; min-width: 0; text-align: left; font-size: 16px; color: #999; }
+.mobile-field .signature-preview img { flex: 0 1 auto; min-width: 0; height: 40px; max-width: 100%; object-fit: contain; object-position: left center; }
+.mobile-field .signature-preview .signature-placeholder { font-size: 16px; line-height: 1.4; color: var(--text-2); }
+.signature-preview .signature-date { display: none; flex-shrink: 0; margin-left: auto; font-size: 14px; color: var(--text-2); }
 .mobile-field .signature-preview img[style*="block"] ~ .signature-placeholder { display: none; }
+.mobile-field .signature-preview img[style*="block"] ~ .signature-date { display: block; }
 /* Knapperad nederst i «Vis» (Last ned · Del · Merk sendt) — samme .form-actions/.form-action-btn som nederst
    i skjemaet, på en lys stripe under dokumentet. Bredde som headeren (800 px på PC). */
 .preview-actions { flex-shrink: 0; display: block; position: relative; z-index: 1; }   /* flate/knapper: = .toolbar (øverst i fila) */
@@ -15295,7 +15283,9 @@ body.preview-active .bulk-action-bar { display: none !important; }
     background: var(--card-bg); color: var(--text);
     border: none; border-radius: var(--card-radius); box-shadow: var(--card-shadow);
     padding: 12px 14px; text-align: left;
-    width: auto; margin: 12px 15px 0;
+    /* Luft som de andre kortene: --hdr-gap under headeren, 12 px ned til neste kort (4 + skjemaets 8).
+       Over skjemaet (z), ellers dekket skjemaets grå flate skyggen → kortet så kuttet ut nederst. */
+    width: auto; margin: var(--hdr-gap) 15px 4px; position: relative; z-index: 1;
 }
 .fs-banner-row { display: flex; align-items: center; gap: 12px; }
 .sent-banner.fs-banner--ferdig .status-dot,

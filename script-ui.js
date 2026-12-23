@@ -1967,13 +1967,6 @@ function setFormReadOnly(readOnly) {
     // Show/hide sent banner
     document.getElementById('sent-banner').style.display = readOnly ? 'block' : 'none';
 
-    // Disable signature editing
-    const signaturePreview = document.getElementById('mobile-signature-preview');
-    if (signaturePreview) {
-        signaturePreview.style.pointerEvents = readOnly ? 'none' : '';
-        signaturePreview.style.opacity = readOnly ? '0.6' : '';
-    }
-
     // Disable "add order" button
     const addOrderBtn = document.querySelector('.mobile-add-line-btn');
     if (addOrderBtn) {
@@ -3627,7 +3620,7 @@ function _fsActiveKind() {
 }
 window._fsCurStatus = _fsCurStatus;
 
-// ── Lås: felt av + knapper som endrer noe stoppes; åpne/lukke kort, «Vis», signaturfeltet (åpner «Vis»),
+// ── Lås: felt av + knapper som endrer noe stoppes; åpne/lukke kort, «Vis»,
 // knapperaden nederst og headeren virker. Generisk for alle tre skjemaene (ingen liste over felt).
 var _FS_SKIP = '.modal-header, .form-actions, .sent-banner';
 var _FS_EDIT_SEL = 'button, input, select, textarea, a[href], [onclick], [role="button"], .proj-field, .mobile-order-materials, .mobile-material-row';
@@ -3638,7 +3631,7 @@ var _FS_ONLY_STOP = /^\s*event\.stopPropagation\(\);?\s*$/;   // bare en «ikke 
 // Det som er sperret, SER sperret ut (bruker 06-12-2026: «hvorfor vises ikke alle felt som disabled? prosjekt er
 // fortsatt hvit …»): samme regel som klikk-sperren (_fsIsBlocked) merker hver sperret ting med data-fs-off —
 // felt/bokser blir grå som et deaktivert felt, rene ikon-/tekstknapper blir grå og svake (CSS i blokken
-// «STATUS: LAGRET → FERDIG → SENDT»). Det som fortsatt virker (åpne/lukke, «Vis», underskrift-feltet,
+// «STATUS: LAGRET → FERDIG → SENDT»). Det som fortsatt virker (åpne/lukke, «Vis»,
 // «Ført uke», kopier) står som før — hvitt = kan trykkes. En MutationObserver merker det som tegnes etter låsingen.
 function _fsIsBlocked(el, view) {
     if (!el || !view.contains(el) || el.closest(_FS_SKIP)) return false;
@@ -3742,7 +3735,8 @@ function _fsApplyUi(kind) {
             // samme farge som i lista + status + én kort linje; «Låst» skrives ikke (de grå feltene viser det).
             // Lukket har «Gjenåpne» (→ Lagret etter varsel), så man slipper å gå via lista.
             var head = st === 'ferdig' ? 'fs_banner_ferdig' : 'fs_banner_sendt';
-            var hint = st === 'ferdig' ? (c.sig ? 'fs_hint_ferdig_sign' : 'fs_hint_ferdig') : 'fs_hint_sendt';
+            // Signert → «Signert · klar til sending» (23-12-2026, bruker: sto «klar til signering» etter signering).
+            var hint = st === 'ferdig' ? (!c.sig ? 'fs_hint_ferdig' : _fsSigImg(kind) ? 'fs_hint_ferdig_signed' : 'fs_hint_ferdig_sign') : 'fs_hint_sendt';
             ban.innerHTML = '<div class="fs-banner-row"><span class="status-dot ' + (st === 'ferdig' ? 's-ferdig' : 's-sent') + '"></span>' +
                 '<span class="fs-banner-text"><span class="fs-banner-title" data-i18n="' + head + '">' + escapeHtml(t(head)) + '</span>' +
                 '<span class="sent-banner-hint" data-i18n="' + hint + '">' + escapeHtml(t(hint)) + '</span></span>' +
@@ -3762,6 +3756,12 @@ function _fsApplyUi(kind) {
     }
 }
 window._fsApplyUi = _fsApplyUi;
+// Signaturen kan komme eller forsvinne uten statusbytte (OK i «Vis», skjemaet hentet på nytt): statuslinja følger
+// signaturbildet i skjemaet, så ingen av stedene som setter signaturen trenger å huske på den.
+[['own', 'signature-preview-img'], ['service', 'service-signature-preview-img']].forEach(function (x) {
+    var img = document.getElementById(x[1]);
+    if (img) new MutationObserver(function () { if (_fsCurStatus(x[0]) === 'ferdig' && _fsActiveKind() === x[0]) _fsApplyUi(x[0]); }).observe(img, { attributes: true, attributeFilter: ['src'] });
+});
 // «Signer» i «Vis» for et åpent skjema: skjult når det er sendt (lukket). Lagret: knappen står, men trykket
 // ber om «Merk ferdig» først (previewSign).
 function _fsPvHeaderSync(kind) {
@@ -4072,7 +4072,7 @@ function _setFormStatusData(form, tab, target, ops) {
     delete data._isSent; delete data.status;
     if (!data.id) data.id = _newFormId();
     if (target === 'lagret' && tab !== 'kappe') {   // kan endres igjen → signaturen gjelder ikke lenger
-        if (tab === 'service') data.signatureImage = ''; else data.kundensUnderskrift = '';
+        if (tab === 'service') { data.signatureImage = ''; data.signeringDato = ''; } else data.kundensUnderskrift = '';
         data.signaturePaths = [];
     }
     if (target === 'ferdig') data.status = 'ferdig';
@@ -4101,7 +4101,7 @@ function _setFormStatusData(form, tab, target, ops) {
     if (data.status) form.status = data.status; else delete form.status;
     if (target === 'lagret' && tab !== 'kappe') {
         form.signaturePaths = [];
-        if (tab === 'service') form.signatureImage = ''; else form.kundensUnderskrift = '';
+        if (tab === 'service') { form.signatureImage = ''; form.signeringDato = ''; } else form.kundensUnderskrift = '';
     }
     return true;
 }
@@ -12865,6 +12865,7 @@ function duplicateServiceForm(formData) {
 
     // Clear signature
     copy.signatureImage = '';
+    copy.signeringDato = '';
     copy.signaturePaths = [];
 
     // Dupliser starter som nytt skjema — uke og alle entry-datoer settes til i dag
@@ -13499,17 +13500,6 @@ function debouncedServiceSessionSave() {
 
 document.getElementById('service-form').addEventListener('input', function() {
     debouncedServiceSessionSave();
-});
-
-// Underskrift-feltet i skjemaet åpner «Vis» — kunden signerer det ferdige dokumentet, ikke skjemaet
-// vi fyller ut (bruker 06-12-2026: «kunden skal ikke lese i fra skjema som vi fyller ut. kunden skal se
-// på eksport»). Feltet viser bare om det er signert. Gjelder ordreseddel og servicebil.
-document.getElementById('service-signature-preview').addEventListener('click', function() {
-    openServicePreview();
-});
-
-document.getElementById('mobile-signature-preview').addEventListener('click', function() {
-    openPreview();
 });
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -28697,8 +28687,9 @@ function _listFormSetSignature(form, tab, res) {
     var patch = svc
         ? { signatureImage: res.image, signaturePaths: res.paths, canvasAspectRatio: res.aspect || null }
         : { kundensUnderskrift: res.image, signaturePaths: res.paths, canvasAspectRatio: res.aspect || null };
-    // Signering-dato: dagens for utkast (samme regel som i skjemaet), uendret for sendt.
-    if (!svc && !form._isSent && res.image) patch.signeringDato = formatDate(new Date());
+    // Signering-dato: dagen kunden signerte (samme regel som i skjemaet), uendret for sendt.
+    if (!form._isSent && res.image) patch.signeringDato = formatDate(new Date());
+    else if (svc && !res.image) patch.signeringDato = '';
     Object.assign(form, patch);
     var key = svc ? (form._isSent ? SERVICE_ARCHIVE_KEY : SERVICE_STORAGE_KEY) : (form._isSent ? ARCHIVE_KEY : STORAGE_KEY);
     var coll = svc ? (form._isSent ? 'serviceArchive' : 'serviceforms') : (form._isSent ? 'archive' : 'forms');
