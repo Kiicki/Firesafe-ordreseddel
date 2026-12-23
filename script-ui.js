@@ -439,6 +439,7 @@ function resetPaginationState() {
 // oppdateres av _rerenderListsAfterProjectCorrection.
 function refreshActiveView() {
     if (!currentUser || !db) return;
+    _liveFormsRecheck();   // skjema-cachen (lister + Hjem-telleren) = det lytterne sist fikk
     var v = document.querySelector('.view.active');
     var id = v ? v.id : '';
     if (id === 'saved-modal') {
@@ -696,6 +697,19 @@ function _liveFormsSchedule(type) {
             _liveFormsApply(type);
         });
     }, 120);
+}
+// Innloggingssynken skriver også cachen, og svaret dens kan være ELDRE enn det lytteren alt har levert eller det du
+// nettopp gjorde (23-12-2026). Kalles når synken er ferdig (refreshActiveView): cachen sammenlignes med det siste
+// lytterne har fått, og rettes bare hvis den er ulik. Ikke de første sekundene etter en egen lagring.
+function _liveFormsRecheck() {
+    var uid = _liveForms.uid;
+    if (!uid) return;
+    clearTimeout(_liveForms.t.recheck);
+    _liveForms.t.recheck = setTimeout(function () {
+        if (_liveForms.uid !== uid) return;
+        if (Date.now() - _lastLocalSaveTs < 5000) { _liveFormsRecheck(); return; }
+        ['own', 'kappe', 'servicebil'].forEach(_liveFormsSchedule);
+    }, Math.max(0, 5000 - (Date.now() - _lastLocalSaveTs)));
 }
 function _liveFormsApply(type) {
     if (typeof currentUser === 'undefined' || !currentUser || currentUser.uid !== _liveForms.uid) return;
@@ -1331,7 +1345,7 @@ function _toggleSavedItemDetails(item) {
 var _LIST_SEARCH_IDS = { 'saved-list': 'saved-search', 'kappe-list': 'kappe-search', 'kvittering-list': 'kvittering-search' };
 var _LIST_TAB_KEY = 'firesafe_list_tab';   // { listId: 'alle' | 'lagret' | 'ferdig' | 'sendt' }
 // Lister med Ferdig-fanen (Lagret → Ferdig → Sendt). Kvittering (skjult skjema) har bare Lagret/Sendt.
-var _LIST_HAS_FERDIG = { 'saved-list': true, 'kappe-list': true };
+var _LIST_HAS_FERDIG = { 'saved-list': true, 'kappe-list': true, 'home-service': true };
 function _listTabGet(listId) {
     try {
         var v = (JSON.parse(localStorage.getItem(_LIST_TAB_KEY) || '{}') || {})[listId];
@@ -1352,9 +1366,10 @@ function _draftsFirst(forms) {
 // med en tellespørring (Firestore «count», 1 lesing pr. 1000 skjema) via REST — compat-SDK-en (10.7)
 // har ikke count(). Svaret huskes i localStorage pr. bruker (uid i verdien, så et bytte av bruker
 // aldri viser en annens tall). Har en gruppe færre enn 50 lastet, er den komplett → tallet er det lastede.
-var _LIST_COUNT_COLS = { 'saved-list': ['forms', 'archive'], 'kappe-list': ['kappeforms', 'kappeArchive'], 'kvittering-list': ['kvitteringer', 'kvitteringArchive'] };
+var _LIST_COUNT_COLS = { 'saved-list': ['forms', 'archive'], 'kappe-list': ['kappeforms', 'kappeArchive'], 'kvittering-list': ['kvitteringer', 'kvitteringArchive'],
+    'home-service': ['serviceforms', 'serviceArchive'] };   // bare Hjem-telleren (historikken har ingen faner)
 var _LIST_COUNT_KEY = 'firesafe_list_counts';
-var _listCountBusy = {};
+var _listCountBusy = {}, _listCountAgain = {};
 function _listCountCache() {
     try {
         var o = JSON.parse(localStorage.getItem(_LIST_COUNT_KEY) || 'null');
@@ -1391,7 +1406,12 @@ function _listCountsFetch(listId, loadedDrafts, loadedSent) {
     if (typeof currentUser === 'undefined' || !currentUser || currentUser.uid === 'dev-local' || !currentUser.getIdToken) return;
     if (typeof firebaseConfig === 'undefined' || !firebaseConfig.projectId) return;
     var now = Date.now();
-    if (_listCountBusy[listId] && now - _listCountBusy[listId] < 3000) return;
+    if (_listCountBusy[listId] && now - _listCountBusy[listId] < 3000) {
+        // Nettopp hentet: hent én gang til etterpå, så en endring i mellomtiden alltid kommer med (23-12-2026).
+        clearTimeout(_listCountAgain[listId]);
+        _listCountAgain[listId] = setTimeout(function () { _listCountsFetch(listId, loadedDrafts, loadedSent); }, 3000 - (now - _listCountBusy[listId]) + 50);
+        return;
+    }
     _listCountBusy[listId] = now;
     var uid = currentUser.uid;
     var run = function () {
@@ -1423,6 +1443,7 @@ function _listCountsFetch(listId, loadedDrafts, loadedSent) {
             c.lists[listId] = { lagret: Math.max(0, ns[0] - nf), ferdig: nf, sendt: ns[1] };
             try { localStorage.setItem(_LIST_COUNT_KEY, JSON.stringify(c)); } catch (e) {}
             _listCountsApply(listId);
+            _homeRenderCounts(true);
         }).catch(function (e) { console.warn('Antall i lista:', e && e.message); });
     };
     // Etter ventende lagringer/slettinger, så tallet tar dem med.
@@ -1822,21 +1843,34 @@ function hentNewForm() {
     else closeTemplateModal();
 }
 window.hentNewForm = hentNewForm;
-// Utkast-teller på Hjem-knappene. Leser den lokale cachen (ingen nettverk) og kjøres
-// etter at Hjem er tegnet, så trykket på Hjem aldri venter på den.
-function _homeRenderCounts() {
-    // Undertekst på raden: «N utkast» (oransje) når typen har utkast, ellers beskrivelsen.
-    var setCount = function (id, n) {
+// Teller på Hjem-knappene: «1 lagret · 1 ferdig» = SAMME tall som fanene Lagret og Ferdig i lista (23-12-2026,
+// bruker: Hjem viste «4 utkast» med 1 lagret, 1 ferdig og 2 lukket). Lukket telles aldri. Leser den lokale
+// cachen og kjøres etter at Hjem er tegnet, så trykket på Hjem aldri venter på den. Har typen 50+ skjemaer
+// hentes det eksakte antallet fra serveren (_listCountsFetch, som i lista) og tegnes når det kommer.
+// noFetch: tegning etter en slik henting (ellers ville den hentet i ring).
+function _homeRenderCounts(noFetch) {
+    var setCount = function (id, listId, forms) {
         var el = document.getElementById('home-count-' + id);
         if (!el) return;
-        el.textContent = n ? t(n === 1 ? 'home_drafts_one' : 'home_drafts_many').replace('{0}', n >= 50 ? '50+' : n)
-                           : t(el.getAttribute('data-desc-key'));
-        el.classList.toggle('has-drafts', !!n);
+        var drafts = forms.filter(function (f) { return f && !f._isSent; });
+        var fe = drafts.filter(function (f) { return _formStatusOf(f) === 'ferdig'; }).length;
+        var nDr = listId ? _listCountShown(listId, 'lagret', drafts.length - fe, drafts.length) : 0;
+        var nFe = listId ? _listCountShown(listId, 'ferdig', fe, drafts.length) : 0;
+        var parts = [];
+        if (nDr) parts.push(t(nDr === 1 ? 'home_drafts_one' : 'home_drafts_many', nDr));
+        if (nFe) parts.push(t('home_ferdig', nFe));
+        el.textContent = parts.length ? parts.join(' · ') : t(el.getAttribute('data-desc-key'));
+        el.classList.toggle('has-drafts', !!parts.length);
+        if (listId && noFetch !== true) _listCountsFetch(listId, drafts.length, 0);   // gjør ingenting under 50
     };
-    setCount('sjekkliste', 0);
-    setCount('own', safeParseJSON(STORAGE_KEY, []).length);
-    setCount('servicebil', safeParseJSON(SERVICE_STORAGE_KEY, []).length);
-    setCount('kappe', safeParseJSON(KAPPE_STORAGE_KEY, []).length);
+    var read = function (key, sent) {
+        return safeParseJSON(key, []).filter(Boolean).map(function (f) { return Object.assign({}, f, { _isSent: !!sent }); });
+    };
+    setCount('sjekkliste', null, []);
+    // Ordreseddel: samme sammenslåing som lista (samme nr. i Lagret og Lukket = den nyeste gjelder).
+    setCount('own', 'saved-list', _mergeAndDedup(read(STORAGE_KEY), read(ARCHIVE_KEY, true)));
+    setCount('servicebil', 'home-service', read(SERVICE_STORAGE_KEY));
+    setCount('kappe', 'kappe-list', read(KAPPE_STORAGE_KEY));
 }
 window._homeRenderCounts = _homeRenderCounts;
 
@@ -3438,7 +3472,8 @@ function markCurrentFormAsSent() {
         var formsCollection = 'forms';
         var archiveCollection = 'archive';
 
-        // localStorage: legg til i archived, IKKE fjern fra saved (sikkerhetskopi)
+        // localStorage: FLYTTES fra Lagret til Lukket (som Firebase, kappeskjema og servicebil). Før ble en
+        // «sikkerhetskopi» stående i Lagret → Hjem telte lukkede ordresedler som utkast (23-12-2026).
         // Den ÅPNEDE ordreseddelen (id), ikke «den med samme nr.» — se _ownResolve i script.js.
         var saved = safeParseJSON(STORAGE_KEY, []);
         var archived = safeParseJSON(ARCHIVE_KEY, []);
@@ -3450,16 +3485,16 @@ function markCurrentFormAsSent() {
         if (own.orig && own.orig.id) data.id = own.orig.id;
         else if (own.sIdx !== -1) data.id = saved[own.sIdx].id;
         else data.id = _newFormId();
-        if (own.sIdx !== -1 && own.renamed) {   // sikkerhetskopien får samme nr., ellers står det gamle nr. igjen i lista
-            saved[own.sIdx] = Object.assign({}, saved[own.sIdx], { ordreseddelNr: data.ordreseddelNr });
-            safeSetItem(STORAGE_KEY, JSON.stringify(saved));
-        }
         if (own.aIdx !== -1) {
             archived[own.aIdx] = data;
         } else {
             archived.unshift(data);
         }
-        safeSetItem(ARCHIVE_KEY, JSON.stringify(archived));
+        safeSetItem(ARCHIVE_KEY, JSON.stringify(archived));   // Lukket skrives FØR Lagret fjernes — aldri borte begge steder
+        if (own.sIdx !== -1) {
+            saved.splice(own.sIdx, 1);
+            safeSetItem(STORAGE_KEY, JSON.stringify(saved));
+        }
         addToOrderNumberIndex(data.ordreseddelNr);
         if (own.renamed && !_ownNrUsedByOther(own.orig.nr, data.id)) removeFromOrderNumberIndex(own.orig.nr);
         _ownOrigSet(data);
@@ -20976,18 +21011,21 @@ async function syncBilHistory() {
         }
         // Sync service forms (lagrede + sendte lageruttak)
         var serviceResults = await Promise.all([getServiceForms(), getServiceSentForms()]);
-        if (serviceResults[0].forms && serviceResults[0].forms.length > 0) {
+        // Ikke rett etter en egen lagring (svaret kan være eldre enn den). Et TOMT svar skrives ikke her: uten nett kan det
+        // komme fra mellomlagringen. Tomme lister skrives av lytterne, som bare bruker svar fra serveren (_liveFormsRecheck).
+        var ownFresh = function () { return Date.now() - _lastLocalSaveTs < 5000; };
+        if (!ownFresh() && serviceResults[0].forms && serviceResults[0].forms.length > 0) {
             safeSetItem(SERVICE_STORAGE_KEY, JSON.stringify(serviceResults[0].forms.slice(0, 50)));
         }
-        if (serviceResults[1].forms && serviceResults[1].forms.length > 0) {
+        if (!ownFresh() && serviceResults[1].forms && serviceResults[1].forms.length > 0) {
             safeSetItem(SERVICE_ARCHIVE_KEY, JSON.stringify(serviceResults[1].forms.slice(0, 50)));
         }
         // Sync ordresedler (lagrede + sendte)
         var formResults = await Promise.all([getSavedForms(), getSentForms()]);
-        if (formResults[0].forms && formResults[0].forms.length > 0) {
+        if (!ownFresh() && formResults[0].forms && formResults[0].forms.length > 0) {
             safeSetItem(STORAGE_KEY, JSON.stringify(formResults[0].forms.slice(0, 50)));
         }
-        if (formResults[1].forms && formResults[1].forms.length > 0) {
+        if (!ownFresh() && formResults[1].forms && formResults[1].forms.length > 0) {
             safeSetItem(ARCHIVE_KEY, JSON.stringify(formResults[1].forms.slice(0, 50)));
         }
         // Re-render if on home page

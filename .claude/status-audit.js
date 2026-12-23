@@ -30,6 +30,13 @@ let fails = 0;
       const ex = ds.map(d => d && d.exists);
       out.fb = ex[0] && ex[1] ? 'BEGGE' : ex[1] ? 'sendt' : ex[0] ? ((ds[0].data().status === 'ferdig') ? 'ferdig' : 'lagret') : 'mangler';
       const home = kind === 'own' ? 'own' : kind === 'kappe' ? 'kappe' : kind === 'service' ? 'servicebil' : null;
+      if (home) {   // Hjem-telleren = Lagret + Ferdig på serveren (Lukket telles aldri)
+        const dr = (await ref.collection(c.cols[0]).get({ source: 'server' })).docs, fe = dr.filter(d => d.data().status === 'ferdig').length;
+        const el = document.getElementById('home-count-' + home), la = dr.length - fe;
+        out.hjemVent = [la ? la + ' lagret' : '', fe ? fe + ' ferdig' : ''].filter(Boolean).join(' · ') || t(el.getAttribute('data-desc-key'));
+        _homeRenderCounts(); if (dr.length >= 50) await new Promise(r => setTimeout(r, 4000));
+        out.hjem = el.textContent;
+      }
       if (kind === 'service') {
         const cards = [...document.querySelectorAll('#bil-history-list .bil-card-uttak[data-form-idx]')].filter(el => { const f = (window.loadedServiceForms || [])[+el.getAttribute('data-form-idx')]; return f && f.id === id; });
         out.rader = cards.length;
@@ -60,6 +67,7 @@ let fails = 0;
       return out;
     }, { kind, id, c: { list: c.list, search: c.search, cols: c.cols }, searchTerm: searchTerm || "" });
     const want = { cache: exp, fb: exp, liste: exp, rader: 1 };
+    if (r.hjemVent) want.hjem = r.hjemVent;
     if (kind !== 'service') want.sok = exp === 'lagret' ? 'alle,lagret' : exp === 'ferdig' ? 'alle,ferdig' : 'alle,sendt';
     if (kind === 'kvittering' && exp === 'lagret') want.sok = 'alle,lagret';
     const bad = Object.keys(want).filter(k => String(r[k]) !== String(want[k]));

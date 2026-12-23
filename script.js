@@ -10691,7 +10691,7 @@ function _ownOfferSwap(nr, own, retry) {
     }, t('order_nr_swap_btn'), '#E8501A');
     return true;
 }
-// Gi ordreseddelen med id nytt nr. — alle lokale kopier (sendt + sikkerhetskopien i Lagret) + Firebase.
+// Gi ordreseddelen med id nytt nr. — alle lokale kopier + Firebase.
 // savedAt beholdes: bare nummeret er endret, plassen/datoen i lista skal ikke endres.
 function _ownSwapApply(id, newNr, oldNr) {
     var inArchive = false, doc = null;
