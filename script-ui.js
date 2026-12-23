@@ -12996,6 +12996,44 @@ function buildServiceExportTable(cols) {
         });
     });
 
+    // Brukt i skjemaet, men ikke (lenger) i materiallista — slettet, nytt navn, eller lista er ikke hentet ennå:
+    // får egen kolonne etter de andre, så alt som er ført alltid står i lageruttaket (23-12-2026).
+    var regColumns = matColumns.slice();
+    function isOrphan(m) {
+        return !!(m && m.name && m.antall) && !regColumns.some(function(c) { return !!buildCellValue(c.key, [m]); });
+    }
+    function orphanBase(m) {   // «FSC Ø250mm» → «FSC»: ett produkt = én kolonne, målene står i cellen
+        var name = _stripPickerSuffix(m.name);
+        var at = shouldGroupAsKappeStift(m) ? -1 : name.search(/\s(ø\s*\d|\d+([.,]\d+)?\s*([x×]\s*\d|mm))/i);
+        return at > 0 ? name.slice(0, at) : name;
+    }
+    function orphanLine(m) {
+        // Enheten leses fra raden selv — oppslaget i materiallista finner ikke et slettet materiale («3 patron 300 ml»).
+        var own = _variantUnitParts(String(m.enhet || '').toLowerCase());
+        var unit = shouldGroupAsKappeStift(m) ? getMaterialRowUnit(m) : (m.quantityUnit || own.enhet || 'stk');
+        var qty = formatMaterialQty(m.antall, materialQtyKind(m)) + ' ' + unit;
+        if (shouldGroupAsKappeStift(m)) return escapeHtml(formatKappeStiftName(m.enhet, m.name) + ' ' + qty);
+        var spec = _stripPickerSuffix(m.name).slice(orphanBase(m).length).trim();
+        if (spec) return escapeHtml(formatDisplayForBreak(formatKabelhylseSpec(spec.replace(/ø(?=\d)/g, 'Ø')).replace(/^(.+?)r(\d+)$/, '$1 ($2 lag)')) + ' ' + qty);
+        return escapeHtml(qty + (own.size ? ' ' + own.size : ''));
+    }
+    (data.entries || []).forEach(function(entry) {
+        (entry.materials || []).forEach(function(m) {
+            if (!isOrphan(m)) return;
+            var iso = shouldGroupAsKappeIsolation(m);   // alle isolasjonsprodukter gått ut → «Plater»-kolonnen legges tilbake
+            var base = iso ? MATERIAL_ISOLATION_LAUNCHER : orphanBase(m);
+            if (matColumns.some(function(c) { return (iso ? c.key : c.orphan) === (iso ? base : base.toLowerCase()); })) return;
+            matColumns.push(iso ? { key: base, label: getMaterialIsolationLabel() }
+                : { key: '', orphan: base.toLowerCase(), label: base.charAt(0).toUpperCase() + base.slice(1) });
+        });
+    });
+    function cellFor(col, mats) {
+        if (!col.orphan) return buildCellValue(col.key, mats);
+        return (mats || []).filter(function(m) {
+            return isOrphan(m) && !shouldGroupAsKappeIsolation(m) && orphanBase(m).toLowerCase() === col.orphan;
+        }).map(orphanLine).join('<br>');
+    }
+
     var matCols = cols || 3;
     var matRowCount = Math.max(2, Math.ceil(matColumns.length / matCols));
     // Pad to fill all slots
@@ -13166,7 +13204,7 @@ function buildServiceExportTable(cols) {
             '<td rowspan="' + valueRowspan + '" class="se-info-value-cell">' + escapeHtml(entry.prosjektnr || '') + '</td>' +
             '<td rowspan="' + valueRowspan + '" class="se-info-value-cell">' + escapeHtml(entry.prosjektnavn || '') + '</td>';
         for (var c = 0; c < matCols; c++) {
-            var val = buildCellValue(matColumns[c].key, entry.materials);
+            var val = cellFor(matColumns[c], entry.materials);
             allRows += '<td' + (val ? ' class="se-has-value"' : '') + '>' + val + '</td>';
         }
         allRows += '</tr>';
@@ -13185,7 +13223,7 @@ function buildServiceExportTable(cols) {
             allRows += '<tr>';
             for (var c = 0; c < matCols; c++) {
                 var idx = mr * matCols + c;
-                var val = buildCellValue(matColumns[idx].key, entry.materials);
+                var val = cellFor(matColumns[idx], entry.materials);
                 allRows += '<td' + (val ? ' class="se-has-value"' : '') + '>' + val + '</td>';
             }
             allRows += '</tr>';
