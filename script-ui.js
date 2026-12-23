@@ -20278,7 +20278,7 @@ function laAddSection() {
         '<div class="bp-table">' +
             '<table>' +
                 '<colgroup><col style="width:15%"><col style="width:35%"><col style="width:35%"><col style="width:15%"></colgroup>' +
-                '<thead><tr><th></th><th>Bredde / Ø</th><th>Høyde</th><th></th></tr></thead>' +
+                '<thead><tr><th></th><th>Bredde/Ø</th><th>Høyde</th><th></th></tr></thead>' +
                 '<tbody>' +
                     '<tr class="la-hole-row"><td class="la-label">Utsp.</td><td><input type="text" inputmode="decimal" pattern="[0-9,.]*" class="la-hole-w" placeholder="—" oninput="laCalc()"></td><td><input type="text" inputmode="decimal" pattern="[0-9,.]*" class="la-hole-h" placeholder="—" oninput="laCalc()"></td><td class="la-result-cell"><span class="la-result-value">—</span></td></tr>' +
                 '</tbody>' +
@@ -25051,14 +25051,10 @@ function _createSpecRow(matType, data) {
     }
     row.innerHTML =
         '<div class="kappe-quad-row">' +
-            // «Ø/Bredde», ikke bare «Bredde»: står feltet alene blir målet RUNDT
-            // (Ø250mm), og etiketten må si det. Kortform fordi tre-fire felt deler
-            // raden på 360px — den eldre popupen har plass til «Bredde / Diameter (mm)».
-            // UTEN mellomrom rundt skråstreken: med dem ble etiketten kuttet til
-            // «Ø / BREDD…» i 4-felts-radene (brannpakning og kabelhylse).
-            // «Bredde» + «Ø» som plassholder (som Sjekkliste): «Ø/Bredde *» ble kuttet i 4 like kolonner.
-            '<div class="mobile-field field-required"><label>Bredde</label>' +
-                '<input type="text" class="spm-f1" inputmode="numeric" pattern="[0-9]*" placeholder="Ø" value="' + escapeHtml(d.width != null ? String(d.width) : '') + '"></div>' +
+            // «Bredde/Ø»: bare dette feltet fylt = RUNDT mål (Ø250mm), med Høyde = firkant. Samme skrivemåte
+            // overalt i appen: stor Ø, uten mellomrom rundt skråstreken (23-12-2026). Ingen plassholder.
+            '<div class="mobile-field field-required"><label>Bredde/Ø</label>' +
+                '<input type="text" class="spm-f1" inputmode="numeric" pattern="[0-9]*" value="' + escapeHtml(d.width != null ? String(d.width) : '') + '"></div>' +
             '<div class="mobile-field"><label>Høyde</label>' +
                 '<input type="text" class="spm-f2" inputmode="numeric" pattern="[0-9]*" value="' + escapeHtml(d.height ? String(d.height) : '') + '"></div>' +
             f3 +
@@ -25117,8 +25113,8 @@ function _createSpecEskeRow(data) {
             '<button type="button" class="kappe-kapp-remove-btn" onclick="_specMultiRemoveRow(this)" title="Fjern rad">&times;</button>';
         return row;
     }
-    var f1 = '<div class="mobile-field' + ((_specMultiFixedSize || isHylse) ? ' field-required' : '') + '"><label>Bredde</label>' +
-        '<input type="text" class="spm-eske-f1" inputmode="numeric" pattern="[0-9]*" placeholder="Ø" value="' + escapeHtml(d.width != null ? String(d.width) : '') + '"></div>' +
+    var f1 = '<div class="mobile-field' + ((_specMultiFixedSize || isHylse) ? ' field-required' : '') + '"><label>Bredde/Ø</label>' +
+        '<input type="text" class="spm-eske-f1" inputmode="numeric" pattern="[0-9]*" value="' + escapeHtml(d.width != null ? String(d.width) : '') + '"></div>' +
         '<div class="mobile-field"><label>Høyde</label>' +
         '<input type="text" class="spm-eske-f2" inputmode="numeric" pattern="[0-9]*" value="' + escapeHtml(d.height ? String(d.height) : '') + '"></div>' +
         (isHylse ? '<div class="mobile-field field-required"><label>Dybde</label>' +
@@ -34433,7 +34429,7 @@ window.sjPickMaterials = sjPickMaterials;
 
 // Tom bredde: ingen tekst (regelen står i feltene). Ellers: hva målene betyr.
 // Ingen forklaringstekst under målene (bruker 16-11-2026: «trenger ikke hjelpeteksten») —
-// plassholderne «Bredde / Ø» / «Ø» sier at tom høyde = rund. Gjelder hull OG rør (like).
+// plassholderen «Bredde/Ø» sier at tom høyde = rund. Gjelder hull OG rør (like).
 function _sjDimHint(d) { return ''; }
 // Rør/innhold: bare eldre fritekst-størrelse som ikke kunne tolkes vises (så den ikke forsvinner).
 function _sjRowDimHint(r) {

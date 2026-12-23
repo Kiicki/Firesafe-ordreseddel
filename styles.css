@@ -14057,7 +14057,7 @@ button, input, select, textarea { font-family: inherit; }
     color: #c0392b; background: none; border: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; cursor: pointer;
 }
 .timebok-pb-remove svg, .gpg-group-remove svg, .la-section-remove svg { width: 18px; height: 18px; }
-/* Plassholdere i stedet for kolonnenavn (som hulldimensjonen): «Bredde / Ø» må få plass på 360 px
+/* Plassholdere i stedet for kolonnenavn (som hulldimensjonen): «Bredde/Ø» må få plass på 360 px
    → Antall-kolonnen 62 px og 4 px sideluft i feltene. */
 #sj-pane-form .sj-ct-group .sj-ct-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 62px 26px; }
 #sj-pane-form .sj-card .sj-ct-group .sj-content-row input[type="text"] { padding: 0 4px; }
@@ -14098,6 +14098,7 @@ button, input, select, textarea { font-family: inherit; }
 #spec-multi-popup #spec-multi-scroll .spec-multi-meter-row .kappe-quad-row { grid-template-columns: minmax(0, 1fr); }
 #spec-multi-popup .kappe-quad-row .mobile-field label {
     font-size: 12px; font-weight: 400; color: var(--text-2); text-transform: none; letter-spacing: 0; text-align: center; white-space: nowrap;
+    overflow: visible; text-overflow: clip;   /* «Bredde/Ø *» er 1 px bredere enn 4-kolonnen på 320 px — bruker luften mellom feltene */
 }
 #spec-multi-popup .kappe-quad-row .mobile-field input {
     height: var(--control-h); border-radius: var(--control-radius); border-color: var(--field-border); font-size: 16px; font-weight: 400;
