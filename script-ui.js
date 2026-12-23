@@ -2078,7 +2078,7 @@ async function duplicateFormDirect(form) {
 
     // Uke og signering-dato er alltid dagens (system-styrt)
     _setUkeToToday();
-    _setSigneringDatoToday();
+    _setSigneringDatoToday(true);
 
     // Tøm kundens underskrift
     document.getElementById('kundens-underskrift').value = '';
@@ -3885,6 +3885,7 @@ function _fsClearSigDom(kind) {
     document.getElementById('kundens-underskrift').value = '';
     signaturePaths = [];
     clearSignaturePreview();
+    _setSigneringDatoToday(true);
 }
 
 // «Ferdig»: påkrevde felt → lagre med status ferdig → lås. Skjemaet blir stående (neste steg er signering /
@@ -10854,6 +10855,10 @@ async function doSharePDF() {
 // Bilder i PDF-ene KOMPRIMERES (29-11-2026, bruker: «mine pdf filer tar rundt 2.7 MB»): jsPDF la logoen inn
 // ukomprimert (1440×490 RGB + alfa = 2,8 MB av 2,84 MB pr. ordreseddel; tekst/linjer er ~12 kB). 'FAST' = deflate
 // (tapsfri, skarp). Samme bilde får samme alias → legges inn ÉN gang i en samlet PDF med mange sider.
+// Ny PDF: tall skrives med 3 desimaler (0,0004 mm). jsPDF skriver ellers 16, som doblet størrelsen på signaturen.
+function _pdfNew(opts) {
+    return new (window.jspdf.jsPDF)(Object.assign({ precision: 3, floatPrecision: 3 }, opts));
+}
 function _pdfAddImage(doc, args) {
     var a = Array.prototype.slice.call(args);
     if (a.length < 7) { while (a.length < 6) a.push(undefined); a.push(typeof a[0] === 'string' ? 'img' + _pdfHash(a[0]) : undefined); }
@@ -10894,7 +10899,8 @@ function _pdfSvgParse(src) {
         return { svg: svg, vb: vb, shapes: shapes, w: vb[2], h: vb[3] };
     } catch (e) { return null; }
 }
-function _pdfDrawSvg(doc, src, x, y, w, h) {
+// strokeMm: fast strektykkelse i mm (signaturen = pennestrek, lik uansett form). Utelatt = SVG-ens egen.
+function _pdfDrawSvg(doc, src, x, y, w, h, strokeMm) {
     var P = (src && src.vb) ? src : _pdfSvgParse(src);
     if (!P) return false;
     var vb = P.vb, sc = Math.min(w / vb[2], h / vb[3]);
@@ -10942,7 +10948,7 @@ function _pdfDrawSvg(doc, src, x, y, w, h) {
         if (!drew) return;
         if (doStroke) {
             doc.setDrawColor(0, 0, 0);
-            doc.setLineWidth((parseFloat(el.getAttribute('stroke-width')) || 1) * sc);
+            doc.setLineWidth(strokeMm || (parseFloat(el.getAttribute('stroke-width')) || 1) * sc);
             doc.setLineCap(el.getAttribute('stroke-linecap') === 'round' ? 'round' : 'butt');
             doc.setLineJoin(el.getAttribute('stroke-linejoin') === 'round' ? 'round' : 'miter');
             doc.stroke();
@@ -10954,6 +10960,7 @@ function _pdfDrawSvg(doc, src, x, y, w, h) {
     });
     return true;
 }
+var SIG_PEN_MM = 0.45;   // signaturens strektykkelse i PDF (kulepenn)
 // Firesafe-logoen som parset SVG (fra appens egen <svg class="firesafe-logo">) — samme logo overalt.
 // Offisiell Firesafe-logo (firesafe-logo.svg): høyde/bredde.
 var FS_LOGO_RATIO = 42.157 / 156;
@@ -11301,10 +11308,11 @@ async function _renderOrdreseddelInto(doc, data) {
             var underlineY = sigY + 12;
             line(x + 4, underlineY, x + w - 4, underlineY);
             if (svec) {
-                // Signaturen som vektor: samme boks som bildet hadde (maks 36 × 12 mm), proporsjonene beholdes.
-                var bw = Math.min(w - 10, 36), bh = bw * 200 / 600;
+                // Signaturen som vektor, midt på og rett over linja, maks 50 × 12 mm (en lang, lav signatur
+                // ble bare 5–6 mm høy med 36 mm bredde). Fast pennestrek uansett form.
+                var bw = Math.min(w - 12, 50), bh = 12;
                 var r = Math.min(bw / svec.w, bh / svec.h), dw = svec.w * r, dh = svec.h * r;
-                if (DRAW) _pdfDrawSvg(doc, svec, x + (w - dw) / 2, underlineY - dh, dw, dh);
+                if (DRAW) _pdfDrawSvg(doc, svec, x + (w - dw) / 2, underlineY - dh, dw, dh, SIG_PEN_MM);
             } else if (simg) {
                 var iw = Math.min(w - 10, 36), ih = iw * 200 / 600;
                 image(simg, 'PNG', x + (w - iw) / 2, underlineY - ih, iw, ih);
@@ -11319,7 +11327,8 @@ async function _renderOrdreseddelInto(doc, data) {
             doc.setTextColor(0, 0, 0);
         }
         sigCell(L, cellW, 'Sted', data.sted, null);
-        sigCell(L + cellW, cellW, 'Dato', _todayDateNo(), null);
+        // Signert → datoen kunden signerte (aldri dagen filen lastes ned). Ikke signert → dagens dato.
+        sigCell(L + cellW, cellW, 'Dato', (sigRaw && data.signeringDato) || _todayDateNo(), null);
         sigCell(L + 2 * cellW, cellW, 'Kundens underskrift', '', sigImg, sigVec);
         // Litt mer luft mellom signatur-etikettene (Sted/Dato/…) og Original/Kopi.
         y = sigY + 22;
@@ -11356,7 +11365,7 @@ async function _renderOrdreseddelInto(doc, data) {
 // Enkelt skjema → ny doc. _renderOrdreseddelInto legger til den innholds-
 // tilpassede siden; vi sletter default A4-siden som jsPDF lager ved init.
 async function buildOrdreseddelPdfDoc(data) {
-    var doc = new (window.jspdf.jsPDF)({ orientation: 'p', unit: 'mm', format: 'a4' });
+    var doc = _pdfNew({ orientation: 'p', unit: 'mm', format: 'a4' });
     await _renderOrdreseddelInto(doc, data);
     doc.deletePage(1);
     return doc;
@@ -11365,7 +11374,7 @@ async function buildOrdreseddelPdfDoc(data) {
 // Flere skjemaer → én samlet doc (bulk). Hvert skjema får sin egen side med
 // høyde tilpasset innholdet. Leser STORED data direkte — ingen DOM/html2canvas.
 async function buildOrdreseddelPdfDocMulti(forms) {
-    var doc = new (window.jspdf.jsPDF)({ orientation: 'p', unit: 'mm', format: 'a4' });
+    var doc = _pdfNew({ orientation: 'p', unit: 'mm', format: 'a4' });
     for (var i = 0; i < forms.length; i++) {
         await _renderOrdreseddelInto(doc, forms[i]);
     }
@@ -11417,7 +11426,10 @@ function _pdfTableFromEl(doc, table, x0, y0, totalW, opts) {
             // Brødtekst er venstrestilt i PDF; celler med klassen «ke-center»
             // (f.eks. Stk/Eske-tall) midtstilles — samme klasse styrer HTML-en.
             var center = td.classList && td.classList.contains('ke-center');
-            cells.push({ r: r, c: c, rs: rs, cs: cs, text: text, bold: bold, header: isHeader, center: center });
+            // Signatur i cellen (Lageruttak): tegnes som vektor, som på ordreseddelen.
+            var im = td.querySelector('img[src^="data:image"]');
+            var sig = im ? (_pdfSvgParse(im.getAttribute('src')) || { img: im.getAttribute('src'), w: im.naturalWidth || 3, h: im.naturalHeight || 1 }) : null;
+            cells.push({ r: r, c: c, rs: rs, cs: cs, text: text, bold: bold, header: isHeader, center: center, sig: sig });
             c += cs;
             if (c > numCols) numCols = c;
         });
@@ -11427,6 +11439,14 @@ function _pdfTableFromEl(doc, table, x0, y0, totalW, opts) {
 
     var widths = [];
     var pctSum = pct.reduce(function(a, b) { return a + b; }, 0);
+    // Kolonner UTEN bredde deler det som er igjen til 100 % (som i nettleseren). Før fikk de 0 mm: alle
+    // materialkolonnene, montørnavnet og signaturen i Lageruttak manglet i PDF-en (rettet 23-12-2026).
+    if (pctSum > 0 && pctSum < 100) {
+        var free = 0;
+        for (var fi = 0; fi < numCols; fi++) if (!pct[fi]) free++;
+        for (var fj = 0; free && fj < numCols; fj++) if (!pct[fj]) pct[fj] = (100 - pctSum) / free;
+        if (free) pctSum = 100;
+    }
     for (var i = 0; i < numCols; i++) {
         if (pctSum > 0) widths[i] = totalW * (pct[i] || 0) / pctSum;
         else widths[i] = totalW / numCols;
@@ -11458,7 +11478,7 @@ function _pdfTableFromEl(doc, table, x0, y0, totalW, opts) {
         setF(cell.bold);
         cell._lines = doc.splitTextToSize(cell.text || '', Math.max(4, spanW(cell.c, cell.cs) - 2 * pad));
         if (cell.rs === 1) {
-            var h = cell._lines.length * lineH + 2 * pad;
+            var h = cell.sig ? 11 : cell._lines.length * lineH + 2 * pad;
             if (h > rowH[cell.r]) rowH[cell.r] = h;
         }
     });
@@ -11482,6 +11502,11 @@ function _pdfTableFromEl(doc, table, x0, y0, totalW, opts) {
         doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.3); doc.rect(cx, cyt, cw, ch);
         setF(cell.bold);
         doc.setTextColor(cell.header ? 255 : 0, cell.header ? 255 : 0, cell.header ? 255 : 0);
+        if (cell.sig) {
+            var sk = Math.min((cw - 2 * pad) / cell.sig.w, (ch - 1.4) / cell.sig.h), sw = cell.sig.w * sk, sh = cell.sig.h * sk;
+            if (cell.sig.img) _pdfAddImage(doc, [cell.sig.img, 'PNG', cx + pad, cyt + (ch - sh) / 2, sw, sh]);
+            else _pdfDrawSvg(doc, cell.sig, cx + pad, cyt + (ch - sh) / 2, sw, sh, SIG_PEN_MM);
+        }
         var align = (cell.header || cell.center) ? 'center' : 'left';
         var tx = align === 'center' ? cx + cw / 2 : cx + pad;
         var ty = cyt + pad + lineH - 0.8;
@@ -11512,13 +11537,13 @@ function _addAdaptiveServicePage(doc) {
     _renderServiceTableInto(doc, false);               // tegn på dimensjonert side
 }
 async function buildServicePdfDoc(data) {
-    var doc = new (window.jspdf.jsPDF)({ orientation: 'l', unit: 'mm', format: [297, 210] });
+    var doc = _pdfNew({ orientation: 'l', unit: 'mm', format: [297, 210] });
     _addAdaptiveServicePage(doc);
     doc.deletePage(1);
     return doc;
 }
 async function buildServicePdfDocMulti(forms) {
-    var doc = new (window.jspdf.jsPDF)({ orientation: 'l', unit: 'mm', format: [297, 210] });
+    var doc = _pdfNew({ orientation: 'l', unit: 'mm', format: [297, 210] });
     var prev = null;
     try { prev = getServiceFormData(); } catch (e) {}
     try {
@@ -11649,13 +11674,13 @@ async function _addAdaptiveKappePage(doc) {
     await _renderKappeInto(doc, false);                // tegn på dimensjonert side
 }
 async function buildKappePdfDoc(data) {
-    var doc = new (window.jspdf.jsPDF)({ orientation: 'l', unit: 'mm', format: [297, 210] });
+    var doc = _pdfNew({ orientation: 'l', unit: 'mm', format: [297, 210] });
     await _addAdaptiveKappePage(doc);
     doc.deletePage(1);
     return doc;
 }
 async function buildKappePdfDocMulti(forms) {
-    var doc = new (window.jspdf.jsPDF)({ orientation: 'l', unit: 'mm', format: [297, 210] });
+    var doc = _pdfNew({ orientation: 'l', unit: 'mm', format: [297, 210] });
     var prev = null;
     try { prev = getKappeFormData(); } catch (e) {}
     try {
@@ -11670,7 +11695,7 @@ async function buildKappePdfDocMulti(forms) {
     return doc;
 }
 
-// Dagens dato på norsk (DD.MM.YYYY) — signering-dato er alltid i dag ved eksport.
+// Dagens dato på norsk (DD.MM.YYYY) — brukes ved eksport når skjemaet ikke er signert.
 function _todayDateNo() {
     var d = new Date();
     var p = function(n) { return (n < 10 ? '0' : '') + n; };
@@ -28657,7 +28682,7 @@ function _listFormSetSignature(form, tab, res) {
             document.getElementById('kundens-underskrift').value = res.image;
             signaturePaths = JSON.parse(JSON.stringify(res.paths));
             if (res.aspect) canvasAspectRatio = res.aspect;
-            if (patch.signeringDato) _setSigneringDatoToday();
+            if (patch.signeringDato) _setSigneringDatoToday(true);
             if (res.image) loadSignaturePreview(res.image); else clearSignaturePreview();
             if (wasClean) lastSavedData = getFormDataSnapshot();
         }
@@ -31868,13 +31893,13 @@ async function _kvAddPdfPages(doc, data) {
     }
 }
 async function buildKvitteringPdfDoc(data) {
-    var doc = new (window.jspdf.jsPDF)({ orientation: 'p', unit: 'mm', format: 'a4' });
+    var doc = _pdfNew({ orientation: 'p', unit: 'mm', format: 'a4' });
     await _kvAddPdfPages(doc, data);
     doc.deletePage(1);
     return doc;
 }
 async function buildKvitteringPdfDocMulti(forms) {
-    var doc = new (window.jspdf.jsPDF)({ orientation: 'p', unit: 'mm', format: 'a4' });
+    var doc = _pdfNew({ orientation: 'p', unit: 'mm', format: 'a4' });
     for (var i = 0; i < forms.length; i++) await _kvAddPdfPages(doc, forms[i]);
     doc.deletePage(1);
     return doc;

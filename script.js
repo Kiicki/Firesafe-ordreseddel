@@ -3142,7 +3142,12 @@ function getWeekNumber(date) {
 // Signering-dato: alltid dagens dato, unntatt når man åpner et sendt skjema.
 // Regelen er enkel — denne helperen kapsler den inn slik at alle kall-steder
 // (ny, last, startup, konvertering, eksport) ser lik ut.
-function _setSigneringDatoToday() {
+// Er skjemaet SIGNERT, står datoen kunden signerte (23-12-2026): å åpne eller laste ned en signert ordreseddel
+// senere skal ikke gi en ny dato ved siden av signaturen. force = ny signatur / nytt utkast → dagens dato.
+function _setSigneringDatoToday(force) {
+    var sig = document.getElementById('mobile-kundens-underskrift');
+    var cur = document.getElementById('signering-dato');
+    if (!force && sig && sig.value && cur && cur.value) return;
     var today = formatDate(new Date());
     var sd = document.getElementById('signering-dato');
     var msd = document.getElementById('mobile-signering-dato');
@@ -8924,7 +8929,7 @@ function getServiceFormData() {
         montor: document.getElementById('service-montor').value,
         uke: (document.getElementById('service-uke') || {}).value || '',
         signaturePaths: window._serviceSignaturePaths || [],
-        canvasAspectRatio: canvasAspectRatio,
+        canvasAspectRatio: window._serviceSigAspect || null,
         signatureImage: document.getElementById('service-signatur').value,
         entries: entries,
         savedAt: new Date().toISOString()
@@ -8941,6 +8946,7 @@ function setServiceFormData(data) {
 
     // Restore signature
     window._serviceSignaturePaths = _sigPathsIn(data.signaturePaths);
+    window._serviceSigAspect = data.canvasAspectRatio || null;
     var sigInput = document.getElementById('service-signatur');
     if (sigInput) sigInput.value = data.signatureImage || '';
     var srvPreviewImg = document.getElementById('service-signature-preview-img');
@@ -9251,6 +9257,8 @@ let signaturePathsBackup = []; // Backup for cancel functionality
 let currentPath = [];
 let canvasAspectRatio = 4; // width/height ratio, default 4:1
 const signatureRatio = 3;
+let _sigDirty = false;        // tegnet eller nullstilt siden vinduet ble åpnet
+let _sigPointerId = null;     // fingeren/pennen/musen som skriver — håndflate eller finger nr. 2 ignoreres
 
 let signatureOrientationLocked = false;
 
@@ -9310,6 +9318,7 @@ async function openSignatureOverlay() {
     document.addEventListener('touchmove', _blockSignatureGestures, { passive: false });
     document.addEventListener('gesturestart', _blockSignatureGestures, { passive: false });
     currentPath = [];
+    isDrawing = false; _sigPointerId = null; _sigDirty = false;
     // Hva som signeres står i signaturvinduet (kunden ser hvilke skjemaer signaturen gjelder —
     // viktig når én signatur brukes på flere skjemaer, «Signer alle» i Vis).
     var whatEl = document.getElementById('signature-overlay-what');
@@ -9325,7 +9334,10 @@ async function openSignatureOverlay() {
         window._signatureImageBackup = ls.image || '';
         if (ls.aspect) canvasAspectRatio = ls.aspect;
     } else if (signatureTarget === 'service') {
-        signaturePaths = window._serviceSignaturePaths || [];
+        // Den åpne ordreseddelens strøk legges til side og settes tilbake etterpå (_svcSigRestore).
+        window._svcSigPrev = { paths: signaturePaths, aspect: canvasAspectRatio };
+        signaturePaths = JSON.parse(JSON.stringify(window._serviceSignaturePaths || []));
+        if (window._serviceSigAspect) canvasAspectRatio = window._serviceSigAspect;
         signaturePathsBackup = JSON.parse(JSON.stringify(signaturePaths));
         window._signatureImageBackup = document.getElementById('service-signatur').value || '';
     } else {
@@ -9402,6 +9414,16 @@ function _listSigRestore() {
     window._listSigCtx = null;
 }
 
+// Servicebil: samme som over — ellers fikk den åpne ordreseddelen servicebilens strøk (23-12-2026).
+function _svcSigRestore() {
+    var p = window._svcSigPrev;
+    if (!p) return;
+    signaturePaths = p.paths || [];
+    signaturePathsBackup = JSON.parse(JSON.stringify(signaturePaths));
+    canvasAspectRatio = p.aspect;
+    window._svcSigPrev = null;
+}
+
 function closeSignatureOverlay() {
     if (signatureTarget === 'list') {
         cleanupSignatureOverlay();
@@ -9416,7 +9438,7 @@ function closeSignatureOverlay() {
         if (window._signatureImageBackup !== undefined) {
             document.getElementById('service-signatur').value = window._signatureImageBackup;
         }
-        window._serviceSignaturePaths = JSON.parse(JSON.stringify(signaturePathsBackup));
+        _svcSigRestore();
     } else {
         if (window._signatureImageBackup !== undefined) {
             document.getElementById('mobile-kundens-underskrift').value = window._signatureImageBackup;
@@ -9476,9 +9498,14 @@ function redrawSignature() {
     signatureCtx.strokeStyle = '#000';
 
     for (const path of signaturePaths) {
-        if (path.length < 2) continue;
+        if (!path.length) continue;
         signatureCtx.beginPath();
         signatureCtx.moveTo(path[0].x * w, path[0].y * h);
+        if (path.length === 1) {   // prikk (over i/j, punktum)
+            signatureCtx.lineTo(path[0].x * w + 0.1, path[0].y * h);
+            signatureCtx.stroke();
+            continue;
+        }
         for (var i = 1; i < path.length - 1; i++) {
             var midX = (path[i].x * w + path[i+1].x * w) / 2;
             var midY = (path[i].y * h + path[i+1].y * h) / 2;
@@ -9489,17 +9516,34 @@ function redrawSignature() {
     }
 }
 
+// Strøkene lagres som andel av feltet (0–1). Har feltet fått en annen fasong (annen enhet, rotert skjerm),
+// ville signaturen blitt strukket. Den legges derfor inn i det nye feltet med samme proporsjoner.
+function _sigRemap(paths, from, to) {
+    var s = Math.min(1, to / from);
+    return paths.map(function (p) {
+        return p.map(function (q) {
+            return { x: _sigRound((q.x * from * s + (to - from * s) / 2) / to), y: _sigRound(q.y * s + (1 - s) / 2) };
+        });
+    });
+}
+// 5 desimaler = under 0,02 px på en stor skjerm. Uten avrunding lagres 17 sifre pr. tall (dobbel størrelse).
+function _sigRound(v) { return Math.round(v * 1e5) / 1e5; }
+
 function initSignatureCanvas() {
     signatureCanvas = document.getElementById('signature-canvas');
     signatureCtx = signatureCanvas.getContext('2d');
 
     const w = signatureCanvas.clientWidth;
     const h = signatureCanvas.clientHeight;
+    if (!w || !h) return;   // stående telefon: feltet er skjult til enheten snus (resize kaller på nytt)
     signatureCanvas.width = w * signatureRatio;
     signatureCanvas.height = h * signatureRatio;
     signatureCtx.scale(signatureRatio, signatureRatio);
 
     // Store aspect ratio for correct SVG generation
+    if (signaturePaths.length && canvasAspectRatio > 0 && Math.abs(canvasAspectRatio - w / h) > 0.005) {
+        signaturePaths = _sigRemap(signaturePaths, canvasAspectRatio, w / h);
+    }
     canvasAspectRatio = w / h;
 
     signatureCtx.lineCap = 'round';
@@ -9523,14 +9567,16 @@ function getCanvasCoords(e) {
     // offsetX/offsetY are in the element's local coordinate space,
     // automatically accounting for CSS transforms like rotate(90deg)
     return {
-        x: e.offsetX / signatureCanvas.clientWidth,
-        y: e.offsetY / signatureCanvas.clientHeight
+        x: _sigRound(e.offsetX / signatureCanvas.clientWidth),
+        y: _sigRound(e.offsetY / signatureCanvas.clientHeight)
     };
 }
 
 function handlePointerDown(e) {
     e.preventDefault();
+    if (isDrawing || (e.pointerType === 'mouse' && e.button !== 0)) return;
     signatureCanvas.setPointerCapture(e.pointerId);
+    _sigPointerId = e.pointerId;
     isDrawing = true;
     const coords = getCanvasCoords(e);
     lastX = coords.x;
@@ -9539,7 +9585,7 @@ function handlePointerDown(e) {
 }
 
 function handlePointerMove(e) {
-    if (!isDrawing) return;
+    if (!isDrawing || e.pointerId !== _sigPointerId) return;
     e.preventDefault();
     var w = signatureCanvas.clientWidth;
     var h = signatureCanvas.clientHeight;
@@ -9552,8 +9598,8 @@ function handlePointerMove(e) {
     signatureCtx.moveTo(lastX * w, lastY * h);
     for (var i = 0; i < events.length; i++) {
         var ev = events[i];
-        var x = ev.offsetX / w;
-        var y = ev.offsetY / h;
+        var x = _sigRound(ev.offsetX / w);
+        var y = _sigRound(ev.offsetY / h);
         signatureCtx.lineTo(x * w, y * h);
         currentPath.push({x: x, y: y});
         lastX = x;
@@ -9562,12 +9608,17 @@ function handlePointerMove(e) {
     signatureCtx.stroke();
 }
 
-function handlePointerUp() {
-    if (isDrawing && currentPath.length > 1) {
+function handlePointerUp(e) {
+    if (!isDrawing || (e && e.pointerId !== _sigPointerId)) return;
+    // Ett punkt = prikk over i/j eller punktum, og hører med (før 23-12-2026 forsvant den).
+    if (currentPath.length && !(e && e.type === 'pointercancel' && currentPath.length === 1)) {
         signaturePaths.push([...currentPath]);
+        _sigDirty = true;
     }
     isDrawing = false;
+    _sigPointerId = null;
     currentPath = [];
+    redrawSignature();   // glattede kurver med en gang → kunden ser nøyaktig det som lagres
 }
 
 function clearSignatureCanvas() {
@@ -9579,74 +9630,68 @@ function clearSignatureCanvas() {
         _drawSignatureBaseline(signatureCtx, w, h);
         signaturePaths = [];
         currentPath = [];
+        isDrawing = false; _sigPointerId = null; _sigDirty = true;
         if (signatureTarget === 'list') { if (window._listSigCtx) window._listSigCtx.cleared = true; return; }
+        // Servicebil: confirmSignature tømmer servicebilens felt. Den åpne ordreseddelens signatur røres ikke.
+        if (signatureTarget === 'service') return;
         // Also clear existing image so OK after Nullstill actually removes signature
         document.getElementById('mobile-kundens-underskrift').value = '';
         document.getElementById('kundens-underskrift').value = '';
     }
 }
 
+// Signaturen som vektor (SVG): beskåret til selve skriften, høyden er alltid targetHeight. Liten eller stor
+// signatur på liten eller stor skjerm gir derfor samme størrelse på ordreseddelen. Regnes i like enheter
+// begge veier (feltets høyde = 1), så proporsjonene er de kunden skrev.
 function generateSVG(targetHeight, strokeWidth) {
-    if (signaturePaths.length === 0) return null;
+    const ar = canvasAspectRatio || 1;
+    const paths = signaturePaths.filter(p => p.length).map(p => p.map(q => ({ x: q.x * ar, y: q.y })));
+    if (!paths.some(p => p.length > 1)) return null;   // bare prikker = ikke en signatur
 
-    // Calculate bounding box of signature (in normalized 0-1 coords)
-    let minX = 1, maxX = 0, minY = 1, maxY = 0;
-    for (const path of signaturePaths) {
-        for (const point of path) {
-            minX = Math.min(minX, point.x);
-            maxX = Math.max(maxX, point.x);
-            minY = Math.min(minY, point.y);
-            maxY = Math.max(maxY, point.y);
-        }
-    }
-
-    // Add padding (5% of signature size)
-    const padX = (maxX - minX) * 0.05;
-    const padY = (maxY - minY) * 0.05;
-    minX = Math.max(0, minX - padX);
-    maxX = Math.min(1, maxX + padX);
-    minY = Math.max(0, minY - padY);
-    maxY = Math.min(1, maxY + padY);
-
-    const boxWidth = maxX - minX;
-    const boxHeight = maxY - minY;
-
-    if (boxWidth <= 0 || boxHeight <= 0) return null;
-
-    // Calculate output dimensions (maintaining signature aspect ratio, accounting for canvas shape)
-    const sigAspect = (boxWidth / boxHeight) * (canvasAspectRatio || 1);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    paths.forEach(p => p.forEach(q => {
+        minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x);
+        minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
+    }));
+    // Nesten flat eller loddrett signatur: boksen får en minstehøyde/-bredde, ellers ble den
+    // ekstremt bred (usynlig tynn) eller ikke lagret i det hele tatt.
+    const rawW = maxX - minX, rawH = maxY - minY;
+    const boxH = Math.max(rawH, rawW / 8, 0.02), boxW = Math.max(rawW, boxH / 8);
+    const pad = boxH * 0.05;   // plass til halve strektykkelsen
+    const scale = targetHeight / (boxH + 2 * pad);
+    const offX = minX - (boxW - rawW) / 2 - pad, offY = minY - (boxH - rawH) / 2 - pad;
     const outputHeight = targetHeight;
-    const outputWidth = Math.round(outputHeight * sigAspect);
+    const outputWidth = Math.round((boxW + 2 * pad) * scale);
+    const f = v => String(Math.round(v * 100) / 100);
 
-    // Build path data with quadratic bezier curves for smooth lines
     let pathData = '';
-    for (const path of signaturePaths) {
-        if (path.length < 2) continue;
-        var sx = ((path[0].x - minX) / boxWidth) * outputWidth;
-        var sy = ((path[0].y - minY) / boxHeight) * outputHeight;
-        pathData += 'M ' + sx.toFixed(2) + ' ' + sy.toFixed(2) + ' ';
-        for (var i = 1; i < path.length - 1; i++) {
-            var cx = ((path[i].x - minX) / boxWidth) * outputWidth;
-            var cy = ((path[i].y - minY) / boxHeight) * outputHeight;
-            var mx = ((path[i].x + path[i+1].x) / 2 - minX) / boxWidth * outputWidth;
-            var my = ((path[i].y + path[i+1].y) / 2 - minY) / boxHeight * outputHeight;
-            pathData += 'Q ' + cx.toFixed(2) + ' ' + cy.toFixed(2) + ' ' + mx.toFixed(2) + ' ' + my.toFixed(2) + ' ';
+    paths.forEach(p => {
+        const all = p.map(q => ({ x: (q.x - offX) * scale, y: (q.y - offY) * scale }));
+        // Punkter tettere enn 1,5 enheter (0,05 mm på ordreseddelen) synes ikke, men gjør filen større.
+        const pts = [all[0]];
+        for (let i = 1; i < all.length; i++) {
+            const a = pts[pts.length - 1], b = all[i];
+            if (i === all.length - 1 || Math.hypot(b.x - a.x, b.y - a.y) >= 1.5) pts.push(b);
         }
-        var lx = ((path[path.length-1].x - minX) / boxWidth) * outputWidth;
-        var ly = ((path[path.length-1].y - minY) / boxHeight) * outputHeight;
-        pathData += 'L ' + lx.toFixed(2) + ' ' + ly.toFixed(2) + ' ';
-    }
+        pathData += 'M' + f(pts[0].x) + ' ' + f(pts[0].y);
+        if (pts.length === 1) { pathData += 'L' + f(pts[0].x + 0.5) + ' ' + f(pts[0].y); return; }   // prikk
+        for (let i = 1; i < pts.length - 1; i++) {
+            pathData += 'Q' + f(pts[i].x) + ' ' + f(pts[i].y) + ' ' +
+                f((pts[i].x + pts[i + 1].x) / 2) + ' ' + f((pts[i].y + pts[i + 1].y) / 2);
+        }
+        pathData += 'L' + f(pts[pts.length - 1].x) + ' ' + f(pts[pts.length - 1].y);
+    });
 
-    if (!pathData) return null;
-
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outputWidth}" height="${outputHeight}" viewBox="0 0 ${outputWidth} ${outputHeight}">
-        <path d="${pathData}" fill="none" stroke="#000" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outputWidth}" height="${outputHeight}" viewBox="0 0 ${outputWidth} ${outputHeight}"><path d="${pathData}" fill="none" stroke="#000" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
     return 'data:image/svg+xml;base64,' + btoa(svg);
 }
 
 function confirmSignature() {
+    if (isDrawing) handlePointerUp();
+    // Ingenting tegnet eller nullstilt → signaturen som finnes, står helt uendret.
+    if (!_sigDirty) { closeSignatureOverlay(); return; }
+    if (!signaturePaths.some(p => p.length > 1)) signaturePaths = [];   // bare prikker (uhell) = ingen signatur
     const hasSignature = signaturePaths.length > 0;
 
     if (signatureTarget === 'list') {
@@ -9666,7 +9711,6 @@ function confirmSignature() {
     }
 
     if (signatureTarget === 'service') {
-        var hasExistingServiceImage = !!document.getElementById('service-signatur').value;
         if (!hasSignature) {
             document.getElementById('service-signatur').value = '';
             window._serviceSignaturePaths = [];
@@ -9677,7 +9721,8 @@ function confirmSignature() {
             }
         }
         window._serviceSignaturePaths = JSON.parse(JSON.stringify(signaturePaths));
-        signaturePathsBackup = JSON.parse(JSON.stringify(signaturePaths));
+        window._serviceSigAspect = canvasAspectRatio;
+        _svcSigRestore();
         cleanupSignatureOverlay();
         signatureTarget = 'form';
 
@@ -10747,7 +10792,7 @@ async function saveForm(opts) {
     // Helper: oppdater signering-dato til dagens ved sendt → utkast-konvertering.
     // Brukes inne i confirm-callback så datoen KUN endres hvis brukeren bekrefter.
     function _applySentToSavedDate(dataObj) {
-        _setSigneringDatoToday();
+        _setSigneringDatoToday(true);
         if (dataObj) dataObj.signeringDato = formatDate(new Date());
     }
 
