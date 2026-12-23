@@ -1088,10 +1088,12 @@ function showSavedItemMenu(savedItem) {
     if (!hidden) return;
     var form = savedItem._formData;
     var tab = _savedItemTab(savedItem);
-    var labelMap = { clipboard: 'copy_btn', copy: 'duplicate_btn', delete: 'delete_btn' };
+    var labelMap = { clipboard: 'copy_nr_btn', copy: 'duplicate_btn', delete: 'delete_btn' };
     var iconMap = { clipboard: copyIcon, copy: duplicateIcon, delete: deleteIcon };
 
-    // Bygg valg-liste. Rekkefølge: Kopier · Dupliser · (Merk som) · Eksporter · Slett.
+    // Rekkefølge (bruker 23-12-2026): Kopier nr. · Dupliser · Merk som · Vis · Last ned · Del · Slett.
+    // Kopier nr. og Dupliser brukes OFTEST (nr. limes inn i merknaden i sjekklister; nytt skjema på samme prosjekt).
+    // Vis/Last ned/Del = PDF-en, samlet og i samme rekkefølge som merke-linja (Merk som · Vis · Last ned · Del).
     var opts = [];
     Array.prototype.slice.call(hidden.querySelectorAll('button')).forEach(function(b) {
         if (b.classList.contains('disabled')) return;
@@ -1104,13 +1106,13 @@ function showSavedItemMenu(savedItem) {
     if (form) {
         opts.push({ icon: _menuMarkIcon, label: t('bulk_mark_btn'), onClick: function() { _showSingleStatusMenu(savedItem); } });
     }
-    // «Eksporter» — alle faner. Åpner eksport-popup (last ned / del × PDF / PNG).
-    // «Vis» (forhåndsvisning uten å åpne skjemaet) først, så «Last ned» og «Del» hver for seg (29-11-2026).
-    if (form) opts.unshift({ icon: _menuViewIcon, label: t('btn_preview'), onClick: function() { closeActionPopup(); _previewListForms([form], tab); } });
+    // «Vis» = forhåndsvisning uten å åpne skjemaet.
+    if (form) opts.push({ icon: _menuViewIcon, label: t('btn_preview'), onClick: function() { closeActionPopup(); _previewListForms([form], tab); } });
     // «Last ned» og «Del» hver for seg (29-11-2026; før én «Eksport» med PDF/PNG-valg).
     if (form) {
         opts.push({ icon: _menuExportIcon, label: t('btn_download'), onClick: function() { closeActionPopup(); _singleFormExport(form, tab, false); } });
-        opts.push({ icon: _menuShareIcon, label: t('btn_share'), onClick: function() {
+        // Grå når skjemaet bare er Lagret (som i merke-linja); et trykk sier hvorfor (_fsSendAllowed).
+        opts.push({ icon: _menuShareIcon, label: t('btn_share'), blocked: _fsNotFerdigCount([form], tab) > 0, onClick: function() {
             if (!_fsSendAllowed([form], tab)) { closeActionPopup(); return; }
             _singleExportCtx = { savedItem: savedItem, form: form, tab: tab };
             if (tab === 'kappe') { _showKappeShareMenu(true); return; }   // kappe: PDF eller tekst
@@ -1129,7 +1131,7 @@ function showSavedItemMenu(savedItem) {
     if (titleEl) titleEl.textContent = t('more_actions');
     document.getElementById('action-popup-buttons').innerHTML = '<div class="saved-item-menu">' +
         opts.map(function(o, i) {
-            return '<button class="saved-item-menu-option' + (o.danger ? ' saved-item-menu-option--danger' : '') + '" data-i="' + i + '">' +
+            return '<button class="saved-item-menu-option' + (o.danger ? ' saved-item-menu-option--danger' : '') + (o.blocked ? ' is-blocked' : '') + '" data-i="' + i + '">' +
                 '<span class="saved-item-menu-option-icon">' + o.icon + '</span><span>' + escapeHtml(o.label) + '</span></button>';
         }).join('') + '</div>';
     var popup = document.getElementById('action-popup');
@@ -1231,7 +1233,7 @@ function _buildSavedItemHtml(item, index) {
     var dot = '<span class="status-dot ' + dotCls + '"></span>';
     // Ingen status-knapp i lista — status vises kun via prikken (gul/blå).
     var statusBtn = '';
-    var clipBtn = '<button class="saved-item-action-btn clipboard" title="' + t('copy_btn') + '">' + copyIcon + '</button>';
+    var clipBtn = '<button class="saved-item-action-btn clipboard" title="' + t('copy_nr_btn') + '">' + copyIcon + '</button>';
     var dupBtn = '<button class="saved-item-action-btn copy" title="' + t('duplicate_btn') + '">' + duplicateIcon + '</button>';
     var deleteBtn = isSent
         ? '<button class="saved-item-action-btn delete disabled" title="' + t('delete_btn') + '">' + deleteIcon + '</button>'

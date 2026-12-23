@@ -15339,6 +15339,7 @@ html.app-booting .view.active { visibility: hidden; }
 /* Blokkert valg (ikke ferdig): synlig, men grått — trykk forklarer hvorfor (aldri «sendt halvveis»). */
 .form-action-btn.is-blocked,
 .bulk-export-icon.is-blocked,
+.saved-item-menu-option.is-blocked,
 .bulk-status-option.is-blocked { opacity: .4; }
 .pv-sign-note { font-size: 13px; color: var(--text-2); white-space: nowrap; }
 
