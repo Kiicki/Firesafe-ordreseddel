@@ -14937,6 +14937,21 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .preview-scroll::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.28); border-radius: 4px; }
 .preview-scroll::-webkit-scrollbar-track { background: transparent; }
 .pdf-preview-pages { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+/* Zoom i «Vis» og dokumentviseren (_zoomSurface, 24-12-2026). Uten zoom er alt som før: siden fyller bredden.
+   Zoomet: boksen er bredere enn skjermen og rulles; signeringslinja (flere skjemaer) blir stående på skjermen.
+   overscroll: sidelengs rulling forbi kanten skal aldri bli «tilbake» i nettleseren. */
+.preview-scroll, .doc-viewer-scroll { touch-action: pan-x pan-y; overscroll-behavior: contain; }
+.preview-scroll.zoomed { scrollbar-gutter: auto; }   /* med plass på begge sider skjulte Chrome de siste 10 px til høyre */
+.pdf-preview-pages.pv-zoomed { margin: 0 auto; }
+.pdf-preview-pages.pv-zoomed .pdf-preview-page { max-width: none; }
+.pdf-preview-pages.pv-zoomed .pv-sign-bar {
+    --pv-bar: min(800px, calc(var(--pv-w) - 16px));
+    align-self: flex-start; position: sticky; width: var(--pv-bar); left: calc((var(--pv-w) - var(--pv-bar)) / 2);
+}
+@media (any-pointer: fine) {
+    .zoomed :is(.pdf-preview-page, .doc-pg, img.doc-viewer-page) { cursor: grab; }
+    .zoomed :is(.pdf-preview-page, .doc-pg, img.doc-viewer-page):active { cursor: grabbing; }
+}
 
 /* ═══ SKJEMALISTENE: samme radhøyde med og uten merking (29-11-2026, bruker: «før og etter merking av lister så
    endrer visning seg … gapene når vi merker er akseptabelt … må være tilfelle i alle skjemaer»). ⌄ og ⋮ er 44 px

@@ -2958,11 +2958,189 @@ function updatePreviewScale() {
 // «Vis» = render den EKTE tekst-PDF-en (via PDF.js) i preview-overlayet, så
 // forhåndsvisningen er identisk med eksportfilen. Sidene tegnes til canvas i høy
 // oppløsning. Fallback (PDF.js mangler): åpne PDF-blob i ny fane.
+// ── ZOOM I DOKUMENTER: «Vis» OG dokumentviseren — ÉN løsning (24-12-2026) ─────────────────────────────────
+// Bruker: «når vi forhåndsviser skjemaer så kan vi ikke zoome … av og til ønsker jeg faktisk å zoome inn».
+// 1× = nøyaktig som før (dokumentet fyller bredden) — man kan aldri zoome lenger ut, så siden står aldri skjevt.
+//   finger: knip med to (det du holder på, følger fingrene), dobbelttrykk = 2,5× der du trykker / tilbake til 1×
+//   mus/styreflate: Ctrl + hjul, knip på styreflaten, dobbeltklikk, dra siden når den er zoomet inn
+//   tastatur: + − 0 og piltastene
+// Zoom = bredden på sidene i en vanlig rulleflate, så én finger ruller som ellers.
+// cfg: scroll() / pages() = elementene, sel = én side, get() / apply(z), settled() = tegn skarpt på nytt.
+var ZOOM_MAX = 5, ZOOM_TAP = 2.5;
+function _zoomSurface(cfg) {
+    var pinch = null, tap = null, lastTap = null, drag = null, lastW = 0;
+    var inside = function (e) { var s = cfg.scroll(); return !!s && e.target && e.target.nodeType === 1 && s.contains(e.target); };
+    var onCtl = function (e) { return !!e.target.closest('button, a, input, select, textarea'); };
+    // Punktet på siden under (x, y): hvilken side, og hvor på den. Da står det i ro uansett mellomrom og sideformat.
+    function anchorAt(x, y) {
+        var best = null, bd = Infinity;
+        cfg.pages().querySelectorAll(cfg.sel).forEach(function (el) {
+            var r = el.getBoundingClientRect(); if (!r.height) return;
+            var d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+            if (d < bd) { bd = d; best = { el: el, fx: (x - r.left) / r.width, fy: (y - r.top) / r.height }; }
+        });
+        return best;
+    }
+    function zoomTo(z, x, y, a) {
+        var s = cfg.scroll(); if (!s || !cfg.pages()) return;
+        z = Math.max(1, Math.min(ZOOM_MAX, z));
+        a = a || anchorAt(x, y);
+        s.classList.toggle('zoomed', z > 1);   // først: rullefeltet endrer bredden
+        cfg.apply(z);
+        if (a && a.el.isConnected) {
+            var r = a.el.getBoundingClientRect();
+            s.scrollLeft += r.left + a.fx * r.width - x;
+            s.scrollTop += r.top + a.fy * r.height - y;
+        }
+        if (cfg.settled) cfg.settled();
+    }
+    function toggle(x, y) { zoomTo(cfg.get() > 1.05 ? 1 : ZOOM_TAP, x, y); }
+    function mid(e) { var a = e.touches[0], b = e.touches[1]; return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, d: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)) }; }
+    document.addEventListener('touchstart', function (e) {
+        if (!inside(e)) return;
+        if (e.touches.length === 2) {
+            var m = mid(e);
+            pinch = { d: m.d, z: cfg.get(), a: anchorAt(m.x, m.y) }; tap = lastTap = null;
+            if (e.cancelable) e.preventDefault();
+        } else if (e.touches.length === 1) {
+            tap = onCtl(e) ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+        }
+    }, { passive: false });
+    document.addEventListener('touchmove', function (e) {
+        if (tap && e.touches.length && Math.hypot(e.touches[0].clientX - tap.x, e.touches[0].clientY - tap.y) > 10) tap = lastTap = null;   // rulling, ikke trykk
+        if (!pinch || e.touches.length !== 2) return;
+        if (e.cancelable) e.preventDefault();
+        var m = mid(e);
+        zoomTo(pinch.z * m.d / pinch.d, m.x, m.y, pinch.a);
+    }, { passive: false });
+    document.addEventListener('touchend', function (e) {
+        if (pinch) {
+            if (e.touches.length < 2) { var a = pinch.a; pinch = null; tap = lastTap = null; if (cfg.get() > 1 && cfg.get() < 1.08) zoomTo(1, 0, 0, a); else if (cfg.settled) cfg.settled(); }
+            return;
+        }
+        if (!tap || e.touches.length) return;
+        var now = Date.now(), tp = tap; tap = null;
+        if (now - tp.t > 300) { lastTap = null; return; }
+        if (lastTap && now - lastTap.t < 350 && Math.hypot(tp.x - lastTap.x, tp.y - lastTap.y) < 40) {
+            lastTap = null;
+            if (e.cancelable) e.preventDefault();   // ellers kommer også et dobbeltklikk
+            toggle(tp.x, tp.y);
+        } else lastTap = { x: tp.x, y: tp.y, t: now };
+    }, { passive: false });
+    document.addEventListener('touchcancel', function () { pinch = tap = lastTap = null; });
+    document.addEventListener('dblclick', function (e) {
+        if (!inside(e) || onCtl(e)) return;
+        e.preventDefault(); toggle(e.clientX, e.clientY);
+    });
+    document.addEventListener('wheel', function (e) {
+        if (!inside(e) || !(e.ctrlKey || e.metaKey)) return;
+        e.preventDefault();
+        var d = Math.abs(e.deltaY) * (e.deltaMode === 1 ? 36 : 1);   // musehjul = store hakk, styreflate = mange små
+        var f = d >= 50 ? 1.15 : Math.exp(d * 0.01);
+        zoomTo(cfg.get() * (e.deltaY < 0 ? f : 1 / f), e.clientX, e.clientY);
+    }, { passive: false });
+    // Dra med musen når siden er zoomet inn (bare på tegnede sider, så tekst i Word/Excel fortsatt kan merkes).
+    document.addEventListener('pointerdown', function (e) {
+        if (e.pointerType !== 'mouse' || e.button !== 0 || cfg.get() <= 1 || !inside(e) || !/^(CANVAS|IMG)$/.test(e.target.tagName)) return;
+        var s = cfg.scroll(); e.preventDefault();
+        drag = { x: e.clientX, y: e.clientY, l: s.scrollLeft, t: s.scrollTop };
+    });
+    document.addEventListener('pointermove', function (e) {
+        if (!drag) return;
+        if (!(e.buttons & 1)) { drag = null; return; }
+        var s = cfg.scroll(); if (!s) return;
+        s.scrollLeft = drag.l - (e.clientX - drag.x); s.scrollTop = drag.t - (e.clientY - drag.y);
+    });
+    document.addEventListener('pointerup', function () { drag = null; });
+    document.addEventListener('dragstart', function (e) { if (drag) e.preventDefault(); });
+    document.addEventListener('keydown', function (e) {
+        var s = cfg.scroll();
+        if (!s || !s.offsetWidth || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return;
+        var r = s.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        if (!s.contains(document.elementFromPoint(x, y))) return;   // et vindu eller signeringen ligger over
+        var k = e.key, step = 80;
+        if (k === '+' || k === '=') zoomTo(cfg.get() * 1.25, x, y);
+        else if (k === '-') zoomTo(cfg.get() / 1.25, x, y);
+        else if (k === '0') zoomTo(1, x, y);
+        else if (k === 'ArrowDown') s.scrollTop += step;
+        else if (k === 'ArrowUp') s.scrollTop -= step;
+        else if (k === 'ArrowRight') s.scrollLeft += step;
+        else if (k === 'ArrowLeft') s.scrollLeft -= step;
+        else return;
+        e.preventDefault();
+    });
+    // Rotasjon / vindusstørrelse: samme zoom i den nye bredden, det midt på skjermen blir stående.
+    window.addEventListener('resize', function () {
+        var s = cfg.scroll(); if (!s || !s.offsetWidth || !cfg.pages()) { lastW = 0; return; }
+        if (lastW === s.clientWidth) return;
+        lastW = s.clientWidth;
+        var r = s.getBoundingClientRect();
+        zoomTo(cfg.get(), r.left + r.width / 2, r.top + r.height / 2);
+    });
+    return { busy: function () { return !!pinch; } };
+}
+// Største bredde en side tegnes i: iPhone tegner ikke lerret over 16,7 mill. punkter (A4 stående 3600 px ble blankt).
+function _pdfMaxW(ratio) { return Math.floor(Math.min(3600, Math.sqrt(16e6 * ratio))); }
+
+// «Vis»: zoom + skarp tegning. Hver side tegnes først i ~2400 px (skarpt til ca. 2× på telefon); zoomer man
+// lenger inn, tegnes sidene på skjermen på nytt når fingrene har sluppet.
+var _pvZoom = 1, _pvSharpT = null, _pvSharpList = [];
+function _pvPagesEl() { return document.querySelector('#preview-scroll .pdf-preview-pages'); }
+function _pvBaseW() { return Math.min(document.getElementById('preview-scroll').clientWidth, 800); }
+function _pvZoomReset() {
+    _pvZoom = 1; _pvSharpList = []; clearTimeout(_pvSharpT);
+    var s = document.getElementById('preview-scroll'); if (!s) return;
+    s.classList.remove('zoomed'); s.scrollLeft = 0; s.scrollTop = 0;
+}
+var _pvZoomer = _zoomSurface({
+    scroll: function () { return document.getElementById('preview-scroll'); },
+    pages: _pvPagesEl, sel: '.pdf-preview-page',
+    get: function () { return _pvZoom; },
+    apply: function (z) {
+        _pvZoom = z;
+        var w = _pvPagesEl(), s = document.getElementById('preview-scroll');
+        s.style.setProperty('--pv-w', s.clientWidth + 'px');   // signeringslinja holder seg på skjermen
+        w.style.width = z > 1 ? _pvBaseW() * z + 'px' : '';
+        w.classList.toggle('pv-zoomed', z > 1);
+    },
+    settled: function () { clearTimeout(_pvSharpT); _pvSharpT = setTimeout(_pvSharpen, 250); }
+});
+function _pvSwapCanvas(old, c) { c.className = old.className; c._pvPage = old._pvPage; c._pvW0 = old._pvW0; old.replaceWith(c); old.width = 0; }
+async function _pvSharpen() {
+    var s = document.getElementById('preview-scroll'), w = _pvPagesEl();
+    if (!s || !w || _pvZoomer.busy()) return;
+    var r = s.getBoundingClientRect(), list = Array.prototype.filter.call(w.querySelectorAll('.pdf-preview-page'), function (c) {
+        var b = c.getBoundingClientRect(); return c._pvPage && b.bottom > r.top && b.top < r.bottom;
+    });
+    for (var i = 0; i < list.length; i++) {
+        var old = list[i], vp0 = old._pvPage.getViewport({ scale: 1 });
+        var need = Math.min(_pdfMaxW(vp0.width / vp0.height), Math.round(_pvBaseW() * _pvZoom * Math.min(window.devicePixelRatio || 1, 3)));
+        if (need <= old.width * 1.1) continue;
+        try {
+            var c = document.createElement('canvas'), vp = old._pvPage.getViewport({ scale: need / vp0.width });
+            c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+            await old._pvPage.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+            if (!old.isConnected) { c.width = 0; return; }
+            if (_pvZoomer.busy()) { c.width = 0; return; }   // knipes på nytt: tegnes når fingrene slipper
+            _pvSwapCanvas(old, c);
+            _pvSharpList = _pvSharpList.filter(function (x) { return x.isConnected; }); _pvSharpList.push(c);
+            while (_pvSharpList.length > 4) {   // minnet: eldre sider tilbake til vanlig oppløsning
+                var o = _pvSharpList.shift(), lo = document.createElement('canvas');
+                lo.width = o._pvW0; lo.height = Math.round(o._pvW0 * o.height / o.width);
+                lo.getContext('2d').drawImage(o, 0, 0, lo.width, lo.height);
+                _pvSwapCanvas(o, lo);
+            }
+        } catch (e) { console.error('Vis, skarp side:', e); return; }
+    }
+}
+
 async function _showPdfInPreview(doc) {
     var overlay = document.getElementById('preview-overlay');
     var scroll = document.getElementById('preview-scroll');
     if (!overlay || !scroll) return;
     scroll.innerHTML = '';
+    _pvZoomReset();
     var wrap = document.createElement('div');
     wrap.className = 'pdf-preview-pages';
     scroll.appendChild(wrap);
@@ -2993,6 +3171,7 @@ async function _pdfRenderInto(wrap, doc) {
             var c = document.createElement('canvas');
             c.className = 'pdf-preview-page';
             c.width = vp.width; c.height = vp.height;
+            c._pvPage = page; c._pvW0 = c.width;   // tegnes på nytt når man zoomer langt inn (_pvSharpen)
             wrap.appendChild(c);
             await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
         }
@@ -28561,6 +28740,7 @@ async function _pvSignShow(forms, tab) {
     window._pvSign = { forms: forms, tab: tab || 'own' };
     window._previewSavedScroll = _saveScrollPositions();
     scroll.innerHTML = '';
+    _pvZoomReset();
     var wrap = document.createElement('div');
     wrap.className = 'pdf-preview-pages';
     scroll.appendChild(wrap);
@@ -36291,7 +36471,7 @@ async function _docsPdfDraw(pdf, el, w, cls) {
     var page = await pdf.getPage(parseInt(el.getAttribute('data-p'), 10));
     var vp0 = page.getViewport({ scale: 1 });
     el.style.aspectRatio = String(vp0.width / vp0.height);   // denne sidens eget format
-    var vp = page.getViewport({ scale: w / vp0.width });
+    var vp = page.getViewport({ scale: Math.min(w, _pdfMaxW(vp0.width / vp0.height)) / vp0.width });
     var c = document.createElement('canvas');
     c.className = cls;
     c.width = Math.round(vp.width); c.height = Math.round(vp.height);
@@ -36514,69 +36694,22 @@ function _docsCloseViewer() {
     _docsViewing = null;
     _docsPdfStop();
     if (ov) { ov.classList.remove('active'); ov.setAttribute('aria-hidden', 'true'); }
+    document.getElementById('doc-viewer-scroll').classList.remove('zoomed');
     document.body.classList.remove('doc-viewer-open');
     var pages = document.getElementById('doc-viewer-pages');
     if (pages) pages.innerHTML = '';
 }
 window.closeDocViewer = closeDocViewer;
 
-// Zoom: to fingre (rundt midtpunktet), dobbelttrykk (1× ↔ 2,5×), Ctrl/⌘ + hjul på PC.
-// Sidene ligger i en bredde-skalert boks inne i en vanlig scroll-flate (én finger = scroll).
-(function () {
-    var start = null, lastTap = 0;
-    function sc() { return document.getElementById('doc-viewer-scroll'); }
-    function setZoom(z, cx, cy) {
-        var s = sc(), pages = document.getElementById('doc-viewer-pages');
-        if (!s || !pages) return;
-        z = Math.max(1, Math.min(5, z));
-        var base = _docsBaseW();
-        var r = s.getBoundingClientRect();
-        var px = (cx == null ? r.width / 2 : cx - r.left), py = (cy == null ? r.height / 2 : cy - r.top);
-        var cxC = (s.scrollLeft + px) / _docZoom, cyC = (s.scrollTop + py) / _docZoom;
-        _docZoom = z;
-        pages.style.width = Math.round(base * z) + 'px';
-        s.scrollLeft = cxC * z - px;
-        s.scrollTop = cyC * z - py;
-        if (typeof _docsZoomSettled === 'function') _docsZoomSettled();   // skarp igjen etter zoom
-    }
-    document.addEventListener('touchstart', function (e) {
-        var s = sc();
-        if (!s || !s.contains(e.target)) return;
-        if (e.touches.length === 2) {
-            var a = e.touches[0], b = e.touches[1];
-            start = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: _docZoom };
-            e.preventDefault();
-        } else if (e.touches.length === 1) {
-            var now = Date.now();
-            if (now - lastTap < 300) {
-                var tc = e.touches[0];
-                setZoom(_docZoom > 1.2 ? 1 : 2.5, tc.clientX, tc.clientY);
-                e.preventDefault(); lastTap = 0;
-            } else lastTap = now;
-        }
-    }, { passive: false });
-    document.addEventListener('touchmove', function (e) {
-        if (!start || e.touches.length !== 2) return;
-        var a = e.touches[0], b = e.touches[1];
-        var dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-        setZoom(start.z * dist / start.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
-        e.preventDefault();
-    }, { passive: false });
-    document.addEventListener('touchend', function (e) { if (e.touches.length < 2) start = null; });
-    // Dobbeltklikk med musen = dobbelttrykk med finger (1× ↔ 2,5×), 10-12-2026: samme zoom på PC og nettbrett med mus.
-    document.addEventListener('dblclick', function (e) {
-        var s = sc();
-        if (!s || !s.contains(e.target)) return;
-        e.preventDefault();
-        setZoom(_docZoom > 1.2 ? 1 : 2.5, e.clientX, e.clientY);
-    });
-    document.addEventListener('wheel', function (e) {
-        var s = sc();
-        if (!s || !s.contains(e.target) || !(e.ctrlKey || e.metaKey)) return;
-        e.preventDefault();
-        setZoom(_docZoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY);
-    }, { passive: false });
-})();
+// Zoom: samme løsning som «Vis» (_zoomSurface). Sidene ligger i en bredde-skalert boks i en vanlig rulleflate.
+_zoomSurface({
+    scroll: function () { return document.getElementById('doc-viewer-scroll'); },
+    pages: function () { return document.getElementById('doc-viewer-pages'); },
+    sel: ':scope > *',
+    get: function () { return _docZoom; },
+    apply: function (z) { _docZoom = z; document.getElementById('doc-viewer-pages').style.width = Math.round(_docsBaseW() * z) + 'px'; },
+    settled: function () { _docsZoomSettled(); }
+});
 
 // ── Del / last ned / uten nett ────────────────────────────────────────────────
 function _docsFileName(d) {
