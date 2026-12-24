@@ -122,11 +122,10 @@ body.keyboard-open {
 
 /* Toolbar - fixed at bottom, always visible over everything */
 /* ÉN BUNNLINJE-STIL I HELE APPEN (09-12-2026, bruker: «dette er ikke slik footer i hjem er» → «sørge for at header
-   er konsistent på alle sider, og gjør det samme med footer»): verktøylinja, knapperaden nederst i «Vis»
-   (.preview-actions) og merke-linjene når man velger flere (.bulk-action-bar: skjemalistene + Dokumenter) har samme
+   er konsistent på alle sider, og gjør det samme med footer»): verktøylinja og merke-linjene når man velger flere (.bulk-action-bar: skjemalistene + Dokumenter) har samme
    flate, strek, skygge og høyde, og knappene er like (ikon 22 px over tekst 11/600, ingen boks). Før: hvite knapper
-   med ramme på en egen stripe i «Vis» og merke-linjene. Ny bunnlinje → legg den til i disse to reglene. */
-.toolbar, .preview-actions, .bulk-action-bar {
+   med ramme på en egen stripe i merke-linjene. Ny bunnlinje → legg den til i disse to reglene. */
+.toolbar, .bulk-action-bar {
     display: flex;
     flex-wrap: nowrap;
     gap: 8px;
@@ -198,7 +197,7 @@ body:has(#template-editor-overlay.active) .toolbar button {
     pointer-events: none;
 }
 
-.toolbar button, .preview-actions .form-action-btn, .bulk-action-bar .bulk-buttons > button {
+.toolbar button, .bulk-action-bar .bulk-buttons > button {
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -217,23 +216,17 @@ body:has(#template-editor-overlay.active) .toolbar button {
     text-align: center;
 }
 
-.toolbar button svg, .preview-actions .form-action-btn svg, .bulk-action-bar .bulk-buttons > button svg {
+.toolbar button svg, .bulk-action-bar .bulk-buttons > button svg {
     flex-shrink: 0;
 }
-/* Knappene i «Vis» = samme som verktøylinjas: ikon (22 px) over tekst, ingen boks. Neste steg (Ferdig / Merk sendt)
-   beholder oransje tekst, som i skjemaet. */
-.preview-actions .form-action-btn { min-width: 0; height: auto; white-space: normal; }
-.preview-actions .form-action-btn svg { width: 22px; height: 22px; }
-.preview-actions :is(.btn-form-ferdig, .btn-form-sent) { color: #E8501A; }
-
 /* Hover kun for enheter med mus (ikke touch) */
 @media (hover: hover) {
-    .toolbar button:hover, .preview-actions .form-action-btn:hover, .bulk-action-bar .bulk-buttons > button:hover:not(:disabled) {
+    .toolbar button:hover, .bulk-action-bar .bulk-buttons > button:hover:not(:disabled) {
         color: #E8501A;
     }
 }
 
-.toolbar button:active, .preview-actions .form-action-btn:active, .bulk-action-bar .bulk-buttons > button:active {
+.toolbar button:active, .bulk-action-bar .bulk-buttons > button:active {
     color: #E8501A;
     background: transparent;
 }
@@ -7191,15 +7184,6 @@ html:not(.device-pc) select:not([multiple]):not([data-native]) { pointer-events:
     /* Headeren har samme bredde som dokumentet (800px), sentrert — de matcher. */
     html.device-pc .preview-overlay-header {
         max-width: 800px;
-    }
-    /* Knapperaden nederst = samme bredde som headeren og dokumentet (09-12-2026, bruker: «footer ser ut til å
-       være full width, er dette riktig?») — før gikk den grå stripa over hele skjermen mens knappene stod i
-       kolonnen (PC-regelen: header og knapperad = kolonnens bredde, aldri full-bredde-striper). */
-    html.device-pc .preview-actions {
-        width: 100%;
-        max-width: 800px;
-        margin: 0 auto;
-        box-sizing: border-box;
     }
     html.device-pc .modal-content {
         max-width: 800px;
@@ -15280,11 +15264,6 @@ body.preview-active .bulk-action-bar { display: none !important; }
 .signature-preview .signature-date { display: none; flex-shrink: 0; margin-left: auto; font-size: 14px; color: var(--text-2); }
 .mobile-field .signature-preview img[style*="block"] ~ .signature-placeholder { display: none; }
 .mobile-field .signature-preview img[style*="block"] ~ .signature-date { display: block; }
-/* Knapperad nederst i «Vis» (Last ned · Del · Merk sendt) — samme .form-actions/.form-action-btn som nederst
-   i skjemaet, på en lys stripe under dokumentet. Bredde som headeren (800 px på PC). */
-.preview-actions { flex-shrink: 0; display: block; position: relative; z-index: 1; }   /* flate/knapper: = .toolbar (øverst i fila) */
-.preview-actions[hidden] { display: none; }
-.preview-actions .form-actions { padding: 0; max-width: 800px; margin: 0 auto; gap: 8px; }
 
 
 /* ═══ STATUS: LAGRET → FERDIG → SENDT (06-12-2026) ═══
@@ -15663,4 +15642,26 @@ body:has(:is(.confirm-modal, .spec-popup-backdrop, .fakturaadresse-popup-backdro
    plassen, knapperaden står nederst rett på tastaturet. */
 html.popup-sheets .popup-kbd-full > :is(.spec-popup-buttons, .confirm-modal-buttons, .template-editor-buttons, .fakturaadresse-popup-buttons) {
     margin-top: auto;
+}
+
+/* ══ LESEPLASS I «VIS» OG DOKUMENTVISEREN PÅ TELEFON (24-12-2026) ══════════════════════════════════════
+   Bruker: «header og footer tar ekstremt mye plass, spesielt i landscape mode. dette gjør skjemaet ekstremt lite».
+   1) «Vis» er det KUNDEN ser: bare tilbake, tittel og Signer øverst, ingen linje nederst — likt i stående og
+      liggende (liggende: 44 px høy i stedet for 56).
+   2) Linja ligger over rulleflaten og glir bort mens man leser (.bars-off, _readBars i script-ui.js). Rulleflaten
+      har luft øverst like høy som linja, så ingenting i dokumentet er dekket når man står øverst.
+   3) Dokumentet fyller hele bredden: rullefeltet tok 8 px på hver side (også når det ikke syntes).
+   Nettbrett og PC: linja står fast (3 gjelder også nettbrett). */
+html:not(.device-pc) .preview-scroll { scrollbar-gutter: auto; scrollbar-width: none; }
+html:not(.device-pc) .preview-scroll::-webkit-scrollbar { display: none; }
+html.popup-sheets :is(.preview-overlay, .doc-viewer) { --bar-h: calc(56px + env(safe-area-inset-top)); overflow: hidden; }
+html.popup-sheets :is(.preview-overlay .preview-overlay-header, .doc-viewer-header) {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 2; height: var(--bar-h);
+    transition: transform .2s ease, box-shadow .15s ease;
+}
+html.popup-sheets .preview-scroll { padding-top: var(--bar-h); }
+html.popup-sheets .doc-viewer-scroll { padding-top: calc(var(--bar-h) + 8px); }
+html.popup-sheets .bars-off > :is(.preview-overlay-header, .doc-viewer-header) { transform: translateY(calc(-100% - 2px)); }
+@media (orientation: landscape) and (max-height: 500px) {
+    html.popup-sheets :is(.preview-overlay, .doc-viewer) { --bar-h: calc(44px + env(safe-area-inset-top)); }
 }

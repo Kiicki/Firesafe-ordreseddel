@@ -2984,6 +2984,7 @@ function _zoomSurface(cfg) {
     function zoomTo(z, x, y, a) {
         var s = cfg.scroll(); if (!s || !cfg.pages()) return;
         z = Math.max(1, Math.min(ZOOM_MAX, z));
+        if (s._barsHold) s._barsHold();
         a = a || anchorAt(x, y);
         s.classList.toggle('zoomed', z > 1);   // først: rullefeltet endrer bredden
         cfg.apply(z);
@@ -3092,6 +3093,7 @@ function _pvZoomReset() {
     _pvZoom = 1; _pvSharpList = []; clearTimeout(_pvSharpT);
     var s = document.getElementById('preview-scroll'); if (!s) return;
     s.classList.remove('zoomed'); s.scrollLeft = 0; s.scrollTop = 0;
+    if (s._barsShow) s._barsShow();
 }
 var _pvZoomer = _zoomSurface({
     scroll: function () { return document.getElementById('preview-scroll'); },
@@ -3135,6 +3137,43 @@ async function _pvSharpen() {
     }
 }
 
+// ── LINJA ØVERST GLIR BORT MENS DU LESER: «Vis» og dokumentviseren på telefon (24-12-2026) ─────────────────────
+// Bruker: «header og footer tar ekstremt mye plass, spesielt i landscape mode. dette gjør skjemaet ekstremt lite».
+// Linja øverst ligger OVER rulleflaten (styles.css, «LESEPLASS»), så dokumentet hopper aldri når den kommer og går.
+// Rull ned = borte, rull litt opp / trykk på siden / øverst / nederst = tilbake (nederst: neste steg er Signer).
+// Bare telefon (html.popup-sheets): på nettbrett og PC er linja en liten del av skjermen og står fast.
+function _readBars(overlayId, scrollId) {
+    var ov = document.getElementById(overlayId), s = document.getElementById(scrollId);
+    if (!ov || !s) return;
+    var last = 0, acc = 0, hold = 0, tapT = null, tap = null;
+    function set(off) { if (ov.classList.contains('bars-off') !== off) ov.classList.toggle('bars-off', off); acc = 0; }
+    s._barsHold = function () { hold = Date.now() + 250; };   // zoom flytter rulleposisjonen uten at noen ruller
+    s._barsShow = function () { set(false); last = s.scrollTop; };
+    s.addEventListener('scroll', function () {
+        var y = s.scrollTop, d = y - last; last = y;
+        if (!document.documentElement.classList.contains('popup-sheets')) return;
+        var cs = getComputedStyle(s), top = parseFloat(cs.paddingTop), left = s.scrollHeight - s.clientHeight - y;
+        if (y <= top || left <= parseFloat(cs.paddingBottom) + 8) { set(false); return; }
+        if (Date.now() < hold) { acc = 0; return; }
+        acc = (d > 0) === (acc > 0) ? acc + d : d;
+        if (acc > 24) set(true); else if (acc < -24) set(false);
+    }, { passive: true });
+    // Ett trykk på siden = linjene tilbake. Venter litt, så et dobbelttrykk (zoom) ikke teller.
+    s.addEventListener('touchstart', function (e) {
+        clearTimeout(tapT);
+        tap = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+    }, { passive: true });
+    s.addEventListener('touchend', function (e) {
+        var c = e.changedTouches[0];
+        if (!tap || Date.now() - tap.t > 300 || Math.hypot(c.clientX - tap.x, c.clientY - tap.y) > 10) return;
+        tapT = setTimeout(function () { set(false); }, 360);
+    }, { passive: true });
+    new MutationObserver(function () { if (!ov.classList.contains('active')) { clearTimeout(tapT); set(false); last = 0; } })
+        .observe(ov, { attributes: true, attributeFilter: ['class'] });
+}
+_readBars('preview-overlay', 'preview-scroll');
+_readBars('doc-viewer', 'doc-viewer-scroll');
+
 async function _showPdfInPreview(doc) {
     var overlay = document.getElementById('preview-overlay');
     var scroll = document.getElementById('preview-scroll');
@@ -3148,7 +3187,6 @@ async function _showPdfInPreview(doc) {
     document.body.style.overflow = 'hidden';
     document.body.classList.add('preview-active');
     _previewHistOpen();
-    if (!window._listPreviewActive) { window._pvList = null; _previewActionsFromForm(); }
 
     await _pdfRenderInto(wrap, doc);
 }
@@ -3280,8 +3318,6 @@ function closePreview() {
     cleanupPreviewPinchZoom();
     document.getElementById('preview-overlay').classList.remove('active');
     _previewHistClose();
-    _previewActionsSet('');
-    window._pvList = null;
 
     // Restore body scroll
     document.body.style.overflow = '';
@@ -3439,64 +3475,6 @@ function _afterPreviewSign(kind) {
     if (svc) saveServiceForm({ quiet: true }); else saveForm({ quiet: true });   // reserve (skal ikke skje)
 }
 window._afterPreviewSign = _afterPreviewSign;
-
-// ── KNAPPERAD NEDERST I «VIS» (06-12-2026): Last ned · Del · Merk sendt ──
-// Etter signering er neste steg å sende — ikke å gå tilbake. ÅPENT skjema: samme rad som nederst i skjemaet
-// (klonet fra skjemaets .form-actions, uten «Vis»; samme funksjoner og samme skjult/synlig-tilstand).
-// Fra LISTA: Last ned / Del som i lista (ett skjema = rett på; flere = samlet eller separate), og Merk sendt.
-function _previewActionsSet(html) {
-    var bar = document.getElementById('preview-actions');
-    if (!bar) return;
-    bar.innerHTML = html ? '<div class="form-actions">' + html + '</div>' : '';
-    bar.hidden = !html;
-}
-function _previewActionsFromForm() {
-    var src = document.querySelector('.view.active .form-actions');
-    if (!src) { _previewActionsSet(''); return; }
-    var c = src.cloneNode(true);
-    c.querySelectorAll('[id]').forEach(function (el) { el.removeAttribute('id'); });
-    c.querySelectorAll('button').forEach(function (b) {
-        if (/Preview\(\)/.test(b.getAttribute('onclick') || '')) b.remove();
-    });
-    _previewActionsSet(c.innerHTML);
-}
-var _PV_ICON_DL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
-var _PV_ICON_SHARE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>';
-var _PV_ICON_SENT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>';
-function _previewActionsForList(forms, tab) {
-    window._pvList = { forms: forms, tab: tab || 'own' };
-    _previewActionsForListSync();
-}
-// Del / Merk sendt er grå (men trykkbare — trykket forklarer) så lenge et av skjemaene ikke er ferdig.
-// Kjøres på nytt når et skjema merkes ferdig i «Vis» (signering).
-function _previewActionsForListSync() {
-    var L = window._pvList; if (!L) return;
-    var forms = L.forms, tab = L.tab;
-    var anyUnsent = forms.some(function (f) { return !f._isSent; });
-    var blk = _fsNotFerdigCount(forms, tab) > 0 ? ' is-blocked' : '';
-    _previewActionsSet(
-        '<button type="button" class="form-action-btn" onclick="_pvListAction(\'download\')">' + _PV_ICON_DL + '<span>' + escapeHtml(t('btn_download')) + '</span></button>' +
-        '<button type="button" class="form-action-btn' + blk + '" onclick="_pvListAction(\'share\')">' + _PV_ICON_SHARE + '<span>' + escapeHtml(t('btn_share')) + '</span></button>' +
-        (anyUnsent ? '<button type="button" class="form-action-btn btn-form-sent' + blk + '" onclick="_pvListAction(\'sent\')">' + _PV_ICON_SENT + '<span>' + escapeHtml(t('btn_mark_sent')) + '</span></button>' : ''));
-}
-function _pvListAction(kind) {
-    var L = window._pvList; if (!L) return;
-    var forms = L.forms, tab = L.tab, form = forms[0];
-    if (kind !== 'download' && !_fsSendAllowed(forms, tab)) return;   // «Vis» blir stående
-    if (kind === 'sent') {
-        closePreview();
-        if (forms.length > 1 && _selectMode) { bulkSetStatus('sendt'); return; }
-        _fsListSetStatus([form], tab, 'sendt');
-        return;
-    }
-    var share = kind === 'share';
-    if (forms.length > 1 && _selectMode) { bulkAction(share ? 'share' : 'download'); return; }
-    if (!share) { _singleFormExport(form, tab, false); return; }
-    _singleExportCtx = { savedItem: null, form: form, tab: tab };
-    if (tab === 'kappe') { _showKappeShareMenu(true); return; }
-    _shareGuard(function () { _singleFormExport(form, tab, true); });
-}
-window._pvListAction = _pvListAction;
 
 var _filterTimeout = null;
 var _searchVersion = 0;
@@ -3928,9 +3906,8 @@ function _fsApplyUi(kind) {
     // Lagre/Rediger, knapperaden og låsen ALLEREDE i første tegning ved oppdatering (bruker 06-12-2026: så
     // «Dette skjemaet er lukket» et øyeblikk før riktig status).
     try { sessionStorage.setItem('firesafe_fs_ui_' + kind, JSON.stringify({ st: st, html: st === 'lagret' || !ban ? '' : ban.innerHTML })); } catch (e) {}
-    // «Vis» åpen for dette skjemaet: knapperaden (klonet fra skjemaet) og «Signer» følger statusen.
+    // «Vis» åpen for dette skjemaet: «Signer» følger statusen.
     if (document.body.classList.contains('preview-active') && !window._listPreviewActive && _fsActiveKind() === kind) {
-        if (typeof _previewActionsFromForm === 'function') _previewActionsFromForm();
         _fsPvHeaderSync(kind);
     }
 }
@@ -28750,7 +28727,6 @@ async function _pvSignShow(forms, tab) {
     _previewHistOpen();
     _previewSetTitle(forms.length === 1 ? _pvFormRef(forms[0])
         : t(_pvIsService() ? 'pv_title_n' : 'pv_title_n_own', forms.length));
-    _previewActionsForList(forms, tab);
     _pvHeaderSync();
     for (var i = 0; i < forms.length; i++) {
         if (window._pvSign === null) return;   // lukket underveis
@@ -28811,7 +28787,7 @@ function _pvSignFromHeader() {
                 _setFormStatusData(f0, st.tab, 'ferdig');
                 _lastLocalSaveTs = Date.now();
                 window._pvListDirty = st.tab;
-                _pvHeaderSync(); _previewActionsForListSync();
+                _pvHeaderSync();
                 _pvSignStart([0]);
             }, t('btn_mark_ferdig'), '#E8501A');
             return;
@@ -28917,7 +28893,6 @@ async function _previewListForms(forms, tab) {
         var signBtn = document.querySelector('.preview-sign-btn');
         if (signBtn) signBtn.style.display = 'none';
         _previewSetTitle(forms.length === 1 ? t(tab === 'kvittering' ? 'kvittering_title' : 'kappe_title') : t('pv_title_n', forms.length));
-        _previewActionsForList(forms, tab);
         window._previewSavedScroll = _saveScrollPositions();
         await _showPdfInPreview(pdf);
     } catch (e) {
@@ -36404,7 +36379,7 @@ var _docsViewPage = 0;   // siden som skal vises (fra søketreff); 0/1 = toppen
 function _docsScrollToPage(page) {
     var c = document.querySelectorAll('#doc-viewer-pages .doc-viewer-page')[page - 1];
     var s = document.getElementById('doc-viewer-scroll');
-    if (c && s) s.scrollTop = Math.max(0, s.scrollTop + c.getBoundingClientRect().top - s.getBoundingClientRect().top - 8);
+    if (c && s) s.scrollTop = Math.max(0, s.scrollTop + c.getBoundingClientRect().top - s.getBoundingClientRect().top - parseFloat(getComputedStyle(s).paddingTop));
 }
 // Søketreff-siden holdes på plass mens sidene tegnes (høyden endrer seg) — til brukeren selv blar/zoomer.
 ['touchstart', 'wheel', 'mousedown', 'keydown'].forEach(function (ev) {
@@ -38063,7 +38038,7 @@ window.docsAiAsk = docsAiAsk;
 // Statuslinja: samme grå med mørke ikoner (PWA: theme-color; APK: Filer.statusBar fra APK 1.4 —
 // eldre APK har oransje linje til den er oppdatert). Innloggingen er mørk → mørk linje.
 (function () {
-    var PAGE = '#f2f2f5', LOGIN = '#1a1a2e';
+    var PAGE = '#f2f2f5', LOGIN = '#1a1a2e', DOC = '#333333';   // DOC = dokumentviserens header
     function chromeOf(root) {
         return root.querySelector('.sticky-header') || root.querySelector('.modal-header, .preview-overlay-header');
     }
@@ -38109,7 +38084,7 @@ window.docsAiAsk = docsAiAsk;
         new MutationObserver(function (ms) {
             for (var i = 0; i < ms.length; i++) {
                 var c = ms[i].target.classList;
-                if (c && (c.contains('view') || c.contains('preview-overlay'))) { schedule(); return; }
+                if (c && (c.contains('view') || c.contains('preview-overlay') || c.contains('doc-viewer'))) { schedule(); return; }
             }
         }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
         window.addEventListener('resize', schedule);
@@ -38117,16 +38092,31 @@ window.docsAiAsk = docsAiAsk;
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
 
+    // Klokkelinja skjules BARE når man ser på et skjema eller dokument i liggende på telefon (24-12-2026, bruker:
+    // «bør klokke osv skjules når vi bruker appen? eller kun for å se skjema?»): der tar den over 10 % av høyden.
+    // Ellers alltid synlig. Trenger APK 1.5; eldre APK har ikke metoden (ingenting skjer).
+    var _hidden = null;
+    function _statusHide(doc) {
+        if (typeof _IN_APP === 'undefined' || !_IN_APP) return;
+        var on = document.documentElement.classList.contains('popup-sheets') && window.innerWidth > window.innerHeight
+            && (doc || !!document.querySelector('.preview-overlay.active'));
+        if (on === _hidden) return;
+        _hidden = on;
+        try { _appCall('Filer', 'statusHidden', { hidden: on }).catch(function () {}); } catch (e) {}
+    }
+
     var _lastBar = '';
     function _statusSync() {
         var login = !!document.querySelector('#login-view.active');
-        var color = login ? LOGIN : PAGE;
+        var doc = !!document.querySelector('.doc-viewer.active');
+        var color = login ? LOGIN : doc ? DOC : PAGE;
+        _statusHide(doc);
         if (color === _lastBar) return;
         _lastBar = color;
         var m = document.querySelector('meta[name="theme-color"]');
         if (m) m.setAttribute('content', color);
         if (typeof _IN_APP !== 'undefined' && _IN_APP) {
-            try { _appCall('Filer', 'statusBar', { color: color, darkIcons: !login }).catch(function () {}); } catch (e) {}
+            try { _appCall('Filer', 'statusBar', { color: color, darkIcons: !login && !doc }).catch(function () {}); } catch (e) {}
         }
     }
     window._hdrEdgeSync = schedule;
