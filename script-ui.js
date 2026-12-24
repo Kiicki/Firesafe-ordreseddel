@@ -33255,8 +33255,8 @@ function _admInvitedLabel(u) {
 // Ingen automatisk e-post (krever betalt e-posttjeneste) — admin sender selv via
 // telefonens delingsmeny (SMS, e-post, WhatsApp …), ellers e-postprogrammet (mailto,
 // f.eks. Firefox på PC uten Web Share). Teksten: lenke, hvilken konto, hva de har
-// tilgang til, og tips om å legge appen på startskjermen.
-var ADM_APP_URL = 'https://kiicki.github.io/Firesafe-ordreseddel/';
+// tilgang til. Lenken er den faste installasjonssiden (installer/index.html, 24-12-2026), aldri APK-filen selv.
+var ADM_APP_URL = 'https://kiicki.github.io/Firesafe-ordreseddel/installer/';
 function _admGuessProvider(email, dir) {
     if (dir && dir.provider) return _admProvider(dir.provider);
     if (/@(gmail|googlemail)\./i.test(email)) return 'Google';

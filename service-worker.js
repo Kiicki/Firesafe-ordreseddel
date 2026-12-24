@@ -1,4 +1,4 @@
-const CACHE_NAME = 'firesafe-v2788';
+const CACHE_NAME = 'firesafe-v2789';
 const ASSETS = [
     '/Firesafe-ordreseddel/',
     '/Firesafe-ordreseddel/index.html',
@@ -41,6 +41,11 @@ self.addEventListener('fetch', event => {
         return;
     }
     if (event.request.method !== 'GET') {
+        return;
+    }
+
+    // Nedlasting av Android-appen: rett fra nettet, aldri i cachen (4,6 MB)
+    if (url.pathname.endsWith('.apk')) {
         return;
     }
 
