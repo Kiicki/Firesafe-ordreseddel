@@ -51,7 +51,7 @@
     })();
     </script>
     <link rel="preload" href="fonts/roboto-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="styles.css?v=1493">
+    <link rel="stylesheet" href="styles.css?v=1497">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" defer></script>
     <!-- PDF.js: brukes til å vise («Vis») den ekte tekst-PDF-en i appen -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" defer></script>
@@ -169,6 +169,15 @@
                 <div class="mobile-section-title" data-i18n="orders_list_title">Bestillinger</div>
                 <div id="mobile-orders"></div>
                 <button type="button" class="mobile-add-line-btn" onclick="addOrder()" data-i18n="order_add">+ Legg til bestilling</button>
+            </div>
+
+            <!-- «Sjekklister»: antall med dette nummeret + samme to valg som i ⋮-menyen (_ordSjSync i script-ui.js) -->
+            <div class="mobile-section" id="ord-sj-card">
+                <div class="ord-sj-head"><span class="ord-sj-label" data-i18n="ord_sj_label">Sjekklister</span><span class="ord-sj-count" id="ord-sj-count"></span></div>
+                <div class="ord-sj-btns">
+                    <button type="button" class="add-btn ord-sj-btn is-off" onclick="ordSjNew()" data-i18n="sj_new_title">Ny sjekkliste</button>
+                    <button type="button" class="add-btn ord-sj-btn is-off" onclick="ordSjSet()" data-i18n="sj_set_menu">Sett nr. på sjekklister</button>
+                </div>
             </div>
 
             <div class="mobile-section">
@@ -1524,9 +1533,15 @@
                         <div class="sj-proj-name" id="sj-proj-name"></div>
                         <div class="sj-proj-sub" id="sj-proj-sub"></div>
                     </div>
-                    <div class="mobile-field sj-floor-filter">
-                        <label data-i18n="sj_grp_floors">Etasje</label>
-                        <select id="sj-floor-filter" onchange="sjSetFloorFilter(this.value)"></select>
+                    <div class="sj-filters">
+                        <div class="mobile-field sj-floor-filter">
+                            <label data-i18n="sj_grp_floors">Etasje</label>
+                            <select id="sj-floor-filter" onchange="sjSetFloorFilter(this.value)"></select>
+                        </div>
+                        <div class="mobile-field sj-floor-filter">
+                            <label data-i18n="form_title">Ordreseddel</label>
+                            <select id="sj-os-filter" onchange="sjSetOsFilter(this.value)"><option value="" data-i18n="sj_os_filter_all">Alle</option><option value="uten" data-i18n="sj_os_filter_none">Uten ordreseddel</option></select>
+                        </div>
                     </div>
                     <div id="sj-reg-list"></div>
                     <button type="button" class="sj-more-btn" id="sj-more-btn" style="display:none;" onclick="sjLoadMore()" data-i18n="sj_load_more">Vis flere</button>
@@ -2058,6 +2073,34 @@
     </div>
 
     <!-- Admin › Sjekkliste: én valgliste (rediger, flytt, slett, legg til). -->
+    <!-- Sjekkliste › Ordreseddel › «Velg fra liste»: egne på prosjektet (nummeret skrives rett i feltet) -->
+    <div class="spec-popup-backdrop" id="sj-os-popup" onclick="if(event.target===this)closeSjOsPicker()">
+        <div class="spec-popup-sheet">
+            <div class="spec-popup-header"><span data-i18n="sj_os_pick">Velg ordreseddel</span></div>
+            <div class="spec-popup-body timebok-proj-list" id="sj-os-list"></div>
+            <div class="spec-popup-buttons">
+                <button type="button" class="spec-popup-cancel" onclick="closeSjOsPicker()" data-i18n="btn_cancel">Avbryt</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ordreseddel ⋮ › «Sett nr. på sjekklister»: nummeret på mange sjekklister i ett -->
+    <div class="spec-popup-backdrop" id="sj-set-popup" onclick="if(event.target===this)closeSjSetPopup()">
+        <div class="spec-popup-sheet">
+            <div class="spec-popup-header"><span id="sj-set-title"></span></div>
+            <div class="sj-set-proj" id="sj-set-proj"></div>
+            <div class="tb-seg" id="sj-set-scope">
+                <button type="button" class="tb-seg-btn active" data-v="mine" onclick="sjSetScope('mine')" data-i18n="sj_set_mine">Mine</button>
+                <button type="button" class="tb-seg-btn" data-v="alle" onclick="sjSetScope('alle')" data-i18n="sj_set_all">Alle montører</button>
+            </div>
+            <div class="spec-popup-body" id="sj-set-body"></div>
+            <div class="spec-popup-buttons">
+                <button type="button" class="spec-popup-cancel" onclick="closeSjSetPopup()" data-i18n="btn_cancel">Avbryt</button>
+                <button type="button" class="spec-popup-ok" id="sj-set-ok" onclick="confirmSjSet()">Sett nr.</button>
+            </div>
+        </div>
+    </div>
+
     <div class="spec-popup-backdrop" id="sj-list-popup" onclick="if(event.target===this)closeSjListPopup()">
         <div class="spec-popup-sheet">
             <div class="spec-popup-header"><span id="sj-list-pop-title"></span></div>
@@ -2987,9 +3030,9 @@
             };
         } catch (e) {}
     })();</script>
-    <script src="lang.js?v=645"></script>
-    <script src="script.js?v=729"></script>
-    <script src="script-ui.js?v=1799"></script>
+    <script src="lang.js?v=649"></script>
+    <script src="script.js?v=730"></script>
+    <script src="script-ui.js?v=1803"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('service-worker.js');

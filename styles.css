@@ -12894,7 +12894,7 @@ body.sjekkliste-view-open #view-form { display: none; }
 .sj-card select,
 .sj-card input[type="text"],
 .sj-card textarea,
-#sj-floor-filter {
+.sj-floor-filter select {
     width: 100%;
     box-sizing: border-box;
     padding: 12px;
@@ -12911,7 +12911,7 @@ body.sjekkliste-view-open #view-form { display: none; }
 .sj-card input[type="text"],
 .sj-card textarea { padding: 9px 10px; }
 .sj-card select,
-#sj-floor-filter {
+.sj-floor-filter select {
     padding-right: 36px;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='16' height='16' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
@@ -12920,7 +12920,7 @@ body.sjekkliste-view-open #view-form { display: none; }
 .sj-card select:focus,
 .sj-card input[type="text"]:focus,
 .sj-card textarea:focus,
-#sj-floor-filter:focus {
+.sj-floor-filter select:focus {
     outline: none;
     border-color: #E8501A;
     box-shadow: 0 0 0 2px rgba(232, 80, 26, 0.2);
@@ -15665,3 +15665,40 @@ html.popup-sheets .bars-off > :is(.preview-overlay-header, .doc-viewer-header) {
 @media (orientation: landscape) and (max-height: 500px) {
     html.popup-sheets :is(.preview-overlay, .doc-viewer) { --bar-h: calc(44px + env(safe-area-inset-top)); }
 }
+
+/* ══ ORDRESEDDEL PÅ SJEKKLISTENE (25-12-2026) ══ feltet + «Åpne», nummeret i lista, «Sett nr. på sjekklister». */
+.sj-filters { display: flex; gap: 10px; }
+.sj-filters > .mobile-field { flex: 1 1 0; min-width: 0; }
+.sj-filters .sj-floor-filter select { text-overflow: ellipsis; }
+.sj-os-link { background: none; border: none; padding: 4px 8px 4px 0; margin: 0; font: inherit; font-weight: 500; color: #E8501A; cursor: pointer; text-align: left; }
+.sj-os-link[hidden] { display: none; }
+#sj-pane-form .sj-row-head > .sj-os-link { padding: 4px 0 4px 16px; margin: -4px 0; font-size: 14px; }
+#sj-pane-form .sj-row[data-req]:not(.field-required) > .sj-row-head > .sj-row-label::after { content: ' \00B7  ' attr(data-opt); color: #a0a0a6; font-weight: 400; }
+#sj-pane-form .sj-row-head > .sj-row-label { margin-bottom: 0; }
+.sj-item-os { font-size: 13px; color: var(--text-2); }
+.sj-item-os > span { display: inline-block; padding: 4px 0; }
+#sj-pane-form .sj-actions .form-action-btn { align-self: stretch; height: auto; min-height: 48px; }
+#sj-pane-form .sj-actions .form-action-btn svg { width: 18px; height: 18px; }
+.sj-os-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#sj-pane-form .sj-line > .sj-os-pick { color: #E8501A; padding: 0 6px; }
+.sj-set-proj { font-size: 13px; color: var(--text-2); margin: -6px 0 10px; text-align: center; overflow-wrap: anywhere; }
+#sj-set-popup .tb-seg { margin: 0 0 10px; flex-shrink: 0; }
+#sj-set-body { display: block; margin-left: 0; margin-right: 0; background: var(--inset-bg); border-radius: 12px; padding: 8px; min-height: 96px; }
+.sj-set-day { box-shadow: none; }
+#sj-set-body > .sj-set-more { width: 100%; min-height: 40px; }
+.sj-set-day + .sj-set-day, .sj-set-more { margin-top: 8px !important; }
+.sj-set-head b { font-weight: 600; }
+.sj-set-sub { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--text-2); overflow-wrap: anywhere; }
+.sj-set-chev { background: none; border: none; padding: 0; cursor: pointer; }
+.sj-set-day.open > .sj-set-head .ui-chev { transform: rotate(180deg); color: #E8501A; }
+.pick-row input:indeterminate ~ .pick-check { border-color: #E8501A; }
+.pick-row input:indeterminate ~ .pick-check::after { content: ''; width: 10px; height: 2.5px; border: none; border-radius: 2px; background: #E8501A; transform: none; }
+.sj-set-wait { padding: 12px; text-align: center; font-size: 13px; color: var(--text-2); }
+/* Kortet «Sjekklister» i ordreseddelen: antall til høyre, to like knapper; grå til ordreseddelen er lagret. */
+#ord-sj-card[hidden] { display: none; }
+.ord-sj-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-bottom: 8px; }
+.ord-sj-label { font-size: var(--label-size, 14px); font-weight: 600; color: var(--text); }
+.ord-sj-count { font-size: 13px; color: var(--text-2); min-height: 18px; }
+.ord-sj-btns { display: flex; gap: 8px; }
+.ord-sj-btn { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 4px 6px; font-size: 14px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ord-sj-btn.is-off { color: #a0a0a6; background: #f6f6f8; cursor: default; }

@@ -10693,7 +10693,8 @@ function _clearSentStateAfterSave() {
 var OWN_ORIG_KEY = 'firesafe_current_orig';
 function _ownOrigSet(f) {
     try {
-        if (f && (f.id || f.ordreseddelNr)) sessionStorage.setItem(OWN_ORIG_KEY, JSON.stringify({ id: f.id || '', nr: String(f.ordreseddelNr || '').trim() }));
+        if (f && (f.id || f.ordreseddelNr)) sessionStorage.setItem(OWN_ORIG_KEY, JSON.stringify({ id: f.id || '', nr: String(f.ordreseddelNr || '').trim(),
+            pnr: f.prosjektnr || '', pnavn: f.prosjektnavn || '' }));   // prosjektet: «Sjekklister»-kortet (_ordSjState)
         else sessionStorage.removeItem(OWN_ORIG_KEY);
     } catch (e) {}
 }

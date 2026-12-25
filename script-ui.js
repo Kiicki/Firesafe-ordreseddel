@@ -466,6 +466,8 @@ function refreshActiveView() {
                 _timebokBgRender();
             });
         });
+    } else if (id === 'view-form') {
+        _ordSjSync(true);   // antall sjekklister med nummeret (skjemaet selv røres ikke)
     } else if (id === 'sjekkliste-view') {
         _sjRefreshActive();
     } else if (id === 'docs-modal') {
@@ -1074,6 +1076,9 @@ var _menuViewIcon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"
 var _menuShareIcon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
 var _menuMarkIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="12" r="8"/></svg>';
 
+var _menuSjNewIcon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg>';
+var _menuSjSetIcon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 4.5 7.5 7.5 4.5"/><polyline points="3 13 4.5 14.5 7.5 11.5"/><polyline points="3 20 4.5 21.5 7.5 18.5"/><line x1="11" y1="6" x2="21" y2="6"/><line x1="11" y1="13" x2="21" y2="13"/><line x1="11" y1="20" x2="21" y2="20"/></svg>';
+
 // Hvilken liste-fane raden tilhører (avgjør tilgjengelige handlinger).
 function _savedItemTab(savedItem) {
     if (savedItem.closest && savedItem.closest('#service-list')) return 'service';
@@ -1092,7 +1097,8 @@ function showSavedItemMenu(savedItem) {
     var iconMap = { clipboard: copyIcon, copy: duplicateIcon, delete: deleteIcon };
 
     // Rekkefølge (bruker 23-12-2026): Kopier nr. · Dupliser · Merk som · Vis · Last ned · Del · Slett.
-    // Kopier nr. og Dupliser brukes OFTEST (nr. limes inn i merknaden i sjekklister; nytt skjema på samme prosjekt).
+    // Kopier nr. og Dupliser brukes OFTEST. Ordreseddel: så «Ny sjekkliste» og «Sett nr. på sjekklister» (25-12-2026 — før
+    // ble nummeret kopiert og limt inn i merknaden på hver sjekkliste).
     // Vis/Last ned/Del = PDF-en, samlet og i samme rekkefølge som merke-linja (Merk som · Vis · Last ned · Del).
     var opts = [];
     Array.prototype.slice.call(hidden.querySelectorAll('button')).forEach(function(b) {
@@ -1102,6 +1108,10 @@ function showSavedItemMenu(savedItem) {
         if (type === 'delete') return;   // slett legges sist
         opts.push({ icon: iconMap[type], label: t(labelMap[type]), onClick: function() { closeActionPopup(); b.click(); } });
     });
+    if (form && tab === 'own' && _accAllowed('sjekkliste') && String(form.ordreseddelNr || '').trim()) {
+        opts.push({ icon: _menuSjNewIcon, label: t('sj_new_title'), onClick: function() { closeActionPopup(); openNewSjekkliste({ prosjektnr: form.prosjektnr || '', prosjektnavn: form.prosjektnavn || '', ordreseddelNr: form.ordreseddelNr }); } });
+        opts.push({ icon: _menuSjSetIcon, label: t('sj_set_menu'), onClick: function() { closeActionPopup(); openSjSetPopup(form); } });
+    }
     // «Merk som» — alle skjematyper (kappe/service: 2 statuser, se _statusOptionsForTab).
     if (form) {
         opts.push({ icon: _menuMarkIcon, label: t('bulk_mark_btn'), onClick: function() { _showSingleStatusMenu(savedItem); } });
@@ -1402,6 +1412,20 @@ function _listCountsApply(listId) {
     var set = function (k, n) { var el = seg.querySelector('[data-count="' + k + '"]'); if (el && el.textContent !== String(n)) el.textContent = n; };
     set('lagret', dr); set('ferdig', fr); set('sendt', sn); set('alle', dr + fr + sn);
 }
+// Antall treff på serveren (tellespørring; compat-SDK-en har den ikke). parent = stien over samlingen, f.eks. users/<uid>.
+function _fsCountQuery(parent, structuredQuery, tok) {
+    // Test-appen: testdatabasen på PC-en (emulatoren), aldri den ekte (se _TEST_APP).
+    return fetch((window._FS_TEST_EMU ? 'http://localhost:8085' : 'https://firestore.googleapis.com') + '/v1/projects/' + encodeURIComponent(firebaseConfig.projectId) +
+        '/databases/(default)/documents/' + parent + ':runAggregationQuery', {
+        method: 'POST', headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: structuredQuery, aggregations: [{ alias: 'n', count: {} }] } })
+    }).then(function (r) { if (!r.ok) throw new Error('count ' + r.status); return r.json(); }).then(function (j) {
+        var f = j && j[0] && j[0].result && j[0].result.aggregateFields && j[0].result.aggregateFields.n;
+        var n = f ? parseInt(f.integerValue, 10) : NaN;
+        if (isNaN(n)) throw new Error('count: tomt svar');
+        return n;
+    });
+}
 function _listCountsFetch(listId, loadedDrafts, loadedSent) {
     var cols = _LIST_COUNT_COLS[listId];
     if (!cols || (loadedDrafts < 50 && loadedSent < 50)) return;   // ingen gruppe er avkortet
@@ -1418,24 +1442,11 @@ function _listCountsFetch(listId, loadedDrafts, loadedSent) {
     var uid = currentUser.uid;
     var run = function () {
         return currentUser.getIdToken().then(function (tok) {
-            // Test-appen: testdatabasen på PC-en (emulatoren), aldri den ekte (se _TEST_APP).
-            var url = (window._FS_TEST_EMU ? 'http://localhost:8085' : 'https://firestore.googleapis.com') + '/v1/projects/' + encodeURIComponent(firebaseConfig.projectId) +
-                '/databases/(default)/documents/users/' + encodeURIComponent(uid) + ':runAggregationQuery';
             // [utkast totalt, sendt, (ferdig = utkast med status 'ferdig')]. Lagret = utkast − ferdig.
             var qs = cols.map(function (col) { return { from: [{ collectionId: col }] }; });
             if (_LIST_HAS_FERDIG[listId]) qs.push({ from: [{ collectionId: cols[0] }],
                 where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'ferdig' } } } });
-            return Promise.all(qs.map(function (sq) {
-                return fetch(url, {
-                    method: 'POST', headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: sq, aggregations: [{ alias: 'n', count: {} }] } })
-                }).then(function (r) { if (!r.ok) throw new Error('count ' + r.status); return r.json(); }).then(function (j) {
-                    var f = j && j[0] && j[0].result && j[0].result.aggregateFields && j[0].result.aggregateFields.n;
-                    var n = f ? parseInt(f.integerValue, 10) : NaN;
-                    if (isNaN(n)) throw new Error('count: tomt svar');
-                    return n;
-                });
-            }));
+            return Promise.all(qs.map(function (sq) { return _fsCountQuery('users/' + encodeURIComponent(uid), sq, tok); }));
         }).then(function (ns) {
             if (!currentUser || currentUser.uid !== uid) return;
             var c = _listCountCache() || {};
@@ -3782,8 +3793,8 @@ window._fsCurStatus = _fsCurStatus;
 var _FS_SKIP = '.modal-header, .form-actions, .sent-banner';
 var _FS_EDIT_SEL = 'button, input, select, textarea, a[href], [onclick], [role="button"], .proj-field, .mobile-order-materials, .mobile-material-row';
 // Virker i et låst skjema (bare ser/åpner, endrer ingenting): åpne/lukke kort, «Vis», «Ført uke»-oversikten
-// (bare lesing), kopier nummer.
-var _FS_ALLOW_ONCLICK = /^\s*(event\.stopPropagation\(\);\s*)?(toggleOrder|toggleServiceEntry|toggleKappeDeliverySection|_toggleGroupCard|_listExpandAll|open\w*Preview|openWeekTimerOverview|copyOrderNumber)\(/;
+// (bare lesing), kopier nummer, «Sjekklister»-kortet (nummeret lagres på sjekklistene, ikke i ordreseddelen).
+var _FS_ALLOW_ONCLICK = /^\s*(event\.stopPropagation\(\);\s*)?(toggleOrder|toggleServiceEntry|toggleKappeDeliverySection|_toggleGroupCard|_listExpandAll|open\w*Preview|openWeekTimerOverview|copyOrderNumber|ordSjNew|ordSjSet)\(/;
 var _FS_ONLY_STOP = /^\s*event\.stopPropagation\(\);?\s*$/;   // bare en «ikke send trykket videre»-omslag, ingen knapp
 // Det som er sperret, SER sperret ut (bruker 06-12-2026: «hvorfor vises ikke alle felt som disabled? prosjekt er
 // fortsatt hvit …»): samme regel som klikk-sperren (_fsIsBlocked) merker hver sperret ting med data-fs-off —
@@ -3902,6 +3913,7 @@ function _fsApplyUi(kind) {
         }
     }
     _fsLock(kind, st !== 'lagret');
+    if (kind === 'own') _ordSjSync(true);
     // Husk hvordan det så ut, så oppstartsskriptet i index.html («Instant view routing») kan tegne statuslinja,
     // Lagre/Rediger, knapperaden og låsen ALLEREDE i første tegning ved oppdatering (bruker 06-12-2026: så
     // «Dette skjemaet er lukket» et øyeblikk før riktig status).
@@ -8773,6 +8785,7 @@ function getDefaultRequiredSettings() {
         // Sjekkliste: «så og si alt er obligatorisk» (bruker 08-11-2026). Merknad og bilder valgfritt.
         sjekkliste: {
             prosjektnavn: true,
+            ordreseddel: false,   // ikke alt arbeid går på ordreseddel
             etasje: true,
             antall: true,
             brannkrav: true,
@@ -8843,6 +8856,7 @@ const REQUIRED_FIELD_LABELS = {
     ],
     sjekkliste: [
         { key: 'prosjektnavn', labelKey: 'label_prosjektnavn' },
+        { key: 'ordreseddel',  labelKey: 'form_title' },
         { key: 'etasje',       labelKey: 'sj_grp_floors' },
         { key: 'antall',       labelKey: 'sj_grp_quantity' },
         { key: 'brannkrav',    labelKey: 'sj_grp_fireclass' },
@@ -21672,6 +21686,7 @@ function _projFieldsSync() {
     var v = function (id) { var e = document.getElementById(id); return e ? e.value : ''; };
     // Samme undertekst overalt: bare prosjektnr (oppdragsgiver står i egne felt der skjemaet har det).
     _projFieldSet(document.getElementById('proj-field-ordre'), v('mobile-prosjektnavn'), v('mobile-prosjektnr'));
+    if (typeof _ordSjSync === 'function') _ordSjSync();
     _projFieldSet(document.getElementById('proj-field-kappe'), v('kappe-prosjektnavn'), v('kappe-prosjektnr'));
     _projFieldSet(document.getElementById('proj-field-kv'), v('kvittering-prosjektnavn'), v('kvittering-prosjektnr'));
     document.querySelectorAll('#service-entries .service-entry-card').forEach(function (card) {
@@ -33433,7 +33448,7 @@ var SJ_SINGLE_FIELD = { floors: 'etasje', quantity: 'antall', fireClass: 'brannk
 // Feltene som utgjør selve sjekklisten (snapshot for «ulagret»-sjekk).
 var SJ_FIELDS = ['prosjektnr', 'prosjektnavn', 'etasje', 'antall', 'brannkrav', 'omrade1', 'omrade2',
     'bredde', 'hoyde', 'flate', 'underlag', 'sider', 'hullTomt', 'innhold', 'produkter', 'kommentar', 'imageIds', 'sjakt',
-    'tettes', 'fugeLengde', 'fugeBredde', 'lyd'];
+    'tettes', 'fugeLengde', 'fugeBredde', 'lyd', 'ordreseddelNr'];
 // Lydtetting (bruker 23-11-2026): egen bryter, UAVHENGIG av brannkrav — en vegg kan ha både
 // brannkrav og lydkrav (f.eks. mellom leiligheter), bare lydkrav, eller bare brannkrav.
 // Før var «Lyd» et valg under Brannkrav (da gikk det ikke å ha begge) → gjøres om ved åpning.
@@ -33450,11 +33465,12 @@ function _sjTettes(d) {
 // som regel i samme vegg/dekke). Valgt av bruker 08-11-2026 (+ «Tettes fra», som følger
 // veggen som underlag/brannkrav). Hull-spesifikt nullstilles: antall, mål, innhold,
 // materialer, bilder.
-var SJ_KEEP_ON_NEXT = ['prosjektnr', 'prosjektnavn', 'etasje', 'brannkrav', 'omrade1', 'omrade2', 'flate', 'underlag', 'sider', 'kommentar', 'sjakt', 'tettes', 'lyd'];
+var SJ_KEEP_ON_NEXT = ['prosjektnr', 'prosjektnavn', 'etasje', 'brannkrav', 'omrade1', 'omrade2', 'flate', 'underlag', 'sider', 'kommentar', 'sjakt', 'tettes', 'lyd', 'ordreseddelNr'];
 
 var _sjMode = 'overview';          // 'overview' | 'project' | 'form'
 var _sjProjectKeyCur = null;       // prosjektet i prosjekt-visningen
 var _sjFloorFilter = '';
+var _sjOsFilter = '';              // '' | 'uten' (uten ordreseddel)
 var _sjList = { key: null, floor: '', items: [], lastDoc: null, hasMore: false, loading: false, seq: 0 };
 var _sjForm = null;                // { id, data, original, savedSnap, savedImageIds, sessionNewIds }
 var _sjPendingNew = null;          // { prefill } — settes før navigering til 'sjekkliste/ny'
@@ -33818,7 +33834,7 @@ function _sjApplyHash(h, force) {
     if (_sjMode === 'form' && _sjForm && !(r.mode === 'form' && (r.id || null) === (_sjForm.id || null))) _sjCloseForm();
     _sjMode = r.mode;
     if (r.mode === 'project') {
-        if (_sjProjectKeyCur !== r.key) _sjFloorFilter = '';
+        if (_sjProjectKeyCur !== r.key) { _sjFloorFilter = ''; _sjOsFilter = ''; }
         _sjProjectKeyCur = r.key;
     }
     if (r.mode === 'form') { _sjOpenFormFor(r.id, force); return; }
@@ -33980,6 +33996,8 @@ function _sjRenderFloorFilter() {
     sel.innerHTML = '<option value="">' + escapeHtml(t('sj_all_floors')) + '</option>' +
         floors.map(function (f) { return '<option value="' + escapeHtml(f) + '">' + escapeHtml(f) + '</option>'; }).join('');
     sel.value = _sjFloorFilter;
+    var os = document.getElementById('sj-os-filter');
+    if (os) os.value = _sjOsFilter;
 }
 function sjSetFloorFilter(v) {
     _sjFloorFilter = v || '';
@@ -33988,11 +34006,12 @@ function sjSetFloorFilter(v) {
 window.sjSetFloorFilter = sjSetFloorFilter;
 
 // Én side (SJ_PAGE_SIZE) om gangen. reset = første side (ny visning / nytt filter).
-function _sjLoadProject(reset) {
+function _sjLoadProject(reset, burst) {
     var key = _sjProjectKeyCur, floor = _sjFloorFilter;
     if (reset) {
         _sjList = { key: key, floor: floor, items: _sjLocalItems(key, floor), lastDoc: null, hasMore: false, loading: false, seq: _sjList.seq + 1 };
     }
+    if (!burst) _sjList.want = _sjListVisible().length + (reset ? 0 : SJ_PAGE_SIZE);
     if (!_sjRemote()) { _sjRenderRegList(); return; }
     if (_sjList.loading) return;
     var seq = _sjList.seq, firstPage = !_sjList.lastDoc;
@@ -34021,6 +34040,8 @@ function _sjLoadProject(reset) {
         if (snap.docs.length) _sjList.lastDoc = snap.docs[snap.docs.length - 1];
         _sjList.hasMore = full;
         _sjList.loading = false;
+        // «Uten ordreseddel»: siden kan være full av sjekklister som HAR → hent videre (høyst 10 sider om gangen).
+        if (_sjOsFilter && full && _sjListVisible().length < Math.max(_sjList.want, SJ_PAGE_SIZE) && (burst || 0) < 10) { _sjLoadProject(false, (burst || 0) + 1); return; }
         _sjRenderRegList();
         _sjRenderProjectHead();
     }).catch(function (e) {
@@ -34063,18 +34084,23 @@ function _sjParseSize(s) {
     var m = String(s || '').trim().replace(/,/g, '.').match(/^(?:[øØ]\s*)?(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:[x×*X]\s*(\d+(?:\.\d+)?)\s*(?:mm)?)?$/);
     return m ? { b: m[1], h: m[2] || '' } : null;
 }
+// Første linje for en sjekkliste (lista + «Sett nr. på sjekklister»).
+function _sjRow1Parts(d) {
+    var tt = _sjTettes(d), fuge = tt === 'fuge', snd = _SJ_SOUND_RE.test(d.brannkrav);
+    return [d.etasje, tt === 'sjakt' ? t('sj_shaft') : (fuge ? t('sj_joint') : ''), snd ? '' : d.brannkrav, (d.lyd || snd) ? t('sj_sound_short') : '',
+        fuge ? _sjFugeText(d) : _sjDimText(d), !fuge && _sjStr(d.antall) && d.antall !== '1' ? d.antall + ' stk' : ''].filter(Boolean);
+}
 function _sjRenderRegList() {
     var el = document.getElementById('sj-reg-list');
     var more = document.getElementById('sj-more-btn');
     if (!el) return;
-    var items = _sjList.items;
+    var items = _sjListVisible();
     if (!items.length) {
-        _uiSetHtml(el, '<div class="sj-empty">' + escapeHtml(t(_sjList.loading ? 'sj_loading' : 'sj_no_items')) + '</div>');
+        _uiSetHtml(el, '<div class="sj-empty">' + escapeHtml(t(_sjList.loading ? 'sj_loading' : (_sjOsFilter && _sjList.items.length ? 'sj_os_all_have' : 'sj_no_items'))) + '</div>');
     } else {
         _uiSetHtml(el, items.map(function (d) {
-            var tt = _sjTettes(d), fuge = tt === 'fuge';
-            var qty = !fuge && _sjStr(d.antall) && d.antall !== '1' ? d.antall + ' stk' : '';
-            var row1 = [d.etasje, tt === 'sjakt' ? t('sj_shaft') : (fuge ? t('sj_joint') : ''), _SJ_SOUND_RE.test(d.brannkrav) ? '' : d.brannkrav, (d.lyd || _SJ_SOUND_RE.test(d.brannkrav)) ? t('sj_sound_short') : '', fuge ? _sjFugeText(d) : _sjDimText(d), qty].filter(Boolean).map(escapeHtml).join(' • ') || escapeHtml(t('sj_no_details'));
+            var row1 = _sjRow1Parts(d).map(escapeHtml).join(' • ') || escapeHtml(t('sj_no_details'));
+            var os = _sjStr(d.ordreseddelNr), osMine = os && _sjOsMine(os, function () { if (_sjMode === 'project' && _sjViewOpen()) _sjRenderRegList(); });
             var row2 = [_sjContentText(d), d.flate, d.underlag, _sjTwoSided(d.sider) ? t('sj_two_sided') : ''].filter(Boolean).map(escapeHtml).join(' • ');
             var row3 = [_sjFmtTime(d.createdAt), d.createdByName].filter(Boolean).map(escapeHtml).join(' • ');
             var nImg = (d.imageIds || []).length;
@@ -34082,6 +34108,8 @@ function _sjRenderRegList() {
             return '<div class="saved-item sj-item" onclick="_sjGo(\'sjekkliste/r/' + escapeHtml(d.id) + '\')">' +
                 '<div class="saved-item-info"><div class="saved-item-row1"><span class="status-dot ' + (st === 'utkast' ? 's-draft' : 's-done') + '" title="' + escapeHtml(t(st === 'utkast' ? 'sj_status_draft' : 'sj_status_done')) + '"></span>' + row1 + '</div>' +
                 (row2 ? '<div class="saved-item-row2">' + row2 + '</div>' : '') +
+                // Din egen ordreseddel: trykk på nummeret åpner den. Kollegaens: bare tekst.
+                (os ? '<div class="sj-item-os">' + (osMine ? '<button type="button" class="sj-os-link" data-nr="' + escapeHtml(os) + '" onclick="event.stopPropagation();sjOpenOrdreseddel(this.getAttribute(\'data-nr\'))">' : '<span>') + escapeHtml(t('form_title') + ' ' + os) + (osMine ? '</button>' : '</span>') + '</div>' : '') +
                 '<div class="saved-item-row2 sj-item-meta">' + row3 + '</div></div>' +
                 (nImg ? '<span class="sj-item-img"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>' + nImg + '</span>' : '') +
             '</div>';
@@ -34097,7 +34125,7 @@ function _sjRenderRegList() {
 function _sjEmptyData() {
     return { prosjektnr: '', prosjektnavn: '', etasje: '', antall: '', brannkrav: '', omrade1: '', omrade2: '',
         bredde: '', hoyde: '', flate: '', underlag: '', sider: '', hullTomt: false, sjakt: false, innhold: [], produkter: [],
-        kommentar: '', imageIds: [], tettes: 'hull', fugeLengde: '', fugeBredde: '', lyd: false };
+        kommentar: '', imageIds: [], tettes: 'hull', fugeLengde: '', fugeBredde: '', lyd: false, ordreseddelNr: '' };
 }
 function _sjCleanData(d) {
     var o = {};
@@ -34395,6 +34423,7 @@ function _sjMissingRequired(d) {
     var req = _sjRequired(), o = _sjOptions(), fuge = _sjTettes(d) === 'fuge';
     var checks = [
         ['prosjektnavn', 'label_prosjektnavn', function () { return !!(d.prosjektnavn || d.prosjektnr); }],
+        ['ordreseddel', 'form_title', function () { return !!d.ordreseddelNr; }],
         ['etasje', 'sj_grp_floors', function () { return !!d.etasje || !o.floors.length; }],
         ['antall', 'sj_grp_quantity', function () { return fuge || !!d.antall; }],
         // Bare lydtetting (ingen brannkrav) er gyldig: med Lydtetting på kreves ikke brannkrav.
@@ -34463,7 +34492,9 @@ function _sjRenderForm() {
     html += _sjSection('sj_sec_project',
         // Felles prosjektfelt (samme som de andre skjemaene og Timebok): trykk → prosjektvinduet.
         // Mangler prosjektet, lages det der med «+» (blir eget + forslag til admin).
-        _sjRow('sj_sec_project', _projFieldHtml('sjPickProject()', d.prosjektnavn || '', d.prosjektnavn ? (d.prosjektnr || '') : '', 'proj-field-sj'), 'prosjektnavn'));
+        _sjRow('sj_sec_project', _projFieldHtml('sjPickProject()', d.prosjektnavn || '', d.prosjektnavn ? (d.prosjektnr || '') : '', 'proj-field-sj'), 'prosjektnavn') +
+        _sjRow('form_title', _sjOsFieldHtml(d.ordreseddelNr), 'ordreseddel',
+            '<button type="button" class="sj-os-link" id="sj-os-open" hidden onclick="sjOpenOrdreseddel(_sjForm.data.ordreseddelNr)">' + escapeHtml(t('sj_os_open')) + '</button>'));
 
     // «Hva tettes» — avgjør hvilke felt som vises under (Mål, Innhold).
     var tt = _sjTettes(d), fuge = tt === 'fuge';
@@ -34543,6 +34574,7 @@ function _sjRenderForm() {
         '<button type="button" class="form-action-btn sj-btn-save" onclick="sjSave(true)">' +
             '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' +
             '<span>' + escapeHtml(t('sj_finish')) + '</span></button>' +
+        (_sjForm.id ? '<button type="button" class="form-action-btn" onclick="sjDuplicate()">' + duplicateIcon + '<span>' + escapeHtml(t('duplicate_btn')) + '</span></button>' : '') +
         (canDelete ? '<button type="button" class="form-action-btn sj-btn-delete" onclick="sjDelete()">' + deleteIcon + '<span>' + escapeHtml(t('delete_btn')) + '</span></button>' : '') +
     '</div>';
     if (orig && orig.createdAt) {
@@ -34554,6 +34586,7 @@ function _sjRenderForm() {
     var ta = pane.querySelector('textarea[data-f="kommentar"]');
     // Tom kommentar har standardhøyden fra CSS — å måle den ville tvunget en layout for ingenting.
     if (ta && ta.value && typeof autoResizeTextarea === 'function') autoResizeTextarea(ta);
+    _sjOsSync();
     _sjRenderThumbs();
     _sjRenderMaterials();
     requestAnimationFrame(function () { _sjSyncPicks(false); });
@@ -34746,6 +34779,9 @@ function sjPickProject() {
 window.sjPickProject = sjPickProject;
 function _sjApplyTemplate(tpl) {
     if (!_sjForm || !tpl) return;
+    // Annet prosjekt → ordreseddelen hører ikke til her lenger (feltet blir tomt, synlig rett under).
+    var oldKey = _sjProjectKey(_sjForm.data.prosjektnr, _sjForm.data.prosjektnavn);
+    if (oldKey && oldKey !== _sjProjectKey(tpl.prosjektnr, tpl.prosjektnavn)) { _sjForm.data.ordreseddelNr = ''; _sjOsSync(); }
     _sjForm.data.prosjektnr = tpl.prosjektnr || '';
     _sjForm.data.prosjektnavn = tpl.prosjektnavn || '';
     var b = document.getElementById('proj-field-sj');
@@ -35224,6 +35260,7 @@ async function sjSave(finish) {
             _sjPersistSession();
             var ttl = document.getElementById('sj-title');
             i18nSet(ttl, 'sj_edit_title');
+            if (isNew) _sjRenderForm();   // nå lagret: Dupliser, Slett og «Åpne» ved ordreseddelen
             showNotificationModal(t(done ? 'sj_saved' : 'sj_saved_draft'), true);
             return;
         }
@@ -35273,6 +35310,438 @@ function sjDelete() {
     }, t('delete_btn'), '#e74c3c');
 }
 window.sjDelete = sjDelete;
+
+// ════ ORDRESEDDEL PÅ SJEKKLISTENE (25-12-2026) ════════════════════════════════════════════════════
+// Bruker: ekstraarbeid og prosjekter på timer/materiale skrives på ordreseddel, og nummeret skal stå på
+// sjekklistene. Før: kopier nr. → finn sjekklista → lim inn i merknaden, og «du skriver 50-100 sjekklister
+// uten en ordreseddelnummer … må da føre det nummeret på hver». Nå eget felt `ordreseddelNr`:
+//   1) feltet «Ordreseddel» i sjekklista: skriv nummeret, eller «Velg fra liste» (dine egne på prosjektet)
+//   2) ⋮ på ordreseddelen › «Ny sjekkliste» (prosjekt + nr. ferdig utfylt), følger med til neste hull
+//   3) ⋮ på ordreseddelen › «Sett nr. på sjekklister»: nummeret på mange sjekklister i ett, valgt pr. dag
+//   4) filteret «Uten ordreseddel» i prosjektets liste
+// Appen velger ALDRI ordreseddel selv og maser ikke: den vet ikke hva som var ekstraarbeid.
+// Ordresedler er private (users/{uid}), så man kan bare åpne og velge sine EGNE; kollegaens nr. skrives.
+function _sjOsKey(f) { return _sjProjectKey(f && f.prosjektnr, f && f.prosjektnavn); }
+function _sjOsCached() {
+    return _mergeAndDedup(safeParseJSON(STORAGE_KEY, []), safeParseJSON(ARCHIVE_KEY, []).map(function (f) { return Object.assign({}, f, { _isSent: true }); }));
+}
+// Egne ordresedler der felt == verdi, fra begge samlingene (ett felt = ingen sammensatt indeks).
+function _sjOsQuery(field, val) {
+    var u = db.collection('users').doc(currentUser.uid);
+    return Promise.all(['forms', 'archive'].map(function (c) { return u.collection(c).where(field, '==', val).limit(100).get(); })).then(function (r) {
+        var map = function (snap, sent) { return snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data(), sent ? { _isSent: true } : {}); }); };
+        return _mergeAndDedup(map(r[0], false), map(r[1], true));
+    });
+}
+// Er nummeret din egen ordreseddel? Fra cachen med en gang; ellers ett oppslag pr. nr. (onFound når den finnes).
+var _sjOsFound = {};
+function _sjOsMine(nr, onFound) {
+    nr = _sjStr(nr);
+    if (!nr || !_accAllowed('ordreseddel')) return false;
+    if (_navFindOwnForm(nr)) return true;
+    if (!_sjRemote()) return false;
+    var k = currentUser.uid + '|' + nr;
+    if (k in _sjOsFound) return _sjOsFound[k];
+    _sjOsFound[k] = false;
+    _sjOsQuery('ordreseddelNr', nr).then(function (l) {
+        if (l.length) { _sjOsFound[k] = true; if (onFound) onFound(); }
+    }).catch(function (e) { delete _sjOsFound[k]; console.error('Ordreseddel-oppslag:', e); });
+    return false;
+}
+function sjOpenOrdreseddel(nr) {
+    nr = _sjStr(nr);
+    var open = function (f) {
+        var go = function () { closeAllModals(); loadFormDirect(f); };
+        if (hasUnsavedChanges()) _showUnsavedGuard(go); else go();
+    };
+    var own = _navFindOwnForm(nr);
+    if (own) { open(own); return; }
+    if (!_sjRemote()) { showNotificationModal(t('sj_os_not_found')); return; }
+    _sjOsQuery('ordreseddelNr', nr).then(function (l) { if (l.length) open(l[0]); else showNotificationModal(t('sj_os_not_found')); })
+        .catch(function (e) { console.error('Ordreseddel:', e); showNotificationModal(t('sj_os_not_found')); });
+}
+window.sjOpenOrdreseddel = sjOpenOrdreseddel;
+
+// ── Feltet i sjekklista: skriv nummeret, eller «Velg fra liste» (egne) ──
+// Bruker 25-12-2026: «om vi har ordreseddel nummer klart, så slipper vi å trykke + legg til». Før «+ Legg til» →
+// vindu → skriv → «Bruk». Knappen heter ikke «Legg til»: ved siden av et felt betyr det «legg til det jeg skrev».
+function _sjOsFieldHtml(nr) {
+    return '<div class="sj-line">' + _sjInput('ordreseddelNr', nr, 'inputmode="numeric" autocomplete="off" aria-label="' + escapeHtml(t('form_title')) + '" placeholder="' + escapeHtml(t('sj_os_ph')) + '"') +
+        (_accAllowed('ordreseddel') ? '<button type="button" class="sj-soft-btn sj-os-pick" onclick="openSjOsPicker()">' + escapeHtml(t('sj_os_from_list')) + '</button>' : '') + '</div>';
+}
+function _sjOsInput() { return document.querySelector('#sj-pane-form input[data-f="ordreseddelNr"]'); }
+// «Åpne» ved etiketten: bare din egen, og bare når sjekklista er lagret (ellers kan ikke Tilbake åpne den igjen).
+function _sjOsSync() {
+    var inp = _sjOsInput(), lnk = document.getElementById('sj-os-open');
+    if (!inp || !_sjForm) return;
+    var nr = _sjStr(_sjForm.data.ordreseddelNr), typing = document.activeElement === inp;
+    if (!typing && inp.value !== nr) inp.value = nr;
+    // Ikke mens man skriver: ellers ett oppslag for hvert siffer.
+    if (lnk) lnk.hidden = typing || !(_sjForm.id && _sjOsMine(nr, _sjOsSync));
+}
+document.addEventListener('focusin', function (e) { if (e.target && e.target === _sjOsInput()) _sjOsSync(); });
+// Skrevet nr. på egen ordreseddel før prosjektet er valgt → prosjektet følger med, som når den velges i lista.
+function _sjOsFillProject() {
+    if (!_sjForm) return;
+    var d = _sjForm.data, nr = _sjStr(d.ordreseddelNr), own = nr && !_sjProjectKey(d.prosjektnr, d.prosjektnavn) && _navFindOwnForm(nr);
+    if (own && _sjOsKey(own)) _sjApplyTemplate(own);
+}
+document.addEventListener('focusout', function (e) {
+    if (!_sjForm || !e.target || e.target !== _sjOsInput()) return;
+    // Feltet mister fokus MIDT i trykket på neste ting. Prosjektfeltet kan bli høyere og flytte det du trykker på,
+    // så utfyllingen venter til klikket er levert (ellers gikk trykket på «Velg fra liste» tapt).
+    var f = _sjForm, done = false;
+    var go = function () {
+        if (done) return;
+        done = true;
+        document.removeEventListener('click', after, true);
+        if (_sjForm === f && document.activeElement !== _sjOsInput()) _sjOsFillProject();
+        _sjOsSync();
+    };
+    var after = function () { setTimeout(go, 0); };
+    document.addEventListener('click', after, true);
+    setTimeout(go, 400);   // tastaturets ✓ / Tab: ikke noe klikk
+});
+function _sjOsSet(nr, form) {
+    if (!_sjForm) return;
+    if (form && !_sjProjectKey(_sjForm.data.prosjektnr, _sjForm.data.prosjektnavn)) _sjApplyTemplate(form);   // prosjektet følger ordreseddelen
+    _sjForm.data.ordreseddelNr = _sjStr(nr);
+    _sjOsSync();
+    var inp = _sjOsInput();
+    _sjClearMissing(inp && inp.closest('.sj-row'));
+    _sjPersistSession();
+}
+
+// ── Velg ordreseddel ──
+var _sjOsList = [];
+function openSjOsPicker() {
+    if (!_sjForm) return;
+    _sjOsFillProject();   // så lista gjelder prosjektet til nummeret som er skrevet
+    var d = _sjForm.data, key = _sjProjectKey(d.prosjektnr, d.prosjektnavn);
+    var mine = _accAllowed('ordreseddel');
+    var show = function (list, loading) {
+        _sjOsList = list.filter(function (f) { return _sjStr(f.ordreseddelNr) && (!key || _sjOsKey(f) === key); }).sort(_cmpCreatedDesc);
+        _sjOsRenderPicker(key, loading);
+    };
+    var cached = mine ? _sjOsCached() : [];
+    show(cached, mine && _sjRemote());
+    document.getElementById('sj-os-popup').classList.add('active');
+    if (!mine || !_sjRemote()) return;
+    var f = _sjForm;
+    var fetchIt = !key ? Promise.all([getSavedForms(), getSentForms()]).then(function (r) { return _mergeAndDedup(r[0].forms, r[1].forms.map(function (x) { return Object.assign({}, x, { _isSent: true }); })); })
+        : _sjOsQuery(_sjStr(d.prosjektnr) ? 'prosjektnr' : 'prosjektnavn', _sjStr(d.prosjektnr) || _sjStr(d.prosjektnavn));
+    fetchIt.then(function (l) { return l; }, function (e) { console.error('Ordresedler:', e); return cached; }).then(function (l) {
+        if (_sjForm === f && document.getElementById('sj-os-popup').classList.contains('active')) show(l, false);
+    });
+}
+function _sjOsRenderPicker(key, loading) {
+    var cur = _sjStr(_sjForm.data.ordreseddelNr);
+    var row = function (val, name, sub, on, i) {
+        return '<div class="timebok-proj-row' + (on ? ' current' : '') + '"><button type="button" class="timebok-proj-pick" onclick="_sjOsPick(' + i + ')">' +
+            '<span class="timebok-proj-check">' + (on ? _TIMEBOK_CHECK_SVG : '') + '</span>' +
+            '<span class="timebok-proj-text"><span class="timebok-proj-name">' + escapeHtml(name) + '</span>' + sub + '</span></button></div>';
+    };
+    var html = _sjOsList.map(function (f, i) {
+        var uke = _sjStr(f.dato).replace(/^uke\s*/i, '');
+        var desc = (Array.isArray(f.orders) ? f.orders : []).map(function (o) { return _sjStr(o && o.description); }).filter(Boolean)[0] || '';
+        var made = _formCreatedMs(f);
+        var l1 = [uke ? t('label_uke') + ' ' + uke : '', made ? formatDate(new Date(made)) : '', key ? '' : _sjStr(f.prosjektnavn) || _sjStr(f.prosjektnr)].filter(Boolean).join(' · ');
+        return row('', _sjStr(f.ordreseddelNr), '<span class="timebok-proj-dist">' + escapeHtml(l1) + '</span>' +
+            (desc ? '<span class="timebok-proj-dist sj-os-desc">' + escapeHtml(desc) + '</span>' : ''), _sjStr(f.ordreseddelNr) === cur, i);
+    }).join('');
+    if (!html) html = '<div class="timebok-picker-empty">' + escapeHtml(t(loading ? 'sj_loading' : (key ? 'sj_os_none_project' : 'sj_os_none'))) + '</div>';
+    if (cur) html = row('', t('sj_os_remove'), '', false, -1) + html;
+    _uiSetHtml(document.getElementById('sj-os-list'), html);
+}
+function _sjOsPick(i) {
+    if (i < 0) _sjOsSet('');
+    else if (_sjOsList[i]) _sjOsSet(_sjOsList[i].ordreseddelNr, _sjOsList[i]);
+    closeSjOsPicker();
+}
+function closeSjOsPicker() {
+    document.getElementById('sj-os-popup').classList.remove('active');
+}
+window.openSjOsPicker = openSjOsPicker; window.closeSjOsPicker = closeSjOsPicker;
+window._sjOsPick = _sjOsPick;
+
+// ── «Sett nr. på sjekklister» (⋮ på ordreseddelen) ──
+// Viser sjekklistene på prosjektet UTEN ordreseddel + dem som allerede har DETTE nummeret (krysset av, så et
+// feilvalg rettes ved å åpne vinduet igjen). Sjekklister med et ANNET nummer vises aldri → ingenting overskrives.
+// Ingenting er valgt på forhånd. Dagene er lukket når det er flere, så én dag = ett trykk.
+var SJ_SET_PAGE = 200;
+var _sjSet = null;   // { nr, key, uid, scope:'mine'|'alle', recs:{id→rec}, sel:{id→bool}, open:{dag→bool}, page:{scope→{last,more}}, loading, seq }
+function openSjSetPopup(form) {
+    var nr = _sjStr(form && form.ordreseddelNr), key = _sjOsKey(form);
+    if (!nr) return;
+    if (!key) { showNotificationModal(t('sj_set_no_project')); return; }
+    _sjSet = { nr: nr, key: key, uid: _sjUid(), scope: 'mine', recs: {}, sel: {}, open: {}, page: {}, loading: false, seq: 0 };
+    _sjSetTake(_sjLocalItems(key));
+    document.getElementById('sj-set-title').textContent = t('sj_set_title', nr);
+    document.getElementById('sj-set-proj').textContent = _sjStr(form.prosjektnavn) || _sjStr(form.prosjektnr);
+    var body = document.getElementById('sj-set-body');
+    body.scrollTop = 0;
+    _sjSetLoad(true);
+    document.getElementById('sj-set-popup').classList.add('active');
+}
+window.openSjSetPopup = openSjSetPopup;
+function closeSjSetPopup() { document.getElementById('sj-set-popup').classList.remove('active'); _sjSet = null; }
+window.closeSjSetPopup = closeSjSetPopup;
+function _sjSetTake(list) { list.forEach(function (r) { _sjSet.recs[r.id] = r; }); }
+function _sjSetHas(r) { return _sjStr(r.ordreseddelNr) === _sjSet.nr; }
+function _sjSetOn(r) { return r.id in _sjSet.sel ? _sjSet.sel[r.id] : _sjSetHas(r); }
+// Er det mer å hente, kan den eldste dagen være halv: den (og eldre) vises først når resten er hentet, så et trykk
+// på en dag alltid tar HELE dagen.
+function _sjSetVisible() {
+    var s = _sjSet, pg = s.page[s.scope], cut = pg && pg.more ? _sjSetDay(pg.last.data()) : null, lastId = cut !== null && pg.last.id;
+    return _sjSortById(Object.keys(s.recs).map(function (k) { return s.recs[k]; }).filter(function (r) {
+        return !(cut !== null && (r.id > lastId || _sjSetDay(r) === cut)) && (!_sjStr(r.ordreseddelNr) || _sjSetHas(r)) && (s.scope === 'alle' || r.createdBy === s.uid);
+    }));
+}
+function _sjSetLoad(first) {
+    var s = _sjSet, scope = s.scope;
+    if (!_sjRemote()) { _sjSetRender(); return; }
+    var pg = s.page[scope] || (s.page[scope] = { last: null, more: false, n: 0 }), seq = ++s.seq;
+    s.loading = true;
+    _sjSetRender();
+    var base = function () {
+        var q = _firmaRef().collection(_SJ_COLL).where('projectKey', '==', s.key);
+        return scope === 'mine' ? q.where('createdBy', '==', s.uid) : q;
+    };
+    var q = base();
+    if (pg.last) q = q.startAfter(pg.last);
+    Promise.all([q.limit(SJ_SET_PAGE).get(), first ? base().where('ordreseddelNr', '==', s.nr).limit(500).get() : null]).then(function (r) {
+        if (_sjSet !== s) return;
+        var toRec = function (d) { return Object.assign({}, d.data(), { id: d.id }); };
+        if (first) Object.keys(s.recs).forEach(function (k) { if (scope === 'alle' || s.recs[k].createdBy === s.uid) delete s.recs[k]; });   // cachen byttes ut (slettede forsvinner)
+        var before = _sjSetVisible().length;
+        _sjSetTake(r[0].docs.map(toRec));
+        if (r[1]) _sjSetTake(r[1].docs.map(toRec));
+        pg.last = r[0].docs[r[0].docs.length - 1] || pg.last;
+        pg.more = r[0].docs.length === SJ_SET_PAGE;
+        pg.n++;
+        if (seq !== s.seq) return;
+        // Hele siden hadde ordreseddel fra før → hent neste, så «Vis eldre» aldri ser ut til å ikke virke.
+        if (pg.more && _sjSetVisible().length === before && pg.n % 10) { _sjSetLoad(false); return; }
+        s.loading = false;
+        _sjSetRender();
+    }).catch(function (e) {
+        console.error('Sett nr. på sjekklister:', e);
+        if (_sjSet !== s || seq !== s.seq) return;
+        s.loading = false; s.error = true;
+        _sjSetRender();
+    });
+}
+function sjSetScope(scope) {
+    var s = _sjSet;
+    if (!s || s.scope === scope) return;
+    s.scope = scope;
+    // Bare det du SER kan være valgt.
+    if (scope === 'mine') Object.keys(s.sel).forEach(function (id) { if ((s.recs[id] || {}).createdBy !== s.uid) delete s.sel[id]; });
+    if (s.page[scope]) { s.loading = false; s.seq++; _sjSetRender(); } else _sjSetLoad(true);
+}
+function _sjSetDay(r) { var d = new Date(r.createdAt || 0); return isNaN(d.getTime()) || !r.createdAt ? '' : formatDate(d); }
+function _sjSetDayName(r) {
+    var day = _sjSetDay(r);
+    if (!day) return t('sj_set_no_date');
+    var w = new Date(r.createdAt).toLocaleDateString(currentLang === 'en' ? 'en-GB' : 'nb-NO', { weekday: 'long' });
+    return w.charAt(0).toUpperCase() + w.slice(1) + ' ' + day;
+}
+function _sjSetDays() {
+    var days = [], by = {};
+    _sjSetVisible().forEach(function (r) {
+        var k = _sjSetDay(r);
+        if (!by[k]) { by[k] = { key: k, name: _sjSetDayName(r), items: [] }; days.push(by[k]); }
+        by[k].items.push(r);
+    });
+    return days;
+}
+function _sjSetChanges() {
+    var add = [], rem = [];
+    _sjSetVisible().forEach(function (r) { var on = _sjSetOn(r), has = _sjSetHas(r); if (on && !has) add.push(r); if (!on && has) rem.push(r); });
+    return { add: add, rem: rem };
+}
+function _sjSetRender() {
+    var s = _sjSet;
+    if (!s) return;
+    document.querySelectorAll('#sj-set-scope .tb-seg-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-v') === s.scope); });
+    var days = _sjSetDays(), some = {};
+    var html = days.map(function (d) {
+        var n = d.items.filter(_sjSetOn).length, tot = d.items.length;
+        var open = d.key in s.open ? s.open[d.key] : days.length === 1 && !(s.page[s.scope] || {}).more;
+        some[d.key] = n > 0 && n < tot;
+        var cnt = n && n < tot ? t('sj_set_n_of', n, tot) : t(tot === 1 ? 'sj_count_one' : 'sj_count_many', tot);
+        return '<div class="pick-list sj-set-day' + (open ? ' open' : '') + '">' +
+            '<label class="pick-row sj-set-head"><input type="checkbox" data-day="' + escapeHtml(d.key) + '"' + (n === tot ? ' checked' : '') + '>' +
+                '<span class="pick-text"><b>' + escapeHtml(d.name) + '</b><span class="sj-set-sub">' + escapeHtml(cnt) + '</span></span>' +
+                '<button type="button" class="chev-tap sj-set-chev" data-open="' + escapeHtml(d.key) + '" aria-expanded="' + open + '" aria-label="' + escapeHtml(t('sj_set_show_day')) + '">' + _CHEV_SVG + '</button>' +
+                '<span class="pick-check" aria-hidden="true"></span></label>' +
+            (open ? d.items.map(function (r) {
+                var sub = [[_sjStr(r.omrade1), _sjStr(r.omrade2)].filter(Boolean).join(' / '), _sjContentText(r), s.scope === 'alle' ? _sjStr(r.createdByName) : '', _sjStr(r.kommentar)].filter(Boolean);
+                return _pickRowHtml(r.id, _sjRow1Parts(r).join(' • ') || t('sj_no_details'), _sjSetOn(r), false, '',
+                    sub.length ? '<span class="sj-set-sub">' + sub.map(escapeHtml).join(' • ') + '</span>' : '');
+            }).join('') : '') +
+        '</div>';
+    }).join('');
+    var pg = s.page[s.scope] || {};
+    if (!days.length) html = '<div class="timebok-picker-empty">' + escapeHtml(t(s.loading ? 'sj_loading' : (s.error ? 'sj_set_error' : (s.scope === 'mine' ? 'sj_set_none_mine' : 'sj_set_none')))) + '</div>';
+    if (pg.more && !s.loading) html += '<button type="button" class="add-btn sj-set-more" onclick="_sjSetLoad(false)">' + escapeHtml(t('sj_set_older')) + '</button>';
+    else if (s.loading && days.length) html += '<div class="sj-set-wait">' + escapeHtml(t('sj_loading')) + '</div>';
+    var body = document.getElementById('sj-set-body'), a = document.activeElement, foc = null;
+    if (a && body.contains(a)) foc = a.hasAttribute('data-open') ? '[data-open="' + a.getAttribute('data-open') + '"]' : a.hasAttribute('data-day') ? '[data-day="' + a.getAttribute('data-day') + '"]' : a.value ? 'input[value="' + a.value + '"]' : null;
+    _uiSetHtml(body, html);
+    body.querySelectorAll('input[data-day]').forEach(function (x) { x.indeterminate = !!some[x.getAttribute('data-day')]; });
+    if (foc) { var el = body.querySelector(foc); if (el) el.focus({ preventScroll: true }); }
+    var ch = _sjSetChanges(), ok = document.getElementById('sj-set-ok');
+    ok.disabled = !(ch.add.length + ch.rem.length);
+    ok.textContent = ch.rem.length && ch.add.length ? t('btn_save') : ch.rem.length ? t('sj_set_rem_n', ch.rem.length) : ch.add.length ? t('sj_set_add_n', ch.add.length) : t('sj_set_add');
+}
+document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (!_sjSet || !el || !el.closest || !el.closest('#sj-set-body') || el.type !== 'checkbox') return;
+    if (el.hasAttribute('data-day')) {
+        var day = _sjSetDays().filter(function (d) { return d.key === el.getAttribute('data-day'); })[0];
+        if (day) { var on = !day.items.every(_sjSetOn); day.items.forEach(function (r) { _sjSet.sel[r.id] = on; }); }
+    } else _sjSet.sel[el.value] = el.checked;
+    _sjSetRender();
+});
+document.addEventListener('click', function (e) {
+    var b = _sjSet && e.target.closest && e.target.closest('#sj-set-body .sj-set-chev');
+    if (!b) return;
+    e.preventDefault();   // pila åpner dagen, den velger den ikke
+    _sjSet.open[b.getAttribute('data-open')] = b.getAttribute('aria-expanded') !== 'true';
+    _sjSetRender();
+});
+function confirmSjSet() {
+    var s = _sjSet;
+    if (!s) return;
+    var ch = _sjSetChanges();
+    if (!(ch.add.length + ch.rem.length)) return;
+    var now = new Date().toISOString(), ups = [];
+    [[ch.add, s.nr], [ch.rem, '']].forEach(function (g) {
+        g[0].forEach(function (r) { ups.push({ id: r.id, rec: r, f: { ordreseddelNr: g[1], updatedAt: now, updatedBy: _sjUid(), updatedByName: _sjUserName() } }); });
+    });
+    _sjCacheUpsert(ups.map(function (u) { return Object.assign({}, u.rec, u.f); }));
+    if (_sjRemote()) {
+        var col = _firmaRef().collection(_SJ_COLL), failed = 0;
+        // update (aldri set): en sjekkliste en kollega nettopp slettet, skal ikke komme tilbake. Feiler en gruppe
+        // av den grunn, tas de én og én. Ikke awaitet — offline ligger skrivingen i Firestores kø (som sjSave).
+        for (var i = 0; i < ups.length; i += 400) (function (part) {
+            var b = db.batch();
+            part.forEach(function (u) { b.update(col.doc(u.id), u.f); });
+            b.commit().catch(function () {
+                return Promise.all(part.map(function (u) {
+                    return col.doc(u.id).update(u.f).catch(function (e) {
+                        if (e && e.code === 'not-found') { _sjCacheRemove([u.id]); return; }
+                        failed++; _sjCacheUpsert([u.rec]); console.error('Ordreseddel på sjekkliste:', e);
+                    });
+                })).then(function () { if (failed) showNotificationModal(t('sj_set_failed', failed)); });
+            });
+        })(ups.slice(i, i + 400));
+    }
+    _ordSjBump(s.nr, s.key, ch.add.length - ch.rem.length);
+    closeSjSetPopup();
+    var msg = [];
+    if (ch.add.length) msg.push(t(ch.add.length === 1 ? 'sj_set_done_one' : 'sj_set_done', s.nr, ch.add.length));
+    if (ch.rem.length) msg.push(t(ch.rem.length === 1 ? 'sj_set_removed_one' : 'sj_set_removed', s.nr, ch.rem.length));
+    showNotificationModal(msg.join('\n'), false);   // tekst-varianten: ✓-varianten viser ikke antallet
+}
+window.confirmSjSet = confirmSjSet; window.sjSetScope = sjSetScope; window._sjSetLoad = _sjSetLoad;
+
+// ── KORTET «SJEKKLISTER» I ORDRESEDDELEN (25-12-2026) ──
+// Bruker: «hvorfor er det ikke mulig å sette til sjekklister i fra selve skjema?» Samme to valg som i ⋮-menyen,
+// rett over underskriften, og hvor mange sjekklister på prosjektet som har nummeret. Virker også når
+// ordreseddelen er Ferdig/Lukket (_FS_ALLOW_ONCLICK): bare sjekklistene endres. Grå til ordreseddelen er LAGRET
+// med det nummeret og prosjektet som står i skjemaet (_ownOrigGet) — ellers fikk sjekklistene et nummer som ikke
+// hører til noen ordreseddel. Ikke med i «Vis»/PDF.
+var _ORD_SJ_KEY = 'firesafe_ord_sj_n';   // sist kjente antall i økten, så det står med en gang ved oppdatering
+var _ordSjTimer = null, _ordSjSeq = 0, _ordSjK = null;
+function _ordSjState() {
+    var v = function (id) { var e = document.getElementById(id); return _sjStr(e && e.value); };
+    var f = { ordreseddelNr: v('mobile-ordreseddel-nr'), prosjektnr: v('mobile-prosjektnr'), prosjektnavn: v('mobile-prosjektnavn') };
+    var o = _ownOrigGet(), key = _sjOsKey(f);
+    var saved = !!(o && o.nr && o.nr === f.ordreseddelNr && (o.pnr === undefined || _sjProjectKey(o.pnr, o.pnavn) === key));
+    return { form: f, key: key, why: !key ? 'ord_sj_need_project' : !saved ? 'ord_sj_need_save' : '' };
+}
+function _ordSjMem(k, n) {
+    var m = {};
+    try { m = JSON.parse(sessionStorage.getItem(_ORD_SJ_KEY) || '{}') || {}; } catch (e) {}
+    if (n === undefined) return m[k];
+    m = {}; m[k] = n;
+    try { sessionStorage.setItem(_ORD_SJ_KEY, JSON.stringify(m)); } catch (e) {}
+}
+function _ordSjText(s) { _uiSetText(document.getElementById('ord-sj-count'), s); }
+function _ordSjShow(n) { _ordSjText(n ? t('ord_sj_n', n) : t('ord_sj_zero')); }
+function _uiSetText(el, s) { if (el && el.textContent !== s) el.textContent = s; }
+function _ordSjSync(fetchIt) {
+    var card = document.getElementById('ord-sj-card');
+    if (!card) return;
+    card.hidden = !!currentUser && !_accAllowed('sjekkliste');
+    var st = _ordSjState(), k = st.why ? null : st.form.ordreseddelNr + '|' + st.key;
+    card.querySelectorAll('.ord-sj-btn').forEach(function (b) { b.classList.toggle('is-off', !!st.why); b.setAttribute('aria-disabled', st.why ? 'true' : 'false'); });
+    if (st.why) { _ordSjK = null; _ordSjSeq++; clearTimeout(_ordSjTimer); _ordSjText(t(st.why)); return; }
+    if (k === _ordSjK && !fetchIt) return;
+    _ordSjK = k;
+    var n = _ordSjMem(k);
+    if (n === undefined) _ordSjText(t('sj_loading')); else _ordSjShow(n);
+    clearTimeout(_ordSjTimer);
+    var seq = ++_ordSjSeq;
+    if (!card.hidden) _ordSjTimer = setTimeout(function () { _ordSjFetch(st, k, seq); }, 150);   // åpning melder fra flere ganger
+}
+function _ordSjFetch(st, k, seq) {
+    var v = document.getElementById('view-form');
+    if (!v.classList.contains('active') || !currentUser) return;   // ikke innlogget ennå: refreshActiveView kommer
+    var local = function () { return _sjLocalItems(st.key).filter(function (r) { return _sjStr(r.ordreseddelNr) === st.form.ordreseddelNr; }).length; };
+    if (!_sjRemote()) { _ordSjShow(local()); return; }
+    var eq = function (f, x) { return { fieldFilter: { field: { fieldPath: f }, op: 'EQUAL', value: { stringValue: x } } }; };
+    // Egne sjekklister som er på vei til serveren tas med (høyst 5 s: uten nett blir ventingen aldri ferdig).
+    Promise.race([db.waitForPendingWrites(), new Promise(function (r) { setTimeout(r, 5000); })]).then(function () { return currentUser.getIdToken(); }).then(function (tok) {
+        return _fsCountQuery(_firmaRef().path, { from: [{ collectionId: _SJ_COLL }],
+            where: { compositeFilter: { op: 'AND', filters: [eq('projectKey', st.key), eq('ordreseddelNr', st.form.ordreseddelNr)] } } }, tok);
+    }).then(function (n) {
+        if (seq !== _ordSjSeq) return;
+        _ordSjMem(k, n); _ordSjShow(n);
+    }).catch(function (e) {
+        console.warn('Antall sjekklister:', e && e.message);
+        if (seq !== _ordSjSeq || _ordSjMem(k) !== undefined) return;
+        var l = local();
+        if (l) _ordSjShow(l); else _ordSjText(t('ord_sj_error'));
+    });
+}
+// «Sett nr.» / «Fjern nr.» gjort i vinduet: tallet følger med en gang, serveren bekrefter etterpå.
+function _ordSjBump(nr, key, d) {
+    var k = nr + '|' + key, n = _ordSjMem(k);
+    if (n !== undefined) _ordSjMem(k, Math.max(0, n + d));
+    _ordSjSync(true);
+}
+function _ordSjGo(fn) {
+    var st = _ordSjState();
+    if (st.why) { showNotificationModal(t(st.why), false); return; }
+    fn(st.form);
+}
+function ordSjSet() { _ordSjGo(openSjSetPopup); }
+function ordSjNew() {
+    _ordSjGo(function (f) {
+        var go = function () { openNewSjekkliste({ prosjektnr: f.prosjektnr, prosjektnavn: f.prosjektnavn, ordreseddelNr: f.ordreseddelNr }); };
+        if (hasUnsavedChanges()) _showUnsavedGuard(go); else go();
+    });
+}
+window.ordSjSet = ordSjSet; window.ordSjNew = ordSjNew;
+document.addEventListener('input', function (e) { if (e.target && e.target.id === 'mobile-ordreseddel-nr') _ordSjSync(); });
+
+// Prosjektets liste: «Uten ordreseddel». Eldre sjekklister mangler feltet, og Firestore kan ikke søke etter det
+// som mangler → sidene siles her (_sjLoadProject henter videre til det er noe å vise).
+function sjSetOsFilter(v) { _sjOsFilter = v === 'uten' ? 'uten' : ''; _sjLoadProject(true); }
+window.sjSetOsFilter = sjSetOsFilter;
+function _sjListVisible() { return _sjOsFilter ? _sjList.items.filter(function (d) { return !_sjStr(d.ordreseddelNr); }) : _sjList.items; }
+
+// «Dupliser» på en lagret sjekkliste: ny med det samme som følger med til neste hull (ikke mål, innhold, materialer, bilder).
+function sjDuplicate() {
+    if (!_sjForm) return;
+    var c = _sjCleanData(_sjForm.data), keep = {};
+    SJ_KEEP_ON_NEXT.forEach(function (k) { keep[k] = c[k]; });
+    openNewSjekkliste(keep);
+}
+window.sjDuplicate = sjDuplicate;
 
 // Hent på nytt når appen kommer i forgrunnen / etter innlogging (refreshActiveView).
 var _sjPendingOpenId = null;   // sjekkliste åpnet via adressen før innloggingen var klar
