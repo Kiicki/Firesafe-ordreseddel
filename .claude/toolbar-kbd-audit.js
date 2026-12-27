@@ -31,14 +31,15 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
     const picks = inputs.length ? [...new Set([inputs[0], inputs[inputs.length - 1]])] : [null];
     for (const pick of picks) {
       let inp = pick, tmp = null;
-      if (!inp) { tmp = document.createElement('input'); tmp.type = 'text'; const host = root.querySelector('.settings-page:not([style*="none"]), .modal-body') || root; host.prepend(tmp); inp = tmp; }
+      if (!inp) { tmp = document.createElement('input'); tmp.type = 'text'; const host = Array.from(root.querySelectorAll('.settings-page:not([style*="none"]), .modal-body')).find(vis) || root; host.prepend(tmp); inp = tmp; }
       inp.focus(); window.__kbd(true); await sleep(900);
       const tb = document.querySelector('.toolbar'); const vb = window.visualViewport.offsetTop + window.visualViewport.height;
       const nm = label + ' (' + (inp.placeholder || inp.id || 'midlertidig') + '): ';
       const shown = () => tb.getClientRects().length > 0 && getComputedStyle(tb).visibility !== 'hidden';
-      const seen = async (what, ms) => { const t0 = performance.now(); let n = 0, moved = false;
-        while (performance.now() - t0 < ms) { await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); if (shown()) n++; if (tb.parentElement !== document.body) moved = true; }
-        if (n) res.push(nm + 'verktøylinja SYNLIG ' + what + ' (' + n + ' bilder)'); if (moved) res.push(nm + 'verktøylinja flyttet inn i siden ' + what); };
+      const bars = () => Array.from(document.querySelectorAll('.toolbar, .bulk-action-bar')).filter(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden');
+      const seen = async (what, ms) => { const t0 = performance.now(); let n = 0, moved = false, bulk = 0;
+        while (performance.now() - t0 < ms) { await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); if (shown()) n++; for (const b of document.querySelectorAll('.bulk-action-bar')) if (b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden') bulk++; if (tb.parentElement !== document.body) moved = true; }
+        if (bulk) res.push(nm + 'merke-linja SYNLIG ' + what); if (n) res.push(nm + 'verktøylinja SYNLIG ' + what + ' (' + n + ' bilder)'); if (moved) res.push(nm + 'verktøylinja flyttet inn i siden ' + what); };
       // Tom rulling: hvor langt kan flaten rulles mot hvor innholdet faktisk slutter?
       const empty = (what) => {
         const leaves = Array.from(root.querySelectorAll('*')).filter(e => (!e.firstElementChild || /^(BUTTON|TEXTAREA|SVG)$/i.test(e.tagName)) && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && (e.textContent.trim() || /^(INPUT|TEXTAREA|IMG|BUTTON|SVG|CANVAS)$/i.test(e.tagName)));
@@ -57,7 +58,7 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
       await seen('mens du skriver', 200); empty('mens du skriver');
       if (inp.type === 'search' || /search|søk/i.test(inp.id + inp.placeholder)) { const old = inp.value; inp.value = 'zzqqxx'; inp.dispatchEvent(new Event('input', { bubbles: true })); await seen('etter søk uten treff', 900); empty('etter søk uten treff'); inp.value = old; inp.dispatchEvent(new Event('input', { bubbles: true })); await sleep(500); }
       inp.blur(); if (tmp) tmp.remove(); window.__kbd(false); await sleep(450);
-      if (!ov || document.body.classList.contains('servicebil-inntak-mode')) { const r = tb.getBoundingClientRect(); if (!shown() || Math.abs(r.bottom - innerHeight) > 1) res.push(nm + 'verktøylinja kom IKKE tilbake nederst'); }
+      if (!ov || document.body.classList.contains('servicebil-inntak-mode')) { const b = bars(); if (b.length !== 1 || Math.abs(b[0].getBoundingClientRect().bottom - innerHeight) > 1) res.push(nm + 'verktøylinja kom IKKE tilbake nederst'); }
       if (Array.from(document.querySelectorAll('.view.active')).some(v => /px/.test(v.style.height))) res.push(nm + 'siden er fortsatt krympet');
     }
     return res;
@@ -78,7 +79,14 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
     ['Kappeskjema', 'openNewKappeForm()'], ['Servicebil', 'openServicebilView()'], ['Sjekklister', 'sjOpenOverview()'],
     ['Verktøy', 'showCalculator()'], ['Dokumenter', 'showDocs()'], ['Timebok', 'showTimebok()'], ['Meny', 'showSettingsModal()'],
   ];
-  for (const [n, js] of PAGES) await run(n, js);
+  // Undersider (27-12-2026: «fikset du det bare for ordreseddel eller hele appen?»)
+  const L = "document.body.classList.contains('bulk-select-active') && toggleSelectMode(); ";
+  PAGES.push(['Sjekkliste-skjema', 'sjNew()'], ['Kvittering-skjema', 'openNewKvitteringForm()'], ['Timebok dag', "showTimebok(); setTimeout(function(){ timebokOpenDay('2026-12-04') }, 300)"],
+    ['Timebok eksport', "location.hash = '#timebok/eksport'"], ['Timebok kvitteringer', "location.hash = '#timebok/kvitteringer'"], ['Spør AI', 'openAiAssistant()'],
+    ['Kappeskjema-liste', "openFormList('kappe')"], ['Servicebil-liste', "openFormList('service')"], ['Ordresedler, velg flere', "openFormList('own'); setTimeout(toggleSelectMode, 300)"],
+    ['Dokumenter, velg flere', L + "showDocs(); setTimeout(docsToggleSelect, 300)"], ['Materialvelger', "closeTemplateModal(); setTimeout(function(){ var b=document.querySelector('.mobile-add-mat-btn'); if (b) b.click(); }, 500)"]);
+  for (const c of ['multicollar', 'brannpakning', 'lysaapning', 'stopwatch', 'isostift', 'brannplate', 'gpg', 'fireprotect']) PAGES.push(['Verktøy › ' + c, "closeAllModals(); showCalculator(); showCalcPage('" + c + "')"]);
+  for (const [n, js] of PAGES) { await run(n, js, 1300); if (process.env.V) console.log(n + ' → ' + await page.evaluate(() => location.hash + ' ' + ((document.querySelector('.view.active') || {}).id) + ' ' + Array.from(document.querySelectorAll('.picker-overlay.active')).map(e => e.id))); }
   const sets = await page.evaluate(() => Array.from(document.querySelectorAll('[id^="settings-page-"]')).map(e => e.id.replace('settings-page-', '')));
   for (const p of sets) {
     await run('Meny › ' + p, "showSettingsModal(); showSettingsPage('" + p + "')", 900);

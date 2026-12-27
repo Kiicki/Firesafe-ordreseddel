@@ -175,7 +175,7 @@ body:has(#template-editor-overlay.active) .toolbar::before {
 }
 /* Mens du skriver (tastaturet oppe) er verktøylinja BORTE — på alle sider (_kbdToolbarSync i script-ui.js).
    visibility, ikke display: plassen (--toolbar-h) er den samme, så ingenting flytter seg når den går og kommer. */
-body.kbd-hide-toolbar .toolbar {
+body.kbd-hide-toolbar :is(.toolbar, .bulk-action-bar) {   /* merke-linja («velg flere») er samme slags bunnlinje */
     visibility: hidden;
     pointer-events: none;
 }
@@ -8504,6 +8504,8 @@ body.stopwatch-running .toolbar .btn-calc::after {
 #saved-modal.select-mode #bil-history-list {
     padding-bottom: 96px;
 }
+/* Mens du skriver er merke-linja borte (kbd-hide-toolbar) → plassen til den også. */
+body.kbd-hide-toolbar #saved-modal.select-mode :is(#saved-list, #service-list, #kappe-list, #kvittering-list, #bil-history-list) { padding-bottom: 24px; }
 /* I select-mode skal pafylling-kort (inntak) ikke se valgbare ut — det er ikke skjemaer */
 #saved-modal.select-mode #bil-history-list .bil-card-pafylling {
     opacity: 0.45;
