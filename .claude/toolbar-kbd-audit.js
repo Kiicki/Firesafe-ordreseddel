@@ -1,9 +1,12 @@
-// VERKTØYLINJE-AUDIT (04-12-2026, bruker: «tastatur er åpent men toolbar er synlig. det er ikke slik vi har det,
-// så hvorfor oppstår det her? hvorfor finnes det ikke en general regel?»).
-// ÉN regel i hele appen: mens du skriver, står verktøylinja ALDRI synlig over tastaturet — den ligger på slutten av
-// det som ruller (rull helt ned for å se den). Testen åpner ALLE hovedsider, Meny-sider og hver fane, setter fokus i
-// et felt (sidens eget, ellers et midlertidig felt øverst), åpner tastaturet og måler verktøylinja.
-// Kjør som popup-audit.js:  W=354 H=790 KB=330 node .claude/toolbar-kbd-audit.js   (også W=320 H=568 KB=260)
+// VERKTØYLINJE-AUDIT (04-12-2026, ny regel 27-12-2026 — bruker: «du fjerner jo egentlig ikke … du plasserer det bare
+// langt ned slik at man ikke ser det, og det er amatørmessig … developer tools viser scrollbar på høyre side»).
+// ÉN regel i hele appen: mens du skriver er verktøylinja BORTE, og når tastaturet går ned står den fast nederst igjen.
+// Testen åpner ALLE hovedsider, Meny-sider og hver fane, setter fokus i et felt (sidens eget, ellers et midlertidig
+// felt øverst), åpner tastaturet og sjekker:
+//   1) verktøylinja synes ikke, og ligger ikke i noe som ruller (hvert bilde, også mens innholdet byttes ut / søk)
+//   2) TOM RULLING: siden kan ikke rulles lenger enn til slutten av innholdet (+ 60 px luft over tastaturet)
+//   3) tastaturet ned → verktøylinja synes, nederst på skjermen
+// Kjør som popup-audit.js:  W=354 H=790 KB=330 node .claude/toolbar-kbd-audit.js   (også W=320 H=568 KB=260, liggende, nettbrett)
 const { chromium } = require(process.env.PW || require('child_process').execSync('ls -d ~/.npm/_npx/*/node_modules/playwright | head -1', {shell:'/bin/bash'}).toString().trim());
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell' });
@@ -31,28 +34,31 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
       if (!inp) { tmp = document.createElement('input'); tmp.type = 'text'; const host = root.querySelector('.settings-page:not([style*="none"]), .modal-body') || root; host.prepend(tmp); inp = tmp; }
       inp.focus(); window.__kbd(true); await sleep(900);
       const tb = document.querySelector('.toolbar'); const vb = window.visualViewport.offsetTop + window.visualViewport.height;
-      if (tb && vis(tb)) {
-        const rr = tb.getBoundingClientRect(); const r = { top: rr.top, bottom: rr.bottom };
-        // Bare det som faktisk SYNES: klipp mot hvert rulleområde/klipp-boks rundt verktøylinja.
-        for (let a = tb.parentElement; a && a !== document.body; a = a.parentElement) {
-          const oy = getComputedStyle(a).overflowY; if (oy === 'visible') continue;
-          const ar = a.getBoundingClientRect(); r.top = Math.max(r.top, ar.top); r.bottom = Math.min(r.bottom, ar.bottom);
+      const nm = label + ' (' + (inp.placeholder || inp.id || 'midlertidig') + '): ';
+      const shown = () => tb.getClientRects().length > 0 && getComputedStyle(tb).visibility !== 'hidden';
+      const seen = async (what, ms) => { const t0 = performance.now(); let n = 0, moved = false;
+        while (performance.now() - t0 < ms) { await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); if (shown()) n++; if (tb.parentElement !== document.body) moved = true; }
+        if (n) res.push(nm + 'verktøylinja SYNLIG ' + what + ' (' + n + ' bilder)'); if (moved) res.push(nm + 'verktøylinja flyttet inn i siden ' + what); };
+      // Tom rulling: hvor langt kan flaten rulles mot hvor innholdet faktisk slutter?
+      const empty = (what) => {
+        const leaves = Array.from(root.querySelectorAll('*')).filter(e => (!e.firstElementChild || /^(BUTTON|TEXTAREA|SVG)$/i.test(e.tagName)) && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && (e.textContent.trim() || /^(INPUT|TEXTAREA|IMG|BUTTON|SVG|CANVAS)$/i.test(e.tagName)));
+        const doc = document.scrollingElement;
+        const scs = [doc, ...Array.from(root.querySelectorAll('*')), root].filter(e => e === doc || (e.clientHeight > 80 && /auto|scroll/.test(getComputedStyle(e).overflowY)));
+        for (const sc of scs) {
+          const range = sc.scrollHeight - sc.clientHeight; if (range < 2) continue;
+          const isDoc = sc === doc, pos = isDoc ? scrollY : sc.scrollTop;
+          const inner = leaves.filter(l => { if (!isDoc && !sc.contains(l)) return false; for (let p = l; p && p !== sc && p !== document.body; p = p.parentElement) { const cs = getComputedStyle(p); if (cs.position === 'fixed') return false; if (p !== l && /auto|scroll/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 1) return false; } return true; });
+          const end = Math.max(0, ...inner.map(l => l.getBoundingClientRect().bottom)) + pos;
+          const edge = Math.min(vb, isDoc ? vb : sc.getBoundingClientRect().bottom);
+          const need = Math.max(0, end - edge + 60);
+          if (range > need + 40) res.push(nm + 'TOM RULLING ' + what + ': ' + (isDoc ? 'dokumentet' : (sc.id || sc.className)) + ' kan rulles ' + Math.round(range) + ' px, innholdet trenger ' + Math.round(need));
         }
-        if (r.bottom - r.top > 1 && r.top < vb - 1) res.push(label + ' (felt: ' + (inp.placeholder || inp.id || 'midlertidig') + '): verktøylinja SYNLIG over tastaturet (' + Math.round(r.top) + '..' + Math.round(r.bottom) + ', tastaturet fra ' + Math.round(vb) + ')');
-      }
-      // Innholdet krymper MENS tastaturet er oppe (27-12-2026: søk med ett treff → verktøylinja midt på siden).
-      // 1) ekte søk uten treff, 2) alt i rulleområdet byttes ut med ett lavt element. Måles hvert bilde.
-      const seen = async (what, ms) => { const t0 = performance.now(); let worst = 0;
-        while (performance.now() - t0 < ms) { await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
-          const t = document.querySelector('.toolbar'); if (!t || !vis(t)) continue; const q = t.getBoundingClientRect(); let a = q.top, b = Math.min(q.bottom, vb);
-          for (let p = t.parentElement; p && p !== document.body; p = p.parentElement) { if (getComputedStyle(p).overflowY === 'visible') continue; const pr = p.getBoundingClientRect(); a = Math.max(a, pr.top); b = Math.min(b, pr.bottom); }
-          if (b - a > 1) worst++; }
-        if (worst) res.push(label + ' (' + (inp.placeholder || inp.id || 'midlertidig') + '): verktøylinja SYNLIG etter ' + what + ' (' + worst + ' bilder)'); };
-      if (inp.type === 'search' || /search|søk/i.test(inp.id + inp.placeholder)) { const old = inp.value; inp.value = 'zzqqxx'; inp.dispatchEvent(new Event('input', { bubbles: true })); await seen('søk uten treff', 900); inp.value = old; inp.dispatchEvent(new Event('input', { bubbles: true })); await sleep(500); }
-      const host = tb && tb.parentElement;
-      if (host && host !== document.body && !host.contains(inp)) { const kids = Array.from(host.childNodes).filter(n => n !== tb); kids.forEach(n => n.remove()); const d = document.createElement('div'); d.style.height = '40px'; host.insertBefore(d, host.firstChild);
-        await seen('bytte av innhold', 500); d.remove(); kids.forEach(n => host.insertBefore(n, tb.parentElement === host ? tb : null)); await sleep(200); }
+      };
+      await seen('mens du skriver', 200); empty('mens du skriver');
+      if (inp.type === 'search' || /search|søk/i.test(inp.id + inp.placeholder)) { const old = inp.value; inp.value = 'zzqqxx'; inp.dispatchEvent(new Event('input', { bubbles: true })); await seen('etter søk uten treff', 900); empty('etter søk uten treff'); inp.value = old; inp.dispatchEvent(new Event('input', { bubbles: true })); await sleep(500); }
       inp.blur(); if (tmp) tmp.remove(); window.__kbd(false); await sleep(450);
+      if (!ov || document.body.classList.contains('servicebil-inntak-mode')) { const r = tb.getBoundingClientRect(); if (!shown() || Math.abs(r.bottom - innerHeight) > 1) res.push(nm + 'verktøylinja kom IKKE tilbake nederst'); }
+      if (Array.from(document.querySelectorAll('.view.active')).some(v => /px/.test(v.style.height))) res.push(nm + 'siden er fortsatt krympet');
     }
     return res;
   }, label);

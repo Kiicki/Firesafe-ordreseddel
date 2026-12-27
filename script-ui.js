@@ -7440,15 +7440,13 @@ function _togglePickerAddMaterial() { openPickerNewMaterial(''); }
 
 // «+ Nytt materiale» i materialvelgeren ligger SIST I LISTA og ruller med den (09-12-2026, bruker: «jeg tror
 // faktisk vi kan droppe å ha den fixed på bunn» — likt Admin › Materialer). Lista tegnes på nytt med innerHTML;
-// vakten legger foten tilbake sist (før en ev. innflyttet verktøylinje).
+// vakten legger foten tilbake sist.
 (function () {
     function init() {
         var list = document.getElementById('picker-overlay-list'), foot = document.getElementById('picker-overlay-foot');
         if (!list || !foot) return;
         var fix = function () {
-            var tb = list.querySelector(':scope > .toolbar');
-            if (tb) { if (foot.parentNode !== list || foot.nextElementSibling !== tb) list.insertBefore(foot, tb); }
-            else if (foot.parentNode !== list || list.lastElementChild !== foot) list.appendChild(foot);
+            if (foot.parentNode !== list || list.lastElementChild !== foot) list.appendChild(foot);
         };
         fix();
         new MutationObserver(fix).observe(list, { childList: true });
@@ -13886,12 +13884,11 @@ document.addEventListener('DOMContentLoaded', function() {
         return null;
     }
 
-    // Skjema-sider: mens du skriver flyter skjemaet i dokumentet (body.kbd-editing), og verktøylinja ligger sist.
+    // Skjema-sider: mens du skriver flyter skjemaet i dokumentet (body.kbd-editing).
     var FORM_VIEW_IDS = ['view-form', 'service-view', 'kappe-view', 'sjekkliste-view'];
     // Helskjerms-sider med eget rulleområde: krympes til plassen over tastaturet (ellers ligger slutten bak
     // tastaturet og kan ikke rulles fram). calculator-modal (Verktøy) manglet her til 28-11-2026.
     var MODAL_VIEW_IDS = ['saved-modal', 'template-modal', 'settings-modal', 'calculator-modal'];
-    var MODAL_TOOLBAR_HOST_IDS = ['saved-modal', 'template-modal', 'settings-modal'];
     // Helskjerms-overlays (height:100%) som strekker seg bak tastaturet — innholdet får luft = tastaturhøyden.
     var FULLSCREEN_OVERLAY_IDS = ['picker-overlay', 'kappe-product-picker-overlay', 'template-picker-overlay'];
 
@@ -13957,7 +13954,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     window._kbdIsOpen = function () { return stableKeyboardOpen; };
 
-    // Skjema-skriving (body.kbd-editing + body.keyboard-focus + .toolbar--keyboard-form — ALLTID sammen, så CSS-
+    // Skjema-skriving (body.kbd-editing + body.keyboard-focus — ALLTID sammen, så CSS-
     // reglene for de to klassene aldri kan være uenige; det ga et blink av skjematoppen på iPhone ved lukking).
     // På når tastaturet er MÅLT oppe og et skjemafelt har fokus. Etter blur blir den stående til tastaturet faktisk
     // er nede, så layouten og tastaturet bytter samtidig.
@@ -13970,8 +13967,6 @@ document.addEventListener('DOMContentLoaded', function() {
     function _typingClasses(on) {
         document.body.classList.toggle('kbd-editing', on);
         document.body.classList.toggle('keyboard-focus', on);
-        var tb = document.querySelector('.toolbar');
-        if (tb) tb.classList.toggle('toolbar--keyboard-form', on);
     }
 
     function getVisibleViewportHeight() { return _kbdVisibleBottom(); }
@@ -13985,152 +13980,22 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    // Toolbar-guard: når toolbar er reparent'et inn i en modal-body, kan
-    // innerHTML-replacements (fra renderSavedFormsList etc.) ødelegge den.
-    // Denne MutationObserveren overvåker modal-body for childList-endringer
-    // og re-appender toolbar hvis den blir fjernet. Toolbar-elementet beholdes
-    // i minne via referanse (selv om det fjernes fra DOM via innerHTML), så
-    // re-append fungerer.
-    var toolbarGuardObserver = null;
-    var guardedHost = null;
-    function startToolbarGuard(host, toolbar) {
-        stopToolbarGuard();
-        guardedHost = host;
-        toolbarGuardObserver = new MutationObserver(function() {
-            if (guardedHost && !guardedHost.contains(toolbar)) {
-                guardedHost.appendChild(toolbar);
-            }
-        });
-        toolbarGuardObserver.observe(host, { childList: true });
-    }
-    function stopToolbarGuard() {
-        if (toolbarGuardObserver) {
-            toolbarGuardObserver.disconnect();
-            toolbarGuardObserver = null;
-        }
-        guardedHost = null;
-    }
-
-    function clearKeyboardToolbarHosts(exceptHost) {
-        document.querySelectorAll('.toolbar-keyboard-host').forEach(function(host) {
-            if (host === exceptHost) return;
-            host.classList.remove('toolbar-keyboard-host');
-            host.style.minHeight = '';
-        });
-    }
-
-    function prepareKeyboardToolbarHost(host) {
-        if (!host) return;
-        clearKeyboardToolbarHosts(host);
-        host.classList.add('toolbar-keyboard-host');
-        var rect = host.getBoundingClientRect();
-        // Plass ned til tastaturet MINUS det som står etter verten i samme beholder (f.eks.
-        // «+ Nytt materiale»-knappen under materiallista) og beholderens luft i bunnen. Uten dette
-        // dyttet minstehøyden knappen og slutten av lista BAK tastaturet (28-11-2026).
-        var after = 0, sib = host.nextElementSibling;
-        while (sib) { if (sib.offsetParent !== null && !sib.classList.contains('toolbar')) after += sib.offsetHeight; sib = sib.nextElementSibling; }
-        // ERSTATTET 04-12-2026: minstehøyden dyttet verktøylinja bare NED TIL tastaturet (synlig rett over det
-        // når siden var kort), og luften fra _applyKbdSpacer spiste den opp. Plasseringen eies nå av
-        // _kbdToolbarPush (måling, gjelder alle sider). rect/after beholdes ikke.
-        void rect; void after;
-        host.style.minHeight = '';
-    }
-
-    // ── VERKTØYLINJA MENS DU SKRIVER — ÉN REGEL (04-12-2026) ─────────────────────────────────────────────
-    // Bruker: «tastatur er åpent men toolbar er synlig. det er ikke slik vi har det … hvorfor finnes det ikke
-    // en general regel? det virker som at hver side vi har har en egen regel». Før: skjemaene skjøv
-    // verktøylinja under SKJERMEN (min-height 100dvh), Meny/lister/Hjem bare ned TIL tastaturet → synlig over
-    // tastaturet på korte sider, og tastaturets ekstra luft kunne spise opp skyvet. Nå, for ALLE sider:
-    // verktøylinja ligger sist i det som ruller, og toppen dens er aldri over tastaturets overkant (rull helt
-    // ned for å se den). Måles fra faktisk plassering (dokument eller eget rulleområde) — uavhengig av
-    // padding/flex/min-height. Måles på nytt når innholdet endrer høyde (fane, ny rad, lengre tekst).
-    // Test: .claude/toolbar-kbd-audit.js (alle sider, Meny-sider og faner).
-    var _kbdTbRO = null, _kbdTbMO = null, _kbdTbWatched = null;
-    function _kbdToolbarScroller(toolbar) {
-        var el = toolbar.parentElement;
-        while (el && el !== document.body && el !== document.documentElement) {
-            var oy = getComputedStyle(el).overflowY;
-            if (oy === 'auto' || oy === 'scroll') return el;
-            el = el.parentElement;
-        }
-        return null;   // dokumentet ruller
-    }
-    function _kbdToolbarUnwatch() {
-        if (_kbdTbRO) { _kbdTbRO.disconnect(); _kbdTbRO = null; }
-        if (_kbdTbMO) { _kbdTbMO.disconnect(); _kbdTbMO = null; }
-        _kbdTbWatched = null;
-    }
-    function _kbdToolbarPush(toolbar, typing) {
-        if (!toolbar) return;
-        var stat = typing && getComputedStyle(toolbar).position !== 'fixed' && toolbar.offsetParent !== null;
-        if (!stat) { toolbar.style.removeProperty('margin-top'); _kbdToolbarUnwatch(); return; }
-        toolbar.style.setProperty('margin-top', '0px', 'important');
-        var tb = toolbar.getBoundingClientRect();
-        var visBottom = getVisibleViewportHeight();
-        var sc = _kbdToolbarScroller(toolbar), need;
-        if (sc) {
-            var sr = sc.getBoundingClientRect();
-            var top = tb.top - sr.top + sc.scrollTop;                 // verktøylinjas topp i rulleområdets innhold
-            need = Math.min(visBottom, sr.bottom) - sr.top - top;     // synlig høyde av rulleområdet − den
-        } else {
-            need = (visBottom - _kbdVisibleTop()) - (tb.top + (window.scrollY || 0));
-        }
-        if (need > 0) toolbar.style.setProperty('margin-top', Math.ceil(need) + 'px', 'important');
-        // Mål på nytt når innholdet over verktøylinja endrer høyde (fane, ny rad, lengre tekst) ELLER byttes ut.
-        // Observerne lages ÉN gang pr. beholder (en ny observer melder seg straks → ville gitt en evig målesløyfe).
-        // 27-12-2026 (bruker: søk med ett treff → verktøylinja midt på siden): søket tegner radene i #saved-list på
-        // nytt, og da fulgte ResizeObserver bare de GAMLE radene. Derfor følges også bytte av barn (_kbdTbMO).
-        // Det måles med en gang (før bildet tegnes), så verktøylinja aldri blinker fram.
-        var par = toolbar.parentElement;
-        if (typeof ResizeObserver !== 'function' || _kbdTbWatched === par) return;
-        _kbdToolbarUnwatch();
-        _kbdTbWatched = par;
-        var again = function () {
-            if (_kbdTbWatched !== par || toolbar.parentElement !== par) return;   // tatt ut et øyeblikk: startToolbarGuard legger den tilbake → ny melding
-            _kbdToolbarMeasureOnly(toolbar, (typeof isKeyboardOpeningElement === 'function') && isKeyboardOpeningElement(document.activeElement));
-        };
-        var ro = _kbdTbRO = new ResizeObserver(again);
-        var watchKids = function () { Array.prototype.forEach.call(par.children, function (c) { if (c !== toolbar) ro.observe(c); }); };
-        watchKids();
-        _kbdTbMO = new MutationObserver(function () {
-            if (_kbdTbWatched !== par) return;
-            ro.disconnect();   // slipp radene som er borte
-            watchKids();
-            again();
-        });
-        _kbdTbMO.observe(par, { childList: true });
-    }
-    // Samme måling uten å røre observeren (kalles fra observeren selv).
-    function _kbdToolbarMeasureOnly(toolbar, typing) {
-        var w = _kbdTbWatched, ro = _kbdTbRO;
-        _kbdTbWatched = toolbar.parentElement;   // hindrer at _kbdToolbarPush lager ny observer
-        _kbdToolbarPush(toolbar, typing);
-        if (!typing) return;
-        _kbdTbWatched = w; _kbdTbRO = ro;
-    }
-
-
-    // Finn elementet toolbar skal appendes til når tastatur er åpent.
-    // Returnerer null hvis toolbar skal være i body (default — fixed bottom).
-    function findToolbarScrollHost(keyboardOpen, activeId) {
-        if (!keyboardOpen) return null;
-        if (document.body.classList.contains('servicebil-inntak-mode')) {
-            var picker = document.getElementById('picker-overlay');
-            if (picker && picker.classList.contains('active')) {
-                var list = picker.querySelector('.picker-overlay-list');
-                if (list) return list;
-            }
-        }
-        if (MODAL_TOOLBAR_HOST_IDS.indexOf(activeId) !== -1) {
-            var modalView = document.getElementById(activeId);
-            if (modalView) {
-                var bodies = modalView.querySelectorAll('.modal-body');
-                for (var i = 0; i < bodies.length; i++) {
-                    if (bodies[i].offsetParent !== null) return bodies[i];
-                }
-            }
-        }
-        return null;
+    // ── VERKTØYLINJA MENS DU SKRIVER — ÉN REGEL (27-12-2026) ─────────────────────────────────────────────
+    // Den er BORTE mens tastaturet er oppe, og tilbake når tastaturet går ned — på alle sider, som i vanlige apper.
+    // Bruker 27-12-2026: «du fjerner jo egentlig ikke … du plasserer det bare langt ned slik at man ikke ser det,
+    // og det er amatørmessig» (en kort side fikk noe å rulle til bare fordi linja lå der nede). Før ble den flyttet
+    // inn i lista / sist i dokumentet og skjøvet under tastaturkanten med målt marg — alt det er fjernet.
+    // Linja ligger ALLTID i <body>, fast nederst. visibility (ikke display): høyden --toolbar-h og layouten er de
+    // samme, så ingenting flytter seg når den går og kommer.
+    // Når tastaturet går ned, vises den med en gang (den ligger bak tastaturet og avdekkes av det) — bortsett fra
+    // når den ville stått synlig OVER et tastatur som fortsatt er på vei ned.
+    // Test: .claude/toolbar-kbd-audit.js.
+    function _kbdToolbarSync(typing) {
+        var tb = document.querySelector('.toolbar');
+        if (!tb) return;
+        var hide = typing || (IS_TOUCH_DEVICE && _kbdHeight() > 0 && tb.getClientRects().length > 0
+            && tb.getBoundingClientRect().top < _kbdVisibleBottom() - 1);
+        document.body.classList.toggle('kbd-hide-toolbar', !!hide);
     }
 
     // Tastaturet lukket: innholdet som falt ned (luften under forsvant, skjemaet gikk tilbake til eget rulleområde)
@@ -14194,7 +14059,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
         }
-        // servicebil-inntak-mode endrer verktøylinjas vert (picker-overlay-list).
+        // servicebil-inntak-mode: materialvelgeren ER siden (slutter over verktøylinja).
         var inntakMode = document.body.classList.contains('servicebil-inntak-mode') ? '1' : '0';
         var stateKey =
             (keyboardOpen ? '1' : '0') + '|' +
@@ -14270,29 +14135,7 @@ document.addEventListener('DOMContentLoaded', function() {
             view.style.minHeight = '';
         });
 
-        // --- Verktøylinja: skjema-sider = CSS (static, sist i dokumentet); Meny/Lagret/Hjem = flyttes inn i
-        // aktiv .modal-body så den ruller med lista; ellers i <body> (fast nederst).
-        var toolbar = document.querySelector('.toolbar');
-        if (toolbar) {
-            var modalHost = findToolbarScrollHost(kbdActive && _kbdFieldFocused, activeId);
-            if (modalHost) {
-                prepareKeyboardToolbarHost(modalHost);
-                toolbar.classList.add('toolbar--inflow');
-                toolbar.classList.remove('toolbar--keyboard-form');
-                if (toolbar.parentNode !== modalHost) {
-                    modalHost.appendChild(toolbar);
-                    startToolbarGuard(modalHost, toolbar);
-                }
-            } else {
-                stopToolbarGuard();
-                clearKeyboardToolbarHosts();
-                toolbar.classList.remove('toolbar--inflow');
-                toolbar.classList.toggle('toolbar--keyboard-form', _formTyping);
-                if (toolbar.parentNode !== document.body) document.body.appendChild(toolbar);
-            }
-            // ÉN regel for alle sider: mens du skriver, står verktøylinja aldri synlig over tastaturet.
-            _kbdToolbarPush(toolbar, kbdActive && _kbdFieldFocused);
-        }
+        _kbdToolbarSync(kbdActive && _kbdFieldFocused);
         _kbdSpacerRecheck();
 
         // --- Helskjerms-overlays (materialvelgeren o.l.): bakgrunnen er full skjerm, men innholdet skal SLUTTE
@@ -14306,7 +14149,12 @@ document.addEventListener('DOMContentLoaded', function() {
             overlay.style.bottom = '';
             overlay.style.height = '';
             if (overlay.classList.contains('picker-overlay')) {
-                overlay.style.paddingBottom = (kbdActive && overlay.classList.contains('active') && kbGap > 100) ? kbGap + 'px' : '';
+                overlay.style.paddingBottom = '';
+                if (kbdActive && overlay.classList.contains('active') && kbGap > 100) {
+                    // Fra overlayets EGEN bunn (Servicebil › Inntak slutter over verktøylinja, resten nederst på skjermen).
+                    var own = Math.round(overlay.getBoundingClientRect().bottom - visBottom);
+                    if (own > 0) overlay.style.paddingBottom = own + 'px';
+                }
             }
         });
 
@@ -15302,49 +15150,99 @@ document.addEventListener('DOMContentLoaded', function() {
         return document.scrollingElement || document.documentElement;
     }
 
-    // === Keyboard spacer ===
-    // Når et input er HELT NEDERST på en scroll-container, er det ikke noe
-    // mer innhold under det å scrolle til → maxScroll er allerede nådd →
-    // window.scrollBy() kan ikke løfte feltet over tastaturet. Standard
-    // løsning (iOS UIKit keyboardLayoutGuide / Android adjustResize):
-    // utvid scroll-rangen midlertidig ved å gi scrolleren padding-bottom
-    // lik tastatur-høyden. Da fins det "tom plass" nederst å scrolle inn
-    // i, og auto-scrollen kan løfte input over tastaturet.
+    // === Luft under innholdet mens tastaturet er oppe ===
+    // Når et felt ligger HELT NEDERST, er det ikke mer innhold å rulle til → feltet kan ikke løftes over tastaturet.
+    // Løsning (iOS keyboardLayoutGuide / Android adjustResize): litt ekstra luft nederst i det som ruller.
+    // NØYAKTIG så mye som trengs (27-12-2026, bruker så rullefelt på en side med ett treff): slutten av innholdet kan
+    // rulles til KBD_GAP + KBD_PEEK over tastaturet, ikke lenger. Får innholdet plass over tastaturet → ingen luft og
+    // ingenting å rulle. Før: alltid tastatur + 120 px → tom rulling på korte sider (450 px).
     var _kbdSpacedScrollers = new Set();
-    var _kbdSpacerOriginal = new WeakMap();
-    function _applyKbdSpacer(scroller, paddingPx) {
-        if (!scroller || !(paddingPx > 0)) return;
-        if (!_kbdSpacedScrollers.has(scroller)) {
-            // Lagre original inline-padding så vi kan restaurere den nøyaktig.
-            _kbdSpacerOriginal.set(scroller, scroller.style.paddingBottom || '');
+    var _kbdSpacerOriginal = new WeakMap();   // scroller → { inline, base } (luften den hadde fra før)
+    var _kbdSpacerMO = null, _kbdSpacerRaf = 0;
+    function _kbdDocEl() { return document.scrollingElement || document.documentElement; }
+    // Bunnen (skjerm-y) av det siste som faktisk synes i flaten: tekst, felt, knapper, bilder — ikke tomme bokser med
+    // minstehøyde. Går bakfra og hopper over alt som slutter høyere enn det som er funnet (billig på lange sider).
+    function _kbdContentBottom(root) {
+        var max = -Infinity;
+        (function walk(el) {
+            for (var k = el.lastElementChild; k; k = k.previousElementSibling) {
+                var r = k.getBoundingClientRect();
+                var flat = r.width > 0 && r.height > 0;
+                if (flat && r.bottom <= max) continue;
+                var cs = getComputedStyle(k);
+                if (cs.display === 'none' || cs.position === 'fixed' || cs.visibility === 'hidden') continue;
+                var solid = /^(INPUT|TEXTAREA|SELECT|BUTTON|IMG|CANVAS|SVG|VIDEO|IFRAME)$/i.test(k.tagName)
+                    || cs.overflowY === 'auto' || cs.overflowY === 'scroll';
+                if (!solid) for (var n = k.firstChild; n; n = n.nextSibling) {
+                    if (n.nodeType === 3 && n.nodeValue.trim()) { solid = true; break; }
+                }
+                if (solid) { if (flat) max = Math.max(max, r.bottom); }
+                else walk(k);
+            }
+        })(root);
+        return max;
+    }
+    function _kbdSpacerFit(scroller, kbdTop) {
+        var isDoc = _kbdIsDoc(scroller);
+        if (isDoc) scroller = _kbdDocEl();
+        var root = isDoc ? (document.querySelector('.view.active') || document.body) : scroller;
+        var end = _kbdContentBottom(root);
+        // Så langt må flaten kunne rulles for at slutten av innholdet skal stå over tastaturet.
+        var want = end === -Infinity ? 0 : Math.max(0, Math.ceil(end + _kbdScrollPos(scroller) - (kbdTop - KBD_GAP - KBD_PEEK)));
+        var had = _kbdSpacedScrollers.has(scroller);
+        if (!had && _kbdScrollMax(scroller) >= want) return;
+        if (!had) {
+            _kbdSpacerOriginal.set(scroller, { inline: scroller.style.paddingBottom || '', base: parseFloat(getComputedStyle(scroller).paddingBottom) || 0 });
             _kbdSpacedScrollers.add(scroller);
         }
-        // !important slår CSS-regler som body.kbd-editing { padding-bottom: 0 }.
-        scroller.style.setProperty('padding-bottom', paddingPx + 'px', 'important');
+        var base = _kbdSpacerOriginal.get(scroller).base;
+        // Tom plass nederst i flaten spiser av luften → mål og juster til det stemmer (1–3 runder).
+        for (var i = 0; i < 4; i++) {
+            var now = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+            var diff = want - _kbdScrollMax(scroller);
+            var next = Math.max(base, now + diff);
+            if (Math.abs(diff) < 1 || Math.abs(next - now) < 1) break;
+            // !important slår CSS-regler som body.kbd-editing { padding-bottom: 0 }.
+            scroller.style.setProperty('padding-bottom', next + 'px', 'important');
+        }
+        if ((parseFloat(getComputedStyle(scroller).paddingBottom) || 0) <= base) _kbdSpacerRemove(scroller);
+        else _kbdSpacerWatch();
+    }
+    // Innholdet byttes ut mens tastaturet er oppe (søk, ny rad, fane) → luften regnes på nytt.
+    function _kbdSpacerWatch() {
+        if (_kbdSpacerMO) return;
+        _kbdSpacerMO = new MutationObserver(function () {
+            if (_kbdSpacerRaf) return;
+            _kbdSpacerRaf = requestAnimationFrame(function () { _kbdSpacerRaf = 0; _kbdSpacerRecheck(); });
+        });
+        document.querySelectorAll('.view.active, .picker-overlay.active').forEach(function (v) {
+            _kbdSpacerMO.observe(v, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+        });
     }
     function _kbdSpacerRemove(scroller) {
         var orig = _kbdSpacerOriginal.get(scroller);
-        if (orig) scroller.style.paddingBottom = orig; else scroller.style.removeProperty('padding-bottom');
+        if (orig && orig.inline) scroller.style.paddingBottom = orig.inline; else scroller.style.removeProperty('padding-bottom');
         _kbdSpacerOriginal.delete(scroller);
         _kbdSpacedScrollers.delete(scroller);
     }
-    // Luften under et RULLEOMRÅDE (ikke dokumentet) skal bare finnes så lenge området faktisk går bak tastaturet —
-    // og bare så lenge det fortsatt ER et rulleområde. (04-12-2026: 383 px tom luft i Meny › Materialer.
-    // 06-12-2026: luft lagt på skjemaet mens det var eget rulleområde ble liggende da skjemaet gikk over til å
-    // flyte i dokumentet → stort tomrom mellom «Vis / Last ned / Del» og verktøylinja.)
+    // Luften skal bare finnes så lenge flaten går bak tastaturet og fortsatt ER en rulleflate. (04-12-2026: 383 px tom
+    // luft i Meny › Materialer. 06-12-2026: luft lagt på skjemaet mens det var eget rulleområde ble liggende da
+    // skjemaet gikk over til å flyte i dokumentet.)
     function _kbdSpacerRecheck() {
         var kt = _getKeyboardTop();
-        _kbdSpacedScrollers.forEach(function (scroller) {
-            if (scroller === document.scrollingElement || scroller === document.documentElement || scroller === document.body) return;
-            var oy = '';
-            try { oy = getComputedStyle(scroller).overflowY; } catch (e) {}
-            var stillScroller = oy === 'auto' || oy === 'scroll' || oy === 'overlay';
-            if (stillScroller && kt !== null && scroller.getBoundingClientRect().bottom > kt + 1) return;   // går fortsatt bak tastaturet
-            _kbdSpacerRemove(scroller);
+        Array.from(_kbdSpacedScrollers).forEach(function (scroller) {
+            if (!_kbdIsDoc(scroller)) {
+                var oy = '';
+                try { oy = getComputedStyle(scroller).overflowY; } catch (e) {}
+                var stillScroller = oy === 'auto' || oy === 'scroll' || oy === 'overlay';
+                if (!stillScroller || kt === null || scroller.getBoundingClientRect().bottom <= kt + 1) { _kbdSpacerRemove(scroller); return; }
+            }
+            if (kt !== null) _kbdSpacerFit(scroller, kt);
         });
     }
     function _resetAllKbdSpacers() {
         Array.from(_kbdSpacedScrollers).forEach(_kbdSpacerRemove);
+        if (_kbdSpacerMO) { _kbdSpacerMO.disconnect(); _kbdSpacerMO = null; }
     }
 
     // Bunnen av markørens linje i et tekstområde (layout-y), eller null. Brukes når tekstområdet er høyere enn
@@ -15445,16 +15343,22 @@ document.addEventListener('DOMContentLoaded', function() {
 
         var scroller = findKeyboardScrollContainer(el);
         var isDoc = _kbdIsDoc(scroller);
-        // Luft nederst, så også de siste feltene kan rulles over tastaturet (iOS keyboardLayoutGuide /
-        // Android adjustResize). Dokumentet: hele tastaturet + 120 px. Et rulleområde: bare det som går bak.
-        var _kbdH = (window.innerHeight || 0) - kbdTop;
-        if (_kbdH > 0) {
-            if (isDoc) _applyKbdSpacer(document.scrollingElement || document.documentElement, _kbdH + 120);
-            else {
-                var _behind = Math.round(scroller.getBoundingClientRect().bottom - kbdTop);
-                if (_behind > 0) _applyKbdSpacer(scroller, _behind + 120);
+        if (isDoc) {
+            // Feltet ligger i en FAST side (fixed): dokumentet kan ikke flytte det. Bruk sidens eget rulleområde (også når
+            // innholdet får plass uten tastatur); finnes ikke noe → feltet står i ro (f.eks. søkefeltet øverst i lista).
+            var own = null, fixed = false;
+            for (var a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+                var acs = getComputedStyle(a);
+                if (!own && (acs.overflowY === 'auto' || acs.overflowY === 'scroll')) own = a;
+                if (acs.position === 'fixed') { fixed = true; break; }
+            }
+            if (fixed) {
+                if (!own) return;
+                scroller = own; isDoc = false;
             }
         }
+        // Luft nederst, så også de siste feltene kan rulles over tastaturet (bare når flaten går bak det).
+        if (isDoc || scroller.getBoundingClientRect().bottom > kbdTop + 1) _kbdSpacerFit(scroller, kbdTop);
 
         // Rulling som allerede er på vei regnes med (feltet står der når glidningen er ferdig).
         var pending = (_kbdAnim && _kbdAnim.sc === scroller) ? (_kbdAnim.to - _kbdScrollPos(scroller)) : 0;
@@ -15484,14 +15388,6 @@ document.addEventListener('DOMContentLoaded', function() {
         var delta = 0;
         if (bottom > want) delta = bottom - want;
         else if (top < safeTop) delta = top - safeTop;
-        // «Litt av det som kommer under» skal aldri trekke verktøylinja fram over tastaturet (den ligger sist i det
-        // som ruller — regelen «Verktøylinja mens du skriver»). Feltet selv står uansett KBD_GAP over tastaturet.
-        var tbEl = document.querySelector('.toolbar');
-        if (tbEl && tbEl.getClientRects().length && getComputedStyle(tbEl).position !== 'fixed') {
-            var tbTop = tbEl.getBoundingClientRect().top - pending;
-            var maxD = tbTop - kbdTop;   // mer enn dette → verktøylinja over tastaturkanten (negativ = den synes allerede)
-            if (tbTop > bottom && delta > maxD) delta = Math.max(bottom - (kbdTop - KBD_GAP), maxD);
-        }
         if (Math.abs(delta) < 1) return;
         _kbdScrollBy(scroller, Math.round(delta), !!smooth);
     }
@@ -15567,7 +15463,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // === Skjema-skriving: bytte av rulleflate (body.kbd-editing) ===
     // Skjema-siden er normalt sitt eget rulleområde (position:fixed + overflow:auto). Mens du skriver (tastaturet
-    // MÅLT oppe + skjemafelt i fokus, se _wantFormTyping) flyter den i dokumentet, og verktøylinja ligger sist.
+    // MÅLT oppe + skjemafelt i fokus, se _wantFormTyping) flyter den i dokumentet.
     // Rulleposisjonen overføres i SAMME tick som klassene byttes, så innholdet står stille.
     // Av/på styres bare fra applyKeyboardLayout (målingen) — før 06-12-2026 også fra focusin/focusout med egne
     // tidtakere, og «første gang i økten» oppførte seg annerledes enn resten.

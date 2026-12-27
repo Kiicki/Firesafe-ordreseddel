@@ -3249,7 +3249,7 @@ function _textareaBottomLimit() {
     var toolbarH = 0;
     if (toolbarEl) {
         var tbStyle = getComputedStyle(toolbarEl);
-        if (tbStyle.position === 'fixed' && tbStyle.display !== 'none') toolbarH = toolbarEl.offsetHeight;
+        if (tbStyle.position === 'fixed' && tbStyle.display !== 'none' && tbStyle.visibility !== 'hidden') toolbarH = toolbarEl.offsetHeight;
     }
     return visualH - toolbarH - 8;
 }

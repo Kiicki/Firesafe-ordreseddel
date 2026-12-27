@@ -173,19 +173,11 @@ body:has(#template-editor-overlay.active) .toolbar::before {
     opacity: 1;
     pointer-events: auto;
 }
-/* Tastatur åpent: toolbaren ligger i dokumentflyten (static / reparentet inn i lista,
-   .toolbar--inflow). Da er ::before ikke lenger forankret til toolbaren, men til nærmeste
-   posisjonerte forelder (hele visningen) — og la et EKSTRA mørkt lag over hele siden bak
-   popupen (bruker 15-11-2026: «hvorfor blir bakgrunnen så mye mørkere?»). Toolbaren ligger
-   da uansett under popupens egen backdrop, så laget trengs ikke. Gjelder hele appen. */
-/* Bare når toolbaren FAKTISK ligger i flyten (keyboard-focus / kbd-editing / --inflow / --keyboard-form).
-   Ikke på «keyboard-open» alene: der står den fortsatt fast nederst (f.eks. Dokumenter) og må dempes
-   som resten — ellers lyste den hvit bak popupen (bruker 20-11-2026). */
-body.keyboard-focus .toolbar::before,
-body.kbd-editing .toolbar::before,
-.toolbar.toolbar--keyboard-form::before,
-.toolbar.toolbar--inflow::before {
-    display: none;
+/* Mens du skriver (tastaturet oppe) er verktøylinja BORTE — på alle sider (_kbdToolbarSync i script-ui.js).
+   visibility, ikke display: plassen (--toolbar-h) er den samme, så ingenting flytter seg når den går og kommer. */
+body.kbd-hide-toolbar .toolbar {
+    visibility: hidden;
+    pointer-events: none;
 }
 
 /* When overlay is active, prevent button hover/active highlights */
@@ -800,9 +792,7 @@ body:has(#dag-timer-modal.active) .toolbar {
 }
 /* Servicebil-inntak-mode: picker-overlay ER skjemaet, så toolbar skal
    vises som vanlig (sticky bottom) selv om picker er aktiv. Overstyrer
-   .picker-overlay.active ~ .toolbar { display: none } over. Når tastatur
-   er åpent, reparenterer JS toolbar inn i .picker-overlay-list og bruker
-   .toolbar--inflow — denne regelen påvirker kun toolbar-i-body-tilstanden. */
+   .picker-overlay.active ~ .toolbar { display: none } over. */
 body.servicebil-inntak-mode .picker-overlay.active ~ .toolbar {
     display: flex;
 }
@@ -1351,8 +1341,7 @@ body.servicebil-uttak-mode .servicebil-inntak-only { display: none !important; }
    peeker over så bruker kan klikke Uttak. Lagre i view-headeren ER bekreft-
    handlingen for picker-utvalget (picker-headeren skjules nedenfor).
    Bunn: trekker fra toolbar-høyden så toolbar i body (fixed bottom) er synlig.
-   Når tastatur er åpent overstyrer JS height inline til vv.height — toolbar
-   reparentes da inn i .picker-overlay-list. */
+   Mens tastaturet er oppe er verktøylinja borte, og lista slutter over tastaturet (applyKeyboardLayout). */
 body.servicebil-inntak-mode #picker-overlay.active {
     top: 108px;   /* header 56 + Inntak/Uttak 52 — regnes ut fra --hdr-gap i «LUFT UNDER HEADEREN» nederst */
     height: calc(100dvh - 108px - var(--toolbar-h, 60px));
@@ -1569,28 +1558,19 @@ body.keyboard-open #settings-modal.view.active .modal-body {
     background: #fff;
 }
 
-/* Keyboard focus in form-views: formene flyter i dokumentet slik at toolbar
-   blir siste del av scrollbart innhold. body.keyboard-open er global og må
-   ikke styre toolbar/form-layout for søkefelt i #hent. */
+/* Skjema-skriving: skjemaet flyter i dokumentet (se under), verktøylinja er borte → ingen plass til den. */
 body.keyboard-focus,
 body.kbd-editing {
     padding-bottom: 0;
 }
-/* Confirm-modal-backdrop har padding-bottom: var(--toolbar-h, 60px) for å gi
-   plass til toolbar. Når tastatur er åpent er toolbar i flow (ikke fixed),
-   så denne paddingen er ikke lenger nødvendig — den ville bare presset
-   popup-content unødvendig oppover. */
+/* .confirm-modal har luft nederst til verktøylinja. Mens tastaturet er oppe er den borte → ingen luft. */
 body.keyboard-open .confirm-modal,
 body.keyboard-focus .confirm-modal {
     padding-bottom: 0;
 }
 
-/* Skjema-skriving: gjør den aktive form-viewen til et normalt dokument
-   (ikke egen fixed scroll-container) så hele body scroller som ett, og
-   toolbaren (siste element i <body>) blir det siste statiske elementet —
-   du scroller helt ned for å se den. Drives av body.kbd-editing (fokus-
-   basert, pålitelig i PWA) ELLER body.keyboard-focus (viewport-basert,
-   for nettlesere der viewporten faktisk krymper). */
+/* Skjema-skriving: den aktive skjema-siden blir et normalt dokument (ikke eget fixed rulleområde), så hele
+   siden ruller som ett. De to klassene settes alltid sammen (_typingClasses i script-ui.js). */
 body.keyboard-focus #view-form.view.active,
 body.keyboard-focus #service-view.view.active,
 body.keyboard-focus #kappe-view.view.active,
@@ -1626,77 +1606,6 @@ body.kbd-editing .container.kvittering-view,
 body.kbd-editing .container.timebok-view,
 body.kbd-editing .container.sjekkliste-view {
     overflow-y: visible;
-}
-
-body.keyboard-focus .toolbar:not(.toolbar--inflow),
-body.kbd-editing .toolbar:not(.toolbar--inflow) {
-    position: static;
-    left: auto;
-    right: auto;
-    bottom: auto;
-    box-shadow: none;
-}
-
-.toolbar.toolbar--keyboard-form {
-    position: static !important;
-    left: auto !important;
-    right: auto !important;
-    bottom: auto !important;
-    box-shadow: none !important;
-    z-index: auto;
-    flex-shrink: 0;
-}
-
-/* (Tidligere skjulte vi toolbaren under skjema-skriving — fjernet.
-   Nå er toolbaren synlig som siste statiske element i side-scrollen:
-   fixed når tastatur lukket, static-på-slutten når man skriver.) */
-
-.toolbar-keyboard-host {
-    display: flex !important;
-    flex-direction: column;
-}
-
-.toolbar-keyboard-host > :not(.toolbar) {
-    flex-shrink: 0;
-}
-
-.toolbar-keyboard-host > .toolbar.toolbar--keyboard-form,
-.toolbar-keyboard-host > .toolbar.toolbar--inflow {
-    margin-top: auto;
-}
-
-.mobile-form > .toolbar.toolbar--keyboard-form {
-    width: calc(100% + 30px);
-    margin: 0 -15px -15px;
-    margin-top: auto;
-}
-
-/* Toolbar når den er inflow (reparent'et til en scrollable host): position
-   static, ingen box-shadow. Margin nøytraliserer host'ens padding så toolbar
-   strekker til kantene og bunnen. Margin er kontekst-spesifikk siden modal-
-   body og picker-overlay-list har forskjellig padding. */
-.toolbar.toolbar--inflow {
-    position: static;
-    left: auto;
-    right: auto;
-    bottom: auto;
-    box-shadow: none;
-    z-index: auto;
-    flex-shrink: 0;
-    margin-top: 0;
-    width: auto;  /* ikke 100% når margin er negativ */
-}
-/* I modal-body: padding er 15px alle sider — nøytraliser med -15px. */
-.modal-body > .toolbar.toolbar--inflow {
-    margin-left: -15px;
-    margin-right: -15px;
-    margin-bottom: -15px;
-    margin-top: auto;
-}
-/* I picker-overlay-list: padding er 4px 0 — nøytraliser kun bottom. */
-.picker-overlay-list > .toolbar.toolbar--inflow {
-    margin-bottom: -4px;
-    margin-top: auto;
 }
 
 /* Template modal (home page) styling to match form page */
