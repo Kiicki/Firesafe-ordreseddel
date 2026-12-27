@@ -14045,7 +14045,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // ned for å se den). Måles fra faktisk plassering (dokument eller eget rulleområde) — uavhengig av
     // padding/flex/min-height. Måles på nytt når innholdet endrer høyde (fane, ny rad, lengre tekst).
     // Test: .claude/toolbar-kbd-audit.js (alle sider, Meny-sider og faner).
-    var _kbdTbRO = null, _kbdTbRaf = 0, _kbdTbWatched = null;
+    var _kbdTbRO = null, _kbdTbMO = null, _kbdTbWatched = null;
     function _kbdToolbarScroller(toolbar) {
         var el = toolbar.parentElement;
         while (el && el !== document.body && el !== document.documentElement) {
@@ -14057,6 +14057,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     function _kbdToolbarUnwatch() {
         if (_kbdTbRO) { _kbdTbRO.disconnect(); _kbdTbRO = null; }
+        if (_kbdTbMO) { _kbdTbMO.disconnect(); _kbdTbMO = null; }
         _kbdTbWatched = null;
     }
     function _kbdToolbarPush(toolbar, typing) {
@@ -14075,21 +14076,29 @@ document.addEventListener('DOMContentLoaded', function() {
             need = (visBottom - _kbdVisibleTop()) - (tb.top + (window.scrollY || 0));
         }
         if (need > 0) toolbar.style.setProperty('margin-top', Math.ceil(need) + 'px', 'important');
-        // Mål på nytt når innholdet over verktøylinja endrer høyde (fane, ny rad, lengre tekst). Observeren lages
-        // ÉN gang pr. beholder (en ny observer melder seg straks → ville gitt en evig målesløyfe).
+        // Mål på nytt når innholdet over verktøylinja endrer høyde (fane, ny rad, lengre tekst) ELLER byttes ut.
+        // Observerne lages ÉN gang pr. beholder (en ny observer melder seg straks → ville gitt en evig målesløyfe).
+        // 27-12-2026 (bruker: søk med ett treff → verktøylinja midt på siden): søket tegner radene i #saved-list på
+        // nytt, og da fulgte ResizeObserver bare de GAMLE radene. Derfor følges også bytte av barn (_kbdTbMO).
+        // Det måles med en gang (før bildet tegnes), så verktøylinja aldri blinker fram.
         var par = toolbar.parentElement;
         if (typeof ResizeObserver !== 'function' || _kbdTbWatched === par) return;
         _kbdToolbarUnwatch();
         _kbdTbWatched = par;
-        _kbdTbRO = new ResizeObserver(function () {
-            cancelAnimationFrame(_kbdTbRaf);
-            _kbdTbRaf = requestAnimationFrame(function () {
-                var foc = (typeof isKeyboardOpeningElement === 'function') && isKeyboardOpeningElement(document.activeElement);
-                if (toolbar.parentElement !== par) { _kbdToolbarUnwatch(); return; }
-                _kbdToolbarMeasureOnly(toolbar, foc);
-            });
+        var again = function () {
+            if (_kbdTbWatched !== par || toolbar.parentElement !== par) return;   // tatt ut et øyeblikk: startToolbarGuard legger den tilbake → ny melding
+            _kbdToolbarMeasureOnly(toolbar, (typeof isKeyboardOpeningElement === 'function') && isKeyboardOpeningElement(document.activeElement));
+        };
+        var ro = _kbdTbRO = new ResizeObserver(again);
+        var watchKids = function () { Array.prototype.forEach.call(par.children, function (c) { if (c !== toolbar) ro.observe(c); }); };
+        watchKids();
+        _kbdTbMO = new MutationObserver(function () {
+            if (_kbdTbWatched !== par) return;
+            ro.disconnect();   // slipp radene som er borte
+            watchKids();
+            again();
         });
-        Array.prototype.forEach.call(par.children, function (c) { if (c !== toolbar) _kbdTbRO.observe(c); });
+        _kbdTbMO.observe(par, { childList: true });
     }
     // Samme måling uten å røre observeren (kalles fra observeren selv).
     function _kbdToolbarMeasureOnly(toolbar, typing) {

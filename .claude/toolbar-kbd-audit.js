@@ -40,11 +40,26 @@ const { chromium } = require(process.env.PW || require('child_process').execSync
         }
         if (r.bottom - r.top > 1 && r.top < vb - 1) res.push(label + ' (felt: ' + (inp.placeholder || inp.id || 'midlertidig') + '): verktøylinja SYNLIG over tastaturet (' + Math.round(r.top) + '..' + Math.round(r.bottom) + ', tastaturet fra ' + Math.round(vb) + ')');
       }
+      // Innholdet krymper MENS tastaturet er oppe (27-12-2026: søk med ett treff → verktøylinja midt på siden).
+      // 1) ekte søk uten treff, 2) alt i rulleområdet byttes ut med ett lavt element. Måles hvert bilde.
+      const seen = async (what, ms) => { const t0 = performance.now(); let worst = 0;
+        while (performance.now() - t0 < ms) { await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+          const t = document.querySelector('.toolbar'); if (!t || !vis(t)) continue; const q = t.getBoundingClientRect(); let a = q.top, b = Math.min(q.bottom, vb);
+          for (let p = t.parentElement; p && p !== document.body; p = p.parentElement) { if (getComputedStyle(p).overflowY === 'visible') continue; const pr = p.getBoundingClientRect(); a = Math.max(a, pr.top); b = Math.min(b, pr.bottom); }
+          if (b - a > 1) worst++; }
+        if (worst) res.push(label + ' (' + (inp.placeholder || inp.id || 'midlertidig') + '): verktøylinja SYNLIG etter ' + what + ' (' + worst + ' bilder)'); };
+      if (inp.type === 'search' || /search|søk/i.test(inp.id + inp.placeholder)) { const old = inp.value; inp.value = 'zzqqxx'; inp.dispatchEvent(new Event('input', { bubbles: true })); await seen('søk uten treff', 900); inp.value = old; inp.dispatchEvent(new Event('input', { bubbles: true })); await sleep(500); }
+      const host = tb && tb.parentElement;
+      if (host && host !== document.body && !host.contains(inp)) { const kids = Array.from(host.childNodes).filter(n => n !== tb); kids.forEach(n => n.remove()); const d = document.createElement('div'); d.style.height = '40px'; host.insertBefore(d, host.firstChild);
+        await seen('bytte av innhold', 500); d.remove(); kids.forEach(n => host.insertBefore(n, tb.parentElement === host ? tb : null)); await sleep(200); }
       inp.blur(); if (tmp) tmp.remove(); window.__kbd(false); await sleep(450);
     }
     return res;
   }, label);
 
+  // Lange lister, så krympingen faktisk skjer.
+  await page.evaluate(() => { const mk = (i, sent) => ({ id: String(1.79e12 - i * 1e6), ordreseddelNr: String(397000 + i), prosjektnr: '252451', prosjektnavn: 'Prosjekt ' + i, dato: '47', savedAt: new Date().toISOString(), orders: [{ description: 'x' }], _isSent: sent });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...Array(8)].map((_, i) => mk(i)))); localStorage.setItem(ARCHIVE_KEY, JSON.stringify([...Array(40)].map((_, i) => mk(i + 100, true)))); });
   const all = [];
   let checked = 0;
   const run = async (name, js, wait = 1100) => {
